@@ -1,4 +1,4 @@
-# 🔊 Soundtst
+# 🔊 SpeedOfSound
 
 Automated Twitch sound submission site. Fans submit short sound clips through a
 web form; the app automatically checks, volume-equalizes, converts, and

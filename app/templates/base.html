@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Soundtst{% endblock %}</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%239146ff'/%3E%3Crect x='6' y='12' width='4' height='8' rx='2' fill='white'/%3E%3Crect x='14' y='6' width='4' height='20' rx='2' fill='white'/%3E%3Crect x='22' y='10' width='4' height='12' rx='2' fill='white'/%3E%3C/svg%3E">
+  <title>{% block title %}SpeedOfSound{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff5a00'/%3E%3Crect x='6' y='12' width='4' height='8' rx='2' fill='white'/%3E%3Crect x='14' y='6' width='4' height='20' rx='2' fill='white'/%3E%3Crect x='22' y='10' width='4' height='12' rx='2' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
@@ -18,7 +18,7 @@
     <span class="brand-mark" aria-hidden="true">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="9" width="3.4" height="6" rx="1.7"/><rect x="10.3" y="4" width="3.4" height="16" rx="1.7"/><rect x="17.6" y="7" width="3.4" height="10" rx="1.7"/></svg>
     </span>
-    <span>Soundtst Admin<small>Review workspace</small></span>
+    <span>SpeedOfSound Admin<small>Review workspace</small></span>
   </a>
   <nav aria-label="Admin">
     <a class="nav-link" href="/">View site</a>
@@ -33,7 +33,7 @@
     <span class="brand-mark" aria-hidden="true">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="9" width="3.4" height="6" rx="1.7"/><rect x="10.3" y="4" width="3.4" height="16" rx="1.7"/><rect x="17.6" y="7" width="3.4" height="10" rx="1.7"/></svg>
     </span>
-    <span>Soundtst<small>Twitch sounds</small></span>
+    <span>SpeedOfSound<small>Sound submissions</small></span>
   </a>
   <nav aria-label="Primary">
     <a class="nav-link{% if path == '/' %} current{% endif %}" href="/"{% if path == '/' %} aria-current="page"{% endif %}>Home</a>
@@ -95,11 +95,11 @@
 
 {% if admin_area %}
 <footer class="footer">
-  <p><strong>Soundtst Admin</strong> — review queue, exports and settings.</p>
+  <p><strong>SpeedOfSound Admin</strong> — review queue, exports and settings.</p>
 </footer>
 {% else %}
 <footer class="footer">
-  <p><strong>Soundtst</strong> — viewer-submitted sounds for the stream.</p>
+  <p><strong>SpeedOfSound</strong> — viewer-submitted sounds for the stream.</p>
   <nav aria-label="Footer">
     <a href="/">Home</a>
     <a href="/submit">Submit a sound</a>

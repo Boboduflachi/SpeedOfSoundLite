@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Submit a sound — Soundtst{% endblock %}
+{% block title %}Submit a sound — SpeedOfSound{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
@@ -47,11 +47,11 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
 
     <div class="field">
-      <label for="name">Sound name <span class="req">*</span></label>
+      <label for="name">Suggested sound name <span class="req">*</span></label>
       <input type="text" id="name" name="name" required maxlength="32"
              pattern="[A-Za-z0-9 _-]{1,32}"
              placeholder="e.g. airhorn or hype-clap">
-      <small>Letters, digits, hyphens and underscores only. This is what the bot command uses — no <code>&lt;&gt;</code> brackets.</small>
+      <small>Letters, digits, hyphens and underscores only (no <code>&lt;&gt;</code> brackets). Treat this as a suggestion only — it doesn't guarantee you'll get that exact word. The final trigger word is assigned when your sound is reviewed.</small>
     </div>
 
     <div class="field">
@@ -112,7 +112,7 @@
       <li><span class="check-ico">✓</span><span><strong>Admin review</strong> — the only manual step: listening and approving. Nothing goes live before that.</span></li>
     </ul>
     <h3>Naming tips</h3>
-    <p>The sound name becomes the chat command. Short, memorable names work best — <code>!airhorn</code> beats <code>!very-loud-air-horn-sound-01</code>. Private sounds use <code>#name</code> and only work for the Twitch username you submit with.</p>
+    <p>The name you suggest may become the chat command, but the admin assigns the final one at review. Short, memorable suggestions work best — <code>!airhorn</code> beats <code>!very-loud-air-horn-sound-01</code>. Private sounds use <code>#name</code> and only work for the Twitch username you submit with.</p>
   </aside>
 </div>
 {% endblock %}

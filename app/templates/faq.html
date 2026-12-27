@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}FAQ — Soundtst{% endblock %}
+{% block title %}FAQ — SpeedOfSound{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
@@ -15,7 +15,7 @@
   <h2 class="section-title">How do I submit a sound?</h2>
   <ol class="faq-list">
     <li>Open the <a href="/submit">submit page</a>{% if settings.twitch_auth_required == 'true' %} and sign in with Twitch{% endif %}.</li>
-    <li>Pick a short <strong>sound name</strong> — this becomes the chat command.</li>
+    <li>Suggest a short <strong>sound name</strong>. It's only a suggestion — it does <strong>not</strong> guarantee you'll be able to use that specific word. The admin assigns the final trigger word when reviewing your sound, and may change it.</li>
     <li>Enter your <strong>Twitch username</strong>{% if settings.twitch_auth_required == 'true' %} (filled in from your Twitch account){% endif %}.</li>
     <li><strong>Describe the sound</strong> — what it is, and/or type out what is being said in the clip. This helps the reviewer approve it faster.</li>
     <li>Choose <strong>public</strong> (<code>!name</code>, anyone in chat can play it) or <strong>private</strong> (<code>#name</code>, only you can play it).</li>
@@ -29,7 +29,7 @@
     <li><strong>Length:</strong> up to {{ settings.max_duration_seconds }} seconds. Longer clips are rejected automatically.</li>
     <li><strong>File size:</strong> up to {{ settings.max_upload_mb }} MB per upload.</li>
     <li><strong>Formats:</strong> {{ settings.allowed_extensions | replace(',', ', ') }}.</li>
-    <li><strong>Sound name:</strong> 1–32 characters — letters, digits, hyphens and underscores only (no spaces, no <code>&lt;&gt;</code> brackets). Short names are easier to type in chat.</li>
+    <li><strong>Sound name:</strong> 1–32 characters — letters, digits, hyphens and underscores only (no spaces, no <code>&lt;&gt;</code> brackets). Short names are easier to type in chat. Remember it's a suggestion only — the trigger word used in chat is the one assigned at approval.</li>
   </ul>
 </section>
 
@@ -48,8 +48,17 @@
     <li>Your clip is checked (length, format, playback) and its loudness is matched to the stream standard, so no sound is wildly louder or quieter than the rest.</li>
     <li>If anything is wrong with the file, it's recorded with the exact error and won't go live.</li>
     <li>A human reviews every clip for suitability before it's approved. This can take a little while.</li>
-    <li><strong>Approved:</strong> the sound works in chat straight away.</li>
+    <li><strong>Approved:</strong> that only means your sound passed review — it does <strong>not</strong> go live right away. The admin still has to place it into the stream's bot/redeem setup manually, so there can be a delay before you hear it in chat.</li>
     <li><strong>Rejected:</strong> next time you visit this site, a popup will tell you it was rejected and why — so you can fix it and resubmit.</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2 class="section-title">Sound redeems &amp; CITB</h2>
+  <ul class="faq-list">
+    <li><strong>Not always open:</strong> sound redeems only open for special occasions (events, milestones and the like) and are closed the rest of the time. When redeems are closed, sounds can't be triggered that way — chat commands (<code>!name</code> / <code>#name</code>) are separate.</li>
+    <li><strong>Cost:</strong> most sound redeems cost <strong>1 CITB</strong>.</li>
+    <li><strong>CITB</strong> is the currency viewers earn on the channel. If a redeem is open and you have the CITB, spend it to play the sound.</li>
   </ul>
 </section>
 
