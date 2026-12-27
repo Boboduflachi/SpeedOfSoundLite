@@ -1,0 +1,49 @@
+"""Shared pytest fixtures for the Soundtst test suite."""
+from __future__ import annotations
+
+import subprocess
+import uuid
+
+import pytest
+
+
+@pytest.fixture()
+def data_dir(tmp_path, monkeypatch):
+    """Isolated data directory (DB, storage, exports) for each test."""
+    monkeypatch.setenv("SOUNDTST_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("SOUNDTST_ADMIN_PASSWORD", "Str0ng!Passw0rd")
+    monkeypatch.delenv("SOUNDTST_FFMPEG", raising=False)
+    from app.database import init_db
+
+    init_db()
+    return tmp_path / "data"
+
+
+def ffmpeg_bin() -> str:
+    from app.audio import find_ffmpeg
+
+    return find_ffmpeg()
+
+
+def make_audio(path: str, seconds: float = 5.0, volume: float = 1.0) -> str:
+    """Generate a test tone with ffmpeg."""
+    cmd = [
+        ffmpeg_bin(), "-f", "lavfi", "-i",
+        f"sine=frequency=440:duration={seconds}",
+        "-af", f"volume={volume}",
+        "-y", path,
+    ]
+    subprocess.run(cmd, capture_output=True, check=True)
+    return path
+
+
+def tone_bytes(seconds: float = 4.0) -> bytes:
+    """Generate a test tone and return its bytes."""
+    tmp = f"/tmp/soundtst_test_{uuid.uuid4().hex}.mp3"
+    make_audio(tmp, seconds=seconds)
+    with open(tmp, "rb") as fh:
+        data = fh.read()
+    import os
+
+    os.remove(tmp)
+    return data

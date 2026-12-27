@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Admin — Soundtst{% endblock %}
+{% block content %}
+<div class="dash-head">
+  <h1>Admin dashboard</h1>
+  <a class="btn" href="/admin/settings">Settings</a>
+</div>
+
+<section class="stats">
+  <div class="stat"><span class="num">{{ stats.get('pending', 0) }}</span><span class="lbl">Pending review</span></div>
+  <div class="stat"><span class="num">{{ stats.get('approved', 0) }}</span><span class="lbl">Approved</span></div>
+  <div class="stat"><span class="num">{{ stats.get('rejected', 0) }}</span><span class="lbl">Rejected</span></div>
+  <div class="stat"><span class="num">{{ stats.get('error', 0) }}</span><span class="lbl">Processing errors</span></div>
+</section>
+
+<h2>Pending review</h2>
+{% if pending %}
+<div class="review-grid">
+  {% for s in pending %}
+  <div class="card review-card">
+    <div class="review-head">
+      <strong>{{ s.name }}</strong>
+      <span class="badge {{ s.visibility }}">{{ s.visibility }}</span>
+    </div>
+    <p class="muted">by <strong>{{ s.submitter }}</strong></p>
+    {% if s.description %}<p>{{ s.description }}</p>{% endif %}
+    {% if s.file_url %}
+      <audio controls preload="metadata" src="{{ s.file_url }}">Your browser cannot play this clip.</audio>
+    {% else %}
+      <p class="error-text">No playable file — processing failed: {{ s.error }}</p>
+    {% endif %}
+    {% if s.error %}<p class="error-text">⚠ {{ s.error }}</p>{% endif %}
+    <form method="post" action="/admin/review" class="inline-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="submission_id" value="{{ s.id }}">
+      <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
+      <input type="text" name="note" placeholder="Reject reason (optional)" maxlength="200">
+      <button class="btn danger" name="action" value="reject" type="submit">Reject</button>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty">Nothing waiting for review. 🎉</div>
+{% endif %}
+
+{% if errored %}
+<h2>Processing errors</h2>
+<div class="card">
+  <table class="table">
+    <thead><tr><th>Name</th><th>Submitter</th><th>Error</th></tr></thead>
+    <tbody>
+      {% for s in errored %}
+      <tr>
+        <td><strong>{{ s.name }}</strong></td>
+        <td>{{ s.submitter }}</td>
+        <td class="error-text">{{ s.error }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<h2>All submissions</h2>
+<div class="card">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Name</th><th>Submitter</th><th>Visibility</th><th>Status</th>
+        <th>Error</th><th>Play</th><th>Submitted</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in recent %}
+      <tr>
+        <td><strong>{{ s.name }}</strong>{% if s.description %}<br><span class="muted">{{ s.description[:50] }}{% if s.description|length > 50 %}…{% endif %}</span>{% endif %}</td>
+        <td>{{ s.submitter }}</td>
+        <td>{{ s.visibility }}</td>
+        <td><span class="badge {{ s.status }}">{{ s.status }}</span></td>
+        <td class="error-text">{{ s.error or s.review_note or '' }}</td>
+        <td>
+          {% if s.file_url %}<a href="{{ s.file_url }}">play</a>{% else %}—{% endif %}
+        </td>
+        <td class="muted">{{ s.created_at[:19].replace('T', ' ') }}</td>
+        <td>
+          {% if s.status != 'pending' %}
+          <form method="post" action="/admin/delete" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="submission_id" value="{{ s.id }}">
+            <button class="link-btn danger" type="submit">Delete</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

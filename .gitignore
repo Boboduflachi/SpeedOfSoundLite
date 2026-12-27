@@ -1,0 +1,12 @@
+# Runtime data
+data/
+bot_index/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Env
+.env

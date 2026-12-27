@@ -1,0 +1,561 @@
+"""FastAPI application: public submission site + admin review panel."""
+from __future__ import annotations
+
+import os
+import secrets
+from contextlib import asynccontextmanager
+from typing import Optional, Tuple
+
+from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from . import auth, exports, processing, storage
+from .config import (
+    EDITABLE_KEYS,
+    ensure_defaults,
+    get_all,
+    resolve_path,
+)
+from .database import init_db
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+TEMPLATES_DIR = os.path.join(BASE_DIR, "templates")
+
+CSRF_COOKIE = "soundtst_csrf"
+
+_MEDIA_TYPES = {
+    "mp3": "audio/mpeg", "wav": "audio/wav", "m4a": "audio/mp4",
+    "ogg": "audio/ogg", "opus": "audio/ogg", "webm": "audio/webm",
+    "flac": "audio/flac", "aac": "audio/aac", "m4b": "audio/mp4",
+    "aiff": "audio/aiff",
+}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    ensure_defaults()
+    exports.ensure_default_layouts()
+    for d in ("staging", "processed"):
+        os.makedirs(resolve_path(d), exist_ok=True)
+    admin = auth.get_admin()
+    if admin is None:
+        env_pw = os.environ.get("SOUNDTST_ADMIN_PASSWORD")
+        if env_pw:
+            auth.create_admin("admin", env_pw)
+            print("[soundtst] Admin account created from SOUNDTST_ADMIN_PASSWORD.")
+        else:
+            print("[soundtst] No admin account yet — open /admin/setup to create one.")
+    else:
+        print(f"[soundtst] Admin account ready ({admin['username']}).")
+    yield
+
+
+app = FastAPI(title="Soundtst", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+templates = Jinja2Templates(directory=TEMPLATES_DIR)
+
+
+# ---------------------------------------------------------------------------
+# CSRF cookie middleware (double-submit for the public form)
+# ---------------------------------------------------------------------------
+@app.middleware("http")
+async def csrf_cookie_middleware(request: Request, call_next):
+    token = request.cookies.get(CSRF_COOKIE)
+    if not token:
+        token = secrets.token_urlsafe(32)
+        request.state.csrf = token
+        response = await call_next(request)
+        response.set_cookie(
+            CSRF_COOKIE, token, httponly=True, samesite="lax",
+            max_age=60 * 60 * 24 * 30,
+        )
+        return response
+    request.state.csrf = token
+    return await call_next(request)
+
+
+def render(request: Request, template: str, **context) -> HTMLResponse:
+    session = current_admin(request)
+    context.setdefault("request", request)
+    context.setdefault("csrf", session["csrf_token"] if session else getattr(request.state, "csrf", ""))
+    context.setdefault("admin", session)
+    return templates.TemplateResponse(request, template, context)
+
+
+def current_admin(request: Request):
+    return auth.get_session(request.cookies.get(auth.SESSION_COOKIE))
+
+
+def get_admin_session(request: Request):
+    """FastAPI dependency: returns the admin session row, or None."""
+    return current_admin(request)
+
+
+def require_admin(request: Request):
+    """Returns (session_row, redirect_response)."""
+    session = current_admin(request)
+    if session is None:
+        return None, RedirectResponse(url="/admin/login", status_code=303)
+    return session, None
+
+
+def public_csrf_ok(request: Request, token: str) -> bool:
+    """Accept either the double-submit cookie token or a valid session token."""
+    cookie = request.cookies.get(CSRF_COOKIE)
+    if cookie and token == cookie:
+        return True
+    session = current_admin(request)
+    if session is not None and token == session["csrf_token"]:
+        return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Public site
+# ---------------------------------------------------------------------------
+@app.get("/", response_class=HTMLResponse)
+def index(request: Request):
+    return render(request, "index.html", stats=processing.stats())
+
+
+@app.get("/submit", response_class=HTMLResponse)
+def submit_form(request: Request, msg: Optional[str] = None, err: Optional[str] = None, result: Optional[dict] = None):
+    return render(request, "submit.html", msg=msg, err=err, result=result)
+
+
+@app.post("/submit", response_class=HTMLResponse)
+def submit(
+    request: Request,
+    name: str = Form(...),
+    submitter: str = Form(...),
+    description: str = Form(""),
+    visibility: str = Form("public"),
+    csrf: str = Form(...),
+    file: UploadFile = File(...),
+):
+    if not public_csrf_ok(request, csrf):
+        return render(request, "submit.html", err="Your session expired — please try again.")
+
+    data = file.file.read(32 * 1024 * 1024)  # hard cap read; size validated below
+    settings = get_all()
+    row = processing.process_submission(
+        name=name,
+        submitter=submitter,
+        description=description,
+        visibility=visibility,
+        filename=file.filename or "upload.bin",
+        data=data,
+        settings=settings,
+    )
+    if row["status"] == "error":
+        return render(request, "submit.html", err=row["error"], result=row)
+    return render(request, "submit.html", msg="Submission received and processed. It is now in the admin review queue.", result=row)
+
+
+@app.get("/sounds", response_class=HTMLResponse)
+def sounds(request: Request):
+    approved = [
+        s for s in processing.get_submissions(status="approved")
+        if s["visibility"] == "public"
+    ]
+    return render(request, "sounds.html", sounds=approved)
+
+
+# ---------------------------------------------------------------------------
+# File serving (local storage directly; S3 proxied when no public URL)
+# ---------------------------------------------------------------------------
+@app.get("/files/{key}")
+def get_file(request: Request, key: str):
+    if not storage._KEY_RE.match(key):
+        return HTMLResponse("Not found", status_code=404)
+    settings = get_all()
+    if (settings.get("storage_backend") or "local").strip().lower() == "s3":
+        return _serve_s3(key, settings)
+    storer = storage.get_storage(settings)
+    if not storer.is_local:
+        return HTMLResponse("Not found", status_code=404)
+    path = storer.local_path(key)
+    if path is None:
+        return HTMLResponse("Not found", status_code=404)
+    ext = key.rsplit(".", 1)[-1].lower()
+    return FileResponse(path, media_type=_MEDIA_TYPES.get(ext, "application/octet-stream"))
+
+
+def _serve_s3(key: str, settings: dict):
+    try:
+        import boto3
+    except ImportError:
+        return HTMLResponse("S3 proxying requires boto3", status_code=500)
+    kwargs = {}
+    if settings.get("s3_endpoint"):
+        kwargs["endpoint_url"] = settings["s3_endpoint"]
+    if settings.get("s3_access_key"):
+        kwargs["aws_access_key_id"] = settings["s3_access_key"]
+    if settings.get("s3_secret_key"):
+        kwargs["aws_secret_access_key"] = settings["s3_secret_key"]
+    if settings.get("s3_region"):
+        kwargs["region_name"] = settings["s3_region"]
+    client = boto3.client("s3", **kwargs)
+    obj = client.get_object(Bucket=settings["s3_bucket"], Key=key)
+    ext = key.rsplit(".", 1)[-1].lower()
+    return StreamingResponse(
+        obj["Body"].iter_chunks(1024 * 64),
+        media_type=_MEDIA_TYPES.get(ext, "audio/mpeg"),
+    )
+
+
+@app.get("/api/sounds.json")
+def api_sounds():
+    """Bot-ready index of approved sounds (live, same data as the index file)."""
+    settings = get_all()
+    with processing.get_conn() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM submissions ORDER BY id")]
+    storer = storage.get_storage(settings)
+    for r in rows:
+        if r.get("file_key") and storer.is_local:
+            r["_local_path"] = storer.local_path(r["file_key"]) or ""
+    index = processing.indexing.build_index(rows)
+    return JSONResponse(index)
+
+
+# ---------------------------------------------------------------------------
+# Admin: auth
+# ---------------------------------------------------------------------------
+@app.get("/admin/login", response_class=HTMLResponse)
+def admin_login_form(request: Request, err: Optional[str] = None):
+    if auth.get_admin() is None:
+        return RedirectResponse(url="/admin/setup", status_code=303)
+    return render(request, "admin_login.html", err=err)
+
+
+@app.post("/admin/login")
+def admin_login(
+    request: Request,
+    username: str = Form(...),
+    password: str = Form(...),
+    csrf: str = Form(...),
+):
+    if not public_csrf_ok(request, csrf):
+        return RedirectResponse(url="/admin/login?err=Session+expired.", status_code=303)
+    client_ip = request.client.host if request.client else "unknown"
+    ttl = int(get_all().get("session_ttl_days", "7") or 7)
+    admin, error = auth.authenticate(
+        username,
+        password,
+        ip=client_ip,
+        lockout_minutes=int(get_all().get("login_lockout_minutes", "15") or 15),
+        max_attempts=int(get_all().get("login_max_attempts", "5") or 5),
+    )
+    if error:
+        return RedirectResponse(url=f"/admin/login?err={_quote(error)}", status_code=303)
+    token, _csrf = auth.create_session(admin["id"], ttl_days=ttl)
+    response = RedirectResponse(url="/admin", status_code=303)
+    response.set_cookie(
+        auth.SESSION_COOKIE, token,
+        httponly=True, samesite="lax", max_age=ttl * 24 * 3600,
+    )
+    return response
+
+
+@app.post("/admin/logout")
+def admin_logout(request: Request):
+    auth.destroy_session(request.cookies.get(auth.SESSION_COOKIE))
+    response = RedirectResponse(url="/admin/login", status_code=303)
+    response.delete_cookie(auth.SESSION_COOKIE)
+    return response
+
+
+@app.get("/admin/setup", response_class=HTMLResponse)
+def admin_setup_form(request: Request):
+    if auth.get_admin() is not None:
+        return RedirectResponse(url="/admin", status_code=303)
+    return render(request, "admin_setup.html")
+
+
+@app.post("/admin/setup")
+def admin_setup(request: Request, username: str = Form(...), password: str = Form(...), csrf: str = Form(...)):
+    if not public_csrf_ok(request, csrf):
+        return RedirectResponse(url="/admin/setup", status_code=303)
+    try:
+        auth.create_admin(username.strip() or "admin", password)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin/setup?err={_quote(str(exc))}", status_code=303)
+    return RedirectResponse(url="/admin/login?msg=Admin+account+created.+Please+log+in.", status_code=303)
+
+
+def _quote(text: str) -> str:
+    from urllib.parse import quote_plus
+    return quote_plus(text)
+
+
+# ---------------------------------------------------------------------------
+# Admin: dashboard & review
+# ---------------------------------------------------------------------------
+@app.get("/admin", response_class=HTMLResponse)
+def admin_dashboard(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    return render(
+        request,
+        "admin_dashboard.html",
+        pending=processing.get_submissions(status="pending"),
+        errored=processing.get_submissions(status="error"),
+        recent=processing.get_submissions(),
+        stats=processing.stats(),
+    )
+
+
+@app.post("/admin/review")
+def admin_review(
+    request: Request,
+    submission_id: int = Form(...),
+    action: str = Form(...),
+    note: str = Form(""),
+    csrf: str = Form(...),
+):
+    session, redirect = require_admin(request)
+    if redirect:
+        return redirect
+    if not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
+    admin_row = auth.get_admin()
+    admin_username = admin_row["username"] if admin_row else "admin"
+    try:
+        processing.review(submission_id, action, note, admin_username)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin?err={_quote(str(exc))}", status_code=303)
+    return RedirectResponse(url="/admin?msg=Review+updated.", status_code=303)
+
+
+@app.post("/admin/delete")
+def admin_delete(request: Request, submission_id: int = Form(...), csrf: str = Form(...)):
+    session, redirect = require_admin(request)
+    if redirect:
+        return redirect
+    if not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
+    processing.delete_submission(submission_id, get_all())
+    return RedirectResponse(url="/admin?msg=Submission+deleted.", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Admin: settings & password
+# ---------------------------------------------------------------------------
+@app.get("/admin/settings", response_class=HTMLResponse)
+def admin_settings_form(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    return render(request, "admin_settings.html", settings=get_all())
+
+
+@app.post("/admin/settings")
+async def admin_settings_save(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/settings?err=Invalid+request.", status_code=303)
+    updates = {}
+    for key in EDITABLE_KEYS:
+        if key in form:
+            updates[key] = str(form[key]).strip()
+    # Coerce numbers back so the DB never stores junk.
+    for key in ("loudness_lufs", "true_peak_db", "loudness_range",
+                "bitrate_kbps", "sample_rate", "channels",
+                "max_duration_seconds", "max_upload_mb"):
+        if key in updates:
+            try:
+                val = float(updates[key])
+                if val.is_integer():
+                    updates[key] = str(int(val))
+                else:
+                    updates[key] = str(val)
+            except ValueError:
+                return RedirectResponse(url="/admin/settings?err=Invalid+numeric+value.", status_code=303)
+    for key in ("session_ttl_days", "login_max_attempts", "login_lockout_minutes"):
+        if key in updates:
+            try:
+                updates[key] = str(int(updates[key]))
+            except ValueError:
+                return RedirectResponse(url="/admin/settings?err=Invalid+numeric+value.", status_code=303)
+    from .config import set_settings
+    set_settings(updates)
+    return RedirectResponse(url="/admin/settings?msg=Settings+saved.", status_code=303)
+
+
+@app.post("/admin/password")
+def admin_password_change(request: Request, new_password: str = Form(...), csrf: str = Form(...)):
+    session, redirect = require_admin(request)
+    if redirect:
+        return redirect
+    if not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url="/admin/settings?err=Invalid+request.", status_code=303)
+    try:
+        auth.set_admin_password(new_password)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin/settings?err={_quote(str(exc))}", status_code=303)
+    return RedirectResponse(url="/admin/settings?msg=Password+changed.", status_code=303)
+
+
+@app.get("/admin/refresh", include_in_schema=False)
+def admin_refresh(request: Request, session=Depends(get_admin_session)):
+    """Regenerate the spreadsheet + bot index now (manual sync)."""
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    sp_err, idx_err = processing.sync_recording()
+    messages = []
+    if not sp_err:
+        messages.append("Spreadsheet synced")
+    else:
+        messages.append(f"Spreadsheet error: {sp_err}")
+    if not idx_err:
+        messages.append("Bot index synced")
+    else:
+        messages.append(f"Bot index error: {idx_err}")
+    return JSONResponse({"ok": True, "messages": messages})
+
+
+# ---------------------------------------------------------------------------
+# Admin: exports (formats, custom layouts, ZIP bundles)
+# ---------------------------------------------------------------------------
+@app.get("/admin/exports", response_class=HTMLResponse)
+def admin_exports_page(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    return render(
+        request,
+        "admin_exports.html",
+        layouts=exports.list_layouts(),
+        files=exports.list_export_files(),
+        fields=exports.FIELDS,
+        formats=exports.EXPORT_FORMATS,
+        settings=get_all(),
+    )
+
+
+def _export_layout(form, fmt: str) -> Tuple[list, str]:
+    layout_id = form.get("layout_id")
+    try:
+        layout_id = int(layout_id) if layout_id else None
+    except (TypeError, ValueError):
+        layout_id = None
+    return exports.get_layout_for(fmt, layout_id)
+
+
+@app.post("/admin/exports/generate")
+async def admin_exports_generate(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
+    fmt = str(form.get("format", "csv")).strip().lower()
+    if fmt not in exports.EXPORT_FORMATS:
+        return RedirectResponse(url="/admin/exports?err=Unknown+export+format.", status_code=303)
+    layout, layout_name = _export_layout(form, fmt)
+    submissions = exports.filter_submissions(
+        processing.get_submissions(),
+        status=str(form.get("status", "")).strip(),
+        visibility=str(form.get("visibility", "")).strip(),
+        query=str(form.get("q", "")).strip(),
+    )
+    db_basename = str(form.get("db_basename") or get_all().get("export_db_basename", "submissions")).strip() or "submissions"
+    data, filename = exports.export(submissions, layout, fmt, db_basename=db_basename)
+    saved = exports.save_export_file(data, filename)
+    return FileResponse(saved, filename=filename, media_type=exports.FORMAT_MIME[fmt])
+
+
+@app.post("/admin/exports/zip")
+async def admin_exports_zip(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
+    fmt = str(form.get("format", "csv")).strip().lower()
+    if fmt not in exports.EXPORT_FORMATS:
+        return RedirectResponse(url="/admin/exports?err=Unknown+export+format.", status_code=303)
+    layout, layout_name = _export_layout(form, fmt)
+    submissions = exports.filter_submissions(
+        processing.get_submissions(),
+        status=str(form.get("status", "")).strip(),
+        visibility=str(form.get("visibility", "")).strip(),
+        query=str(form.get("q", "")).strip(),
+    )
+    extract_dir = str(form.get("extract_dir") or get_all().get("zip_extract_dir", "sounds")).strip() or "sounds"
+    audio_subdir = str(form.get("audio_subdir") or get_all().get("zip_audio_subdir", "sounds")).strip() or "sounds"
+    db_basename = str(form.get("db_basename") or get_all().get("export_db_basename", "submissions")).strip() or "submissions"
+    data, error = exports.build_zip(
+        submissions, layout, fmt, extract_dir, audio_subdir, db_basename, get_all()
+    )
+    if error:
+        return RedirectResponse(url=f"/admin/exports?err={_quote(error)}", status_code=303)
+    filename = f"{db_basename}.zip"
+    saved = exports.save_export_file(data, filename)
+    return FileResponse(saved, filename=filename, media_type=exports.FORMAT_MIME["zip"])
+
+
+@app.post("/admin/exports/layouts")
+async def admin_exports_save_layout(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
+    name = str(form.get("layout_name", "")).strip()
+    fmt = str(form.get("layout_format", "csv")).strip().lower()
+    definition = [
+        {"field": f, "header": h}
+        for f, h in zip(form.getlist("f_field"), form.getlist("f_header"))
+        if f.strip()
+    ]
+    make_default = str(form.get("make_default", "")).lower() in ("1", "true", "yes", "on")
+    try:
+        exports.save_layout(name, fmt, definition, make_default=make_default)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin/exports?err={_quote(str(exc))}", status_code=303)
+    return RedirectResponse(url="/admin/exports?msg=Layout+saved.", status_code=303)
+
+
+@app.post("/admin/exports/layouts/delete")
+async def admin_exports_delete_layout(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
+    try:
+        exports.delete_layout(int(form.get("layout_id", "0")))
+    except (ValueError, TypeError) as exc:
+        return RedirectResponse(url=f"/admin/exports?err={_quote(str(exc))}", status_code=303)
+    return RedirectResponse(url="/admin/exports?msg=Layout+deleted.", status_code=303)
+
+
+@app.post("/admin/exports/layouts/default")
+async def admin_exports_set_default_layout(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
+    try:
+        exports.set_default(int(form.get("layout_id", "0")))
+    except (ValueError, TypeError) as exc:
+        return RedirectResponse(url=f"/admin/exports?err={_quote(str(exc))}", status_code=303)
+    return RedirectResponse(url="/admin/exports?msg=Default+layout+set.", status_code=303)
+
+
+@app.get("/admin/exports/download/{name}")
+def admin_exports_download(request: Request, name: str, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    path = exports.export_file_path(name)
+    if path is None:
+        return HTMLResponse("File not found", status_code=404)
+    ext = name.rsplit(".", 1)[-1].lower()
+    media = exports.FORMAT_MIME.get(ext, "application/octet-stream")
+    return FileResponse(path, filename=name, media_type=media)

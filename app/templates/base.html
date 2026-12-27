@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Soundtst{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">🔊 Soundtst</a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/submit">Submit a sound</a>
+      <a href="/sounds">Sounds</a>
+      {% if admin %}
+        <a href="/admin">Admin</a>
+        <a href="/admin/exports">Exports</a>
+        <form method="post" action="/admin/logout" class="inline">
+          <button class="link-btn" type="submit">Log out</button>
+        </form>
+      {% else %}
+        <a href="/admin/login">Admin</a>
+      {% endif %}
+    </nav>
+  </header>
+
+  <main class="container">
+    {% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}
+    {% if err %}<div class="flash bad">{{ err }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <p>Soundtst — automated Twitch sound submissions. Submit, normalize, verify, review.</p>
+  </footer>
+</body>
+</html>

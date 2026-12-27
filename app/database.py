@@ -1,0 +1,98 @@
+"""SQLite database access."""
+from __future__ import annotations
+
+import datetime
+import os
+import sqlite3
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS submissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,              -- slugified sound name
+    original_name TEXT,                     -- original uploaded filename
+    submitter TEXT NOT NULL,                -- Twitch username
+    description TEXT,
+    visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
+    status TEXT NOT NULL DEFAULT 'processing'
+        CHECK (status IN ('processing', 'pending', 'approved', 'rejected', 'error')),
+    error TEXT,                             -- processing error (empty = clean)
+    review_note TEXT,                       -- admin rejection reason
+    file_key TEXT,                          -- storage key of processed file
+    file_url TEXT,                          -- playable URL
+    duration_seconds REAL,
+    loudness_lufs REAL,
+    created_at TEXT NOT NULL,
+    reviewed_at TEXT,
+    reviewed_by TEXT
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    admin_id INTEGER NOT NULL,
+    csrf_token TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ip TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    success INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS export_layouts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    format TEXT NOT NULL,
+    definition TEXT NOT NULL,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_submissions_status ON submissions(status);
+CREATE INDEX IF NOT EXISTS idx_submissions_visibility ON submissions(visibility, status);
+CREATE INDEX IF NOT EXISTS idx_attempts_ip_created ON login_attempts(ip, created_at);
+"""
+
+
+def data_dir() -> str:
+    from .config import data_dir as _dd
+
+    return _dd()
+
+
+def db_path() -> str:
+    return os.path.join(data_dir(), "soundtst.db")
+
+
+def get_conn() -> sqlite3.Connection:
+    os.makedirs(data_dir(), exist_ok=True)
+    conn = sqlite3.connect(db_path())
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def init_db() -> None:
+    os.makedirs(data_dir(), exist_ok=True)
+    with get_conn() as conn:
+        conn.executescript(SCHEMA)
+
+
+def now_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")

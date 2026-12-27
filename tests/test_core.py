@@ -1,0 +1,295 @@
+"""Core unit + end-to-end tests for Soundtst."""
+from __future__ import annotations
+
+import os
+import re
+
+import pytest
+
+from conftest import ffmpeg_bin, make_audio, tone_bytes
+
+
+# ---------------------------------------------------------------------------
+# Name helpers
+# ---------------------------------------------------------------------------
+def test_slugify():
+    from app.processing import name_is_valid, slugify
+
+    assert slugify("Airhorn!") == "airhorn"
+    assert slugify("  Hype Clap ") == "hype-clap"
+    assert slugify("@#$%") == ""
+    assert name_is_valid("airhorn")
+    assert name_is_valid("hype-clap_2")
+    assert not name_is_valid("bad name")
+    assert not name_is_valid("")
+
+
+def test_unique_name(data_dir):
+    from app.database import init_db, get_conn
+    from app.processing import unique_name
+
+    init_db()
+    with get_conn() as conn:
+        assert unique_name(conn, "airhorn") == "airhorn"
+        conn.execute("INSERT INTO submissions(name, submitter, visibility, status, created_at) VALUES('airhorn','a','public','pending','now')")
+        assert unique_name(conn, "airhorn") == "airhorn-2"
+
+
+# ---------------------------------------------------------------------------
+# Auth
+# ---------------------------------------------------------------------------
+def test_password_strength_and_hash():
+    from app.auth import hash_password, password_is_strong, verify_password
+
+    assert password_is_strong("Str0ng!Passw0rd")
+    assert not password_is_strong("short")
+    assert not password_is_strong("alllowercaseletters")
+    stored = hash_password("Str0ng!Passw0rd")
+    assert verify_password("Str0ng!Passw0rd", stored)
+    assert not verify_password("wrong", stored)
+    assert stored != hash_password("Str0ng!Passw0rd")  # salted
+
+
+def test_login_rate_limit(data_dir):
+    from app.auth import authenticate, create_admin
+
+    create_admin("admin", "Str0ng!Passw0rd")
+    for _ in range(5):
+        admin, err = authenticate("admin", "wrong", ip="1.2.3.4")
+        assert admin is None and err
+    admin, err = authenticate("admin", "Str0ng!Passw0rd", ip="1.2.3.4")
+    assert err and "locked out" in err.lower()
+    # different IP is not locked
+    admin, err = authenticate("admin", "Str0ng!Passw0rd", ip="5.6.7.8")
+    assert admin is not None and err is None
+
+
+# ---------------------------------------------------------------------------
+# Spreadsheet backends
+# ---------------------------------------------------------------------------
+def test_csv_and_xlsx(data_dir):
+    from app import spreadsheet
+
+    rows = [{
+        "id": "1", "name": "airhorn", "submitter": "fan", "description": "d",
+        "visibility": "public", "status": "approved", "error": "",
+        "file_url": "http://x/y.mp3", "duration_seconds": "3.5",
+        "loudness_lufs": "-16.0", "created_at": "now", "reviewed_at": "",
+    }]
+    spreadsheet.write_csv("sounds.csv", rows)
+    assert os.path.exists(os.path.join(str(data_dir), "sounds.csv"))
+    spreadsheet.write_xlsx("sounds.xlsx", rows)
+    assert os.path.exists(os.path.join(str(data_dir), "sounds.xlsx"))
+
+
+# ---------------------------------------------------------------------------
+# Storage
+# ---------------------------------------------------------------------------
+def test_local_storage(data_dir):
+    from app.storage import LocalStorage
+
+    storer = LocalStorage("data/sounds")
+    key = storer.save("test.mp3", b"fake audio bytes")
+    assert key == "test.mp3"
+    assert storer.local_path(key) is not None
+    assert storer.url_for(key) == "/files/test.mp3"
+    storer.delete(key)
+    assert storer.local_path(key) is None
+
+
+def test_storage_key_safety(data_dir):
+    from app.storage import safe_key
+
+    assert safe_key("hype-clap", "mp3") == "hype-clap.mp3"
+    assert safe_key("bad/../name", "mp3") == "bad-..-name.mp3"
+
+
+# ---------------------------------------------------------------------------
+# Audio pipeline
+# ---------------------------------------------------------------------------
+def test_pipeline_normal_file(data_dir):
+    from app.audio import process_file
+
+    src = make_audio("/tmp/t_tone.mp3", seconds=5)
+    result = process_file(src, "/tmp/t_out.mp3", {
+        "lufs": -16, "tp": -1.5, "lra": 11,
+        "bitrate_kbps": 192, "sample_rate": 44100, "channels": 2,
+        "max_duration": 10,
+    })
+    assert result["ok"], result["error"]
+    assert abs(result["loudness_lufs"] - (-16)) < 3
+    assert result["duration_seconds"] == pytest.approx(5, abs=0.5)
+
+
+def test_pipeline_quiet_file_is_boosted(data_dir):
+    from app.audio import measure_loudness, process_file
+
+    src = make_audio("/tmp/t_quiet.mp3", seconds=3, volume=0.01)
+    quiet_loud, _ = measure_loudness(src)
+    assert quiet_loud is not None and quiet_loud < -20  # genuinely quiet
+    result = process_file(src, "/tmp/t_quiet_out.mp3", {
+        "lufs": -16, "tp": -1.5, "lra": 11,
+        "bitrate_kbps": 192, "sample_rate": 44100, "channels": 2,
+        "max_duration": 10,
+    })
+    assert result["ok"], result["error"]
+    assert abs(result["loudness_lufs"] - (-16)) < 3  # equalized up to target
+
+
+def test_pipeline_rejects_too_long(data_dir):
+    from app.audio import process_file
+
+    src = make_audio("/tmp/t_long.mp3", seconds=15)
+    result = process_file(src, "/tmp/t_long_out.mp3", {
+        "lufs": -16, "tp": -1.5, "lra": 11,
+        "bitrate_kbps": 192, "sample_rate": 44100, "channels": 2,
+        "max_duration": 10,
+    })
+    assert not result["ok"]
+    assert "exceeds" in result["error"]
+
+
+def test_pipeline_corrupt_file(data_dir):
+    from app.audio import process_file
+
+    with open("/tmp/t_corrupt.mp3", "wb") as fh:
+        fh.write(b"this is not audio at all" * 100)
+    result = process_file("/tmp/t_corrupt.mp3", "/tmp/t_corrupt_out.mp3", {
+        "lufs": -16, "tp": -1.5, "lra": 11,
+        "bitrate_kbps": 192, "sample_rate": 44100, "channels": 2,
+        "max_duration": 10,
+    })
+    assert not result["ok"]
+    assert result["error"]
+
+
+# ---------------------------------------------------------------------------
+# End-to-end: submit → process → spreadsheet → review → bot index
+# ---------------------------------------------------------------------------
+def _csrf_from(html: str) -> str:
+    m = re.search(r'name="csrf" value="([^"]+)"', html)
+    assert m, "csrf token not found in page"
+    return m.group(1)
+
+
+def test_end_to_end_flow(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        # --- public submit -------------------------------------------------
+        page = client.get("/submit")
+        assert page.status_code == 200
+        audio_bytes = tone_bytes(seconds=4)
+        resp = client.post(
+            "/submit",
+            data={
+                "csrf": _csrf_from(page.text),
+                "name": "airhorn",
+                "submitter": "twitchfan",
+                "description": "classic airhorn",
+                "visibility": "public",
+            },
+            files={"file": ("airhorn.mp3", audio_bytes, "audio/mpeg")},
+        )
+        assert resp.status_code == 200
+        assert "pending" in resp.text
+
+        from app.database import get_conn
+        with get_conn() as conn:
+            row = conn.execute("SELECT * FROM submissions WHERE name = 'airhorn'").fetchone()
+        assert row is not None
+        assert row["status"] == "pending"
+        assert row["error"] in (None, "")
+        assert row["file_url"] and row["file_url"].startswith("/files/")
+
+        # --- spreadsheet + index exist ------------------------------------
+        assert os.path.exists(os.path.join(str(data_dir), "sounds.csv"))
+        index_path = os.path.join(str(data_dir), "bot_index", "sounds.json")
+        assert os.path.exists(index_path)
+
+        # --- file is served and playable ------------------------------------
+        file_resp = client.get(row["file_url"])
+        assert file_resp.status_code == 200
+        assert file_resp.headers["content-type"].startswith("audio/")
+
+        # --- admin login ----------------------------------------------------
+        resp = client.get("/admin")
+        assert resp.status_code == 303 and "/admin/login" in resp.headers.get("location", "")
+        login_page = client.get("/admin/login")
+        resp = client.post(
+            "/admin/login",
+            data={"csrf": _csrf_from(login_page.text), "username": "admin", "password": "Str0ng!Passw0rd"},
+        )
+        assert resp.status_code == 303
+        assert "soundtst_session" in client.cookies
+
+        # --- review: approve ------------------------------------------------
+        dashboard = client.get("/admin")
+        assert "airhorn" in dashboard.text
+        csrf = _csrf_from(dashboard.text)
+        sid = row["id"]
+        resp = client.post(
+            "/admin/review",
+            data={"csrf": csrf, "submission_id": sid, "action": "approve"},
+        )
+        assert resp.status_code == 303
+
+        with get_conn() as conn:
+            row = conn.execute("SELECT * FROM submissions WHERE id = ?", (sid,)).fetchone()
+        assert row["status"] == "approved"
+
+        # --- bot index now contains the approved sound ------------------------
+        index = client.get("/api/sounds.json").json()
+        names = [s["name"] for s in index["sounds"]]
+        assert "airhorn" in names
+        entry = next(s for s in index["sounds"] if s["name"] == "airhorn")
+        assert entry["public"] is True
+        assert entry["owner"] == "twitchfan"
+        assert entry["file_url"].startswith("/files/")
+
+        # --- public sounds page shows it --------------------------------------
+        sounds_page = client.get("/sounds")
+        assert "airhorn" in sounds_page.text
+
+        # --- reject flow on a second submission -------------------------------
+        page = client.get("/submit")
+        resp = client.post(
+            "/submit",
+            data={"csrf": _csrf_from(page.text), "name": "secret-sfx",
+                  "submitter": "twitchfan", "description": "private",
+                  "visibility": "private"},
+            files={"file": ("s.mp3", audio_bytes, "audio/mpeg")},
+        )
+        assert resp.status_code == 200
+        with get_conn() as conn:
+            row2 = conn.execute("SELECT * FROM submissions WHERE name = 'secret-sfx'").fetchone()
+        assert row2["status"] == "pending"
+        dashboard = client.get("/admin")
+        csrf = _csrf_from(dashboard.text)
+        resp = client.post(
+            "/admin/review",
+            data={"csrf": csrf, "submission_id": row2["id"], "action": "reject",
+                  "note": "not suitable for stream"},
+        )
+        assert resp.status_code == 303
+        with get_conn() as conn:
+            row2 = conn.execute("SELECT * FROM submissions WHERE id = ?", (row2["id"],)).fetchone()
+        assert row2["status"] == "rejected"
+        assert row2["review_note"] == "not suitable for stream"
+
+        index = client.get("/api/sounds.json").json()
+        assert "secret-sfx" not in [s["name"] for s in index["sounds"]]
+
+        # --- settings update -------------------------------------------------
+        settings_page = client.get("/admin/settings")
+        csrf = _csrf_from(settings_page.text)
+        resp = client.post(
+            "/admin/settings",
+            data={"csrf": csrf, "loudness_lufs": "-14", "bitrate_kbps": "128"},
+        )
+        assert resp.status_code == 303
+        from app.config import get_setting
+
+        assert get_setting("loudness_lufs") == "-14"

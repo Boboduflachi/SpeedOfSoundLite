@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Submit a sound — Soundtst{% endblock %}
+{% block content %}
+<h1>Submit a sound</h1>
+<p class="lead">
+  Upload a clip under the max length. It will be checked, volume-equalized,
+  converted to a clean MP3 if needed, and play-tested automatically.
+</p>
+
+{% if result %}
+  <div class="result-card">
+    <div class="result-head">
+      <strong>{{ result.name }}</strong>
+      <span class="badge {{ result.status }}">{{ result.status }}</span>
+    </div>
+    {% if result.error %}
+      <p class="error-text">⚠ {{ result.error }}</p>
+    {% endif %}
+    {% if result.file_url %}
+      <p>
+        {% if result.duration_seconds %}Length: {{ '%.1f' % result.duration_seconds }}s · {% endif %}
+        {% if result.loudness_lufs %}Normalized to {{ '%.1f' % result.loudness_lufs }} LUFS{% endif %}
+      </p>
+      <audio controls preload="metadata" src="{{ result.file_url }}">Your browser cannot play this clip.</audio>
+      <p><a href="{{ result.file_url }}">Open the file directly</a></p>
+    {% endif %}
+    {% if result.status == 'pending' %}
+      <p class="muted">Processing passed — it's in the admin review queue.</p>
+    {% elif result.status == 'error' %}
+      <p class="muted">The submission was recorded, but the audio didn't pass processing. The error is saved on the submission.</p>
+    {% endif %}
+  </div>
+{% endif %}
+
+<form class="card form" method="post" action="/submit" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <div class="field">
+    <label for="name">Sound name <span class="req">*</span></label>
+    <input type="text" id="name" name="name" required maxlength="32"
+           pattern="[A-Za-z0-9 _-]{1,32}"
+           placeholder="e.g. airhorn or hype-clap">
+    <small>Letters, digits, hyphens and underscores only. This is what the bot command uses — no <code>&lt;&gt;</code> brackets.</small>
+  </div>
+
+  <div class="field">
+    <label for="submitter">Your Twitch username <span class="req">*</span></label>
+    <input type="text" id="submitter" name="submitter" required maxlength="40"
+           placeholder="e.g. streamer_fan">
+  </div>
+
+  <div class="field">
+    <label for="description">Short description</label>
+    <textarea id="description" name="description" rows="3" maxlength="280"
+              placeholder="What should this sound be used for?"></textarea>
+  </div>
+
+  <fieldset class="field">
+    <legend>Who can play it?</legend>
+    <label class="radio">
+      <input type="radio" name="visibility" value="public" {% if not result or result.visibility != 'private' %}checked{% endif %}>
+      <strong>Public</strong> — anyone can play it with <code>!name</code>
+    </label>
+    <label class="radio">
+      <input type="radio" name="visibility" value="private" {% if result and result.visibility == 'private' %}checked{% endif %}>
+      <strong>Private</strong> — only you (the submitter) can play it with <code>#name</code>
+    </label>
+  </fieldset>
+
+  <div class="field">
+    <label for="file">Sound file <span class="req">*</span></label>
+    <input type="file" id="file" name="file" required
+           accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm,.wma,.aiff">
+    <small>Audio files only, up to the configured size limit. Clips longer than the limit are rejected with an error.</small>
+  </div>
+
+  <button class="btn primary" type="submit">Submit sound</button>
+</form>
+{% endblock %}

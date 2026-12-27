@@ -1,0 +1,307 @@
+{% extends "base.html" %}
+{% block title %}Exports — Soundtst{% endblock %}
+{% block content %}
+<div class="dash-head">
+  <h1>Exports</h1>
+  <a class="btn" href="/admin">Back to dashboard</a>
+</div>
+
+<p class="lead">
+  Download the submission database in any supported format, or bundle the sound
+  files together with the DB file into a ZIP. Every format has a default layout;
+  create custom layouts below so exports match your database's column setup.
+</p>
+
+<section class="card">
+  <h2>Export database</h2>
+  <form method="post" action="/admin/exports/generate" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid-3">
+      <div class="field">
+        <label for="gen_format">Format</label>
+        <select id="gen_format" name="format">
+          {% for f in formats %}<option value="{{ f }}">{{ f|upper }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="gen_layout">Layout</label>
+        <select id="gen_layout" name="layout_id">
+          {% for f in formats %}
+          <optgroup label="{{ f|upper }}">
+            {% for l in layouts if l.format == f %}
+            <option value="{{ l.id }}">{{ l.name }}{% if l.is_default %} (default){% endif %}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="gen_dbname">DB file name</label>
+        <input type="text" id="gen_dbname" name="db_basename" value="{{ settings.export_db_basename }}">
+      </div>
+    </div>
+    <div class="grid-3">
+      <div class="field">
+        <label for="gen_status">Status filter</label>
+        <select id="gen_status" name="status">
+          <option value="">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="error">Error</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="gen_vis">Visibility filter</label>
+        <select id="gen_vis" name="visibility">
+          <option value="">All</option>
+          <option value="public">Public</option>
+          <option value="private">Private</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="gen_q">Search (name / user)</label>
+        <input type="text" id="gen_q" name="q" placeholder="optional">
+      </div>
+    </div>
+    <button class="btn primary" type="submit">Generate &amp; download</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>ZIP bundle (sounds + DB file)</h2>
+  <p class="muted">
+    The ZIP contains the generated DB file plus every matching sound file, laid
+    out so they line up: the DB's <code>File Path</code> column holds the audio
+    path relative to the DB file (<code>&lt;audio subdir&gt;/&lt;filename&gt;</code>).
+    All files extract into the directory you set below.
+  </p>
+  <form method="post" action="/admin/exports/zip" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid-3">
+      <div class="field">
+        <label for="zip_format">Format</label>
+        <select id="zip_format" name="format">
+          {% for f in formats %}<option value="{{ f }}">{{ f|upper }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="zip_layout">Layout</label>
+        <select id="zip_layout" name="layout_id">
+          {% for f in formats %}
+          <optgroup label="{{ f|upper }}">
+            {% for l in layouts if l.format == f %}
+            <option value="{{ l.id }}">{{ l.name }}{% if l.is_default %} (default){% endif %}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="zip_dbname">DB file name</label>
+        <input type="text" id="zip_dbname" name="db_basename" value="{{ settings.export_db_basename }}">
+      </div>
+    </div>
+    <div class="grid-3">
+      <div class="field">
+        <label for="zip_extract">Extract into directory</label>
+        <input type="text" id="zip_extract" name="extract_dir" value="{{ settings.zip_extract_dir }}"
+               placeholder="e.g. sounds">
+        <small>The directory the ZIP extracts into (admin DB config).</small>
+      </div>
+      <div class="field">
+        <label for="zip_audio">Sound files subdirectory</label>
+        <input type="text" id="zip_audio" name="audio_subdir" value="{{ settings.zip_audio_subdir }}"
+               placeholder="e.g. sounds">
+        <small>Where audio files live inside the ZIP, relative to the DB file.</small>
+      </div>
+      <div class="field">
+        <label for="zip_status">Status filter</label>
+        <select id="zip_status" name="status">
+          <option value="">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="error">Error</option>
+        </select>
+      </div>
+    </div>
+    <div class="grid-3">
+      <div class="field">
+        <label for="zip_vis">Visibility filter</label>
+        <select id="zip_vis" name="visibility">
+          <option value="">All</option>
+          <option value="public">Public</option>
+          <option value="private">Private</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="zip_q">Search (name / user)</label>
+        <input type="text" id="zip_q" name="q" placeholder="optional">
+      </div>
+    </div>
+    <button class="btn primary" type="submit">Create ZIP &amp; download</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Layouts</h2>
+  <table class="table">
+    <thead><tr><th>Name</th><th>Format</th><th>Type</th><th>Fields</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for l in layouts %}
+      <tr data-layout-id="{{ l.id }}" data-name="{{ l.name }}" data-format="{{ l.format }}" data-definition="{{ l.definition }}">
+        <td><strong>{{ l.name }}</strong></td>
+        <td>{{ l.format|upper }}</td>
+        <td>{% if l.is_default %}<span class="badge approved">default</span>{% else %}<span class="badge pending">custom</span>{% endif %}</td>
+        <td>{{ l.definition|length }}</td>
+        <td>
+          {% if not l.is_default %}
+          <button class="link-btn" type="button" onclick="setDefault(this)">Set default</button>
+          <button class="link-btn danger" type="button" onclick="deleteLayout(this)">Delete</button>
+          {% endif %}
+          <button class="link-btn" type="button" onclick="editLayout(this)">Edit</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h3 id="editor-title" style="margin-top:22px;">New layout</h3>
+  <form method="post" action="/admin/exports/layouts" class="form layout-editor" id="layout-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid-2">
+      <div class="field">
+        <label for="layout_name">Layout name</label>
+        <input type="text" id="layout_name" name="layout_name" required maxlength="60" placeholder="e.g. Bot DB layout">
+      </div>
+      <div class="field">
+        <label for="layout_format">Format</label>
+        <select id="layout_format" name="layout_format">
+          {% for f in formats %}<option value="{{ f }}">{{ f|upper }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label>Columns <span class="muted">(order defines the export layout)</span></label>
+      <table class="table layout-rows" id="layout-rows">
+        <thead><tr><th style="width:34%">Field</th><th>Header</th><th style="width:120px"></th></tr></thead>
+        <tbody id="layout-rows-body"></tbody>
+      </table>
+      <button class="btn" type="button" id="add-field">+ Add field</button>
+      <label class="radio" style="margin-top:10px;">
+        <input type="checkbox" id="make_default" name="make_default" value="1">
+        <strong>Set as default layout for this format</strong>
+      </label>
+    </div>
+    <div class="cta">
+      <button class="btn primary" type="submit">Save layout</button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Generated files</h2>
+  {% if files %}
+  <table class="table">
+    <thead><tr><th>File</th><th>Size</th><th></th></tr></thead>
+    <tbody>
+      {% for f in files %}
+      <tr>
+        <td>{{ f.name }}</td>
+        <td class="muted">{{ '%.1f' % (f.size / 1024) }} KB</td>
+        <td><a href="/admin/exports/download/{{ f.name }}">Download</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No files generated yet.</p>
+  {% endif %}
+</section>
+
+<script>
+const FIELD_OPTIONS = [
+  {% for f, label in fields %}
+  {value: "{{ f }}", label: "{{ label }}"}{% if not loop.last %},{% endif %}
+  {% endfor %}
+];
+
+function rowTemplate() {
+  const tr = document.createElement("tr");
+  tr.className = "layout-row";
+  const opts = FIELD_OPTIONS.map(o =>
+    `<option value="${o.value}">${o.label}</option>`).join("");
+  tr.innerHTML =
+    `<td><select class="f-field">${opts}</select></td>` +
+    `<td><input type="text" class="f-header" maxlength="40" placeholder="Header"></td>` +
+    `<td class="row-actions">` +
+    `<button class="link-btn" type="button" data-act="up" title="Move up">▲</button> ` +
+    `<button class="link-btn" type="button" data-act="down" title="Move down">▼</button> ` +
+    `<button class="link-btn danger" type="button" data-act="remove" title="Remove">✕</button>` +
+    `</td>`;
+  return tr;
+}
+
+function addRow(field, header) {
+  const tr = rowTemplate();
+  if (field) tr.querySelector(".f-field").value = field;
+  if (header) tr.querySelector(".f-header").value = header;
+  document.getElementById("layout-rows-body").appendChild(tr);
+  return tr;
+}
+
+document.getElementById("add-field").addEventListener("click", () => addRow());
+
+document.getElementById("layout-rows-body").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn) return;
+  const row = btn.closest("tr");
+  const body = document.getElementById("layout-rows-body");
+  if (btn.dataset.act === "up" && row.previousElementSibling) {
+    body.insertBefore(row, row.previousElementSibling);
+  } else if (btn.dataset.act === "down" && row.nextElementSibling) {
+    body.insertBefore(row.nextElementSibling, row);
+  } else if (btn.dataset.act === "remove") {
+    row.remove();
+  }
+});
+
+function fillEditor(name, format, definition) {
+  document.getElementById("layout_name").value = name;
+  document.getElementById("layout_format").value = format;
+  const body = document.getElementById("layout-rows-body");
+  body.innerHTML = "";
+  try {
+    const cols = JSON.parse(definition);
+    for (const c of cols) addRow(c.field, c.header);
+  } catch (err) { /* malformed definition: start empty */ }
+}
+
+function editLayout(btn) {
+  const row = btn.closest("tr");
+  fillEditor(row.dataset.name, row.dataset.format, row.dataset.definition);
+  document.getElementById("editor-title").textContent = "Edit layout: " + row.dataset.name;
+  document.getElementById("layout-form").scrollIntoView({behavior: "smooth"});
+}
+
+function postLayoutAction(action, layoutId) {
+  const form = document.createElement("form");
+  form.method = "post";
+  form.action = action;
+  const csrf = document.querySelector("#layout-form input[name=csrf]").value;
+  form.innerHTML = `<input type="hidden" name="csrf" value="${csrf}">` +
+                   `<input type="hidden" name="layout_id" value="${layoutId}">`;
+  document.body.appendChild(form);
+  form.submit();
+}
+
+function setDefault(btn) {
+  postLayoutAction("/admin/exports/layouts/default", btn.closest("tr").dataset.layoutId);
+}
+
+function deleteLayout(btn) {
+  postLayoutAction("/admin/exports/layouts/delete", btn.closest("tr").dataset.layoutId);
+}
+</script>
+{% endblock %}

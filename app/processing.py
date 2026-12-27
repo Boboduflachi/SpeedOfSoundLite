@@ -1,0 +1,296 @@
+"""Submission orchestration: validate → process audio → store → record.
+
+Every submission goes through the same fully-automated pipeline:
+1. validate fields, size, extension
+2. probe duration (runtime check)
+3. decode test (playback check)
+4. loudness-equalize to the admin's target + encode to the target format
+5. verify the result (decode, duration, loudness)
+6. store the file (local disk or S3)
+7. write the submission row to the database
+8. sync the spreadsheet and the bot-ready index
+
+Anything that fails gets an `error` field with the reason; the row still
+appears in the spreadsheet so the admin can see it.
+"""
+from __future__ import annotations
+
+import os
+import re
+import uuid
+from typing import Dict, Optional
+
+from . import audio, indexing, spreadsheet, storage
+from .config import get_all, resolve_path
+from .database import get_conn, now_iso
+
+_NAME_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
+
+
+def slugify(name: str) -> str:
+    """Normalize a sound name to a bot-friendly slug."""
+    slug = (
+        name.strip().lower()
+        .replace(" ", "-")
+        .replace("!", "")
+        .replace("#", "")
+    )
+    slug = re.sub(r"[^a-z0-9_-]+", "-", slug)
+    slug = re.sub(r"-{2,}", "-", slug).strip("-_")
+    return slug
+
+
+def name_is_valid(name: str) -> bool:
+    return bool(_NAME_RE.match(name))
+
+
+def unique_name(conn, name: str) -> str:
+    """Ensure the sound name is unique (append -2, -3, ... if taken)."""
+    base = name
+    counter = 2
+    while conn.execute("SELECT 1 FROM submissions WHERE name = ?", (name,)).fetchone():
+        name = f"{base}-{counter}"
+        counter += 1
+    return name
+
+
+def _spec_from_settings(settings: dict) -> dict:
+    return {
+        "lufs": float(settings.get("loudness_lufs", "-16")),
+        "tp": float(settings.get("true_peak_db", "-1.5")),
+        "lra": float(settings.get("loudness_range", "11")),
+        "bitrate_kbps": int(settings.get("bitrate_kbps", "192")),
+        "sample_rate": int(settings.get("sample_rate", "44100")),
+        "channels": int(settings.get("channels", "2")),
+        "max_duration": float(settings.get("max_duration_seconds", "10")),
+    }
+
+
+def validate_submission(
+    name: str,
+    submitter: str,
+    description: str,
+    visibility: str,
+    filename: str,
+    size_bytes: int,
+    settings: dict,
+) -> list[str]:
+    """Return a list of human-readable validation errors (empty = valid)."""
+    errors = []
+    slug = slugify(name)
+    if not name or not slug:
+        errors.append("A sound name is required.")
+    elif not name_is_valid(slug):
+        errors.append(
+            "Sound names must be 1–32 characters using only letters, digits, "
+            "hyphens and underscores (no spaces or <> brackets)."
+        )
+    if not submitter or len(submitter.strip()) < 2:
+        errors.append("A Twitch username is required.")
+    if visibility not in ("public", "private"):
+        errors.append("Visibility must be public or private.")
+    ext = (filename.rsplit(".", 1)[-1].lower() if "." in filename else "")
+    allowed = [e.strip().lower() for e in settings.get("allowed_extensions", "").split(",") if e.strip()]
+    if allowed and ext not in allowed:
+        errors.append(
+            f"Unsupported file type '.{ext}'. Allowed: {', '.join(allowed)}."
+        )
+    max_mb = float(settings.get("max_upload_mb", "25"))
+    if size_bytes > max_mb * 1024 * 1024:
+        errors.append(f"File is too large (limit {max_mb:g} MB).")
+    return errors
+
+
+def process_submission(
+    name: str,
+    submitter: str,
+    description: str,
+    visibility: str,
+    filename: str,
+    data: bytes,
+    settings: Optional[dict] = None,
+) -> dict:
+    """Run the full automated pipeline. Returns the created submission row."""
+    settings = settings or get_all()
+
+    errors = validate_submission(name, submitter, description, visibility, filename, len(data), settings)
+    if errors:
+        return _insert_row(
+            settings,
+            name=slugify(name) if name else "",
+            original_name=filename,
+            submitter=submitter,
+            description=description,
+            visibility=visibility,
+            status="error",
+            error="; ".join(errors),
+        )
+
+    with get_conn() as conn:
+        name = unique_name(conn, slugify(name))
+
+    staged = staged_path(filename)
+    processed = processed_path(f"{uuid.uuid4().hex}.mp3")
+    try:
+        with open(staged, "wb") as fh:
+            fh.write(data)
+
+        result = audio.process_file(staged, processed, _spec_from_settings(settings))
+        if result["ok"]:
+            ext = (settings.get("output_format") or "mp3").strip().lower()
+            key = storage.safe_key(name, ext)
+            storer = storage.get_storage(settings)
+            with open(processed, "rb") as fh:
+                storer.save(key, fh.read())
+            file_url = storer.url_for(key)
+            status, error = "pending", ""
+        else:
+            key, file_url = None, None
+            status, error = "error", result["error"]
+
+        return _insert_row(
+            settings,
+            name=name,
+            original_name=filename,
+            submitter=submitter,
+            description=description,
+            visibility=visibility,
+            status=status,
+            error=error,
+            file_key=key,
+            file_url=file_url,
+            duration_seconds=result["duration_seconds"],
+            loudness_lufs=result["loudness_lufs"],
+        )
+    except Exception as exc:  # noqa: BLE001 - surface any failure to the admin
+        return _insert_row(
+            settings,
+            name=name,
+            original_name=filename,
+            submitter=submitter,
+            description=description,
+            visibility=visibility,
+            status="error",
+            error=f"Processing failed: {exc}",
+        )
+    finally:
+        for path in (staged, processed):
+            if os.path.exists(path):
+                os.remove(path)
+
+
+def _insert_row(settings, **fields) -> dict:
+    """Insert a submission row and sync the spreadsheet + bot index."""
+    fields.setdefault("created_at", now_iso())
+    with get_conn() as conn:
+        columns = list(fields.keys())
+        placeholders = ", ".join("?" for _ in columns)
+        conn.execute(
+            f"INSERT INTO submissions({', '.join(columns)}) VALUES({placeholders})",
+            [fields[c] for c in columns],
+        )
+        row = conn.execute("SELECT * FROM submissions WHERE name = ?", (fields["name"],)).fetchone()
+    sync_recording(settings)
+    return dict(row)
+
+
+def sync_recording(settings: Optional[dict] = None) -> tuple[str, str]:
+    """Regenerate the spreadsheet and bot index from the database.
+    Returns (spreadsheet_error, index_error)."""
+    settings = settings or get_all()
+    with get_conn() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM submissions ORDER BY id")]
+        storer = storage.get_storage(settings)
+        for r in rows:
+            if r.get("file_key") and storer.is_local:
+                p = storer.local_path(r["file_key"])
+                r["_local_path"] = p or ""
+    sp_err = spreadsheet.sync(settings, rows)
+    idx_err = indexing.update_index(settings, rows)
+    return sp_err, idx_err
+
+
+def review(submission_id: int, action: str, note: str, admin_username: str) -> dict:
+    """Approve or reject a submission. Rejects keep the file and the error/note."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
+        if row is None:
+            raise ValueError("Submission not found.")
+        if action == "approve":
+            conn.execute(
+                "UPDATE submissions SET status = 'approved', review_note = NULL, "
+                "reviewed_at = ?, reviewed_by = ? WHERE id = ?",
+                (now_iso(), admin_username, submission_id),
+            )
+        elif action == "reject":
+            conn.execute(
+                "UPDATE submissions SET status = 'rejected', review_note = ?, "
+                "reviewed_at = ?, reviewed_by = ? WHERE id = ?",
+                (note, now_iso(), admin_username, submission_id),
+            )
+        else:
+            raise ValueError(f"Unknown action: {action}")
+        updated = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
+    sync_recording()
+    return dict(updated)
+
+
+def delete_submission(submission_id: int, settings: Optional[dict] = None) -> None:
+    settings = settings or get_all()
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
+        if row is None:
+            return
+        if row["file_key"]:
+            try:
+                storage.get_storage(settings).delete(row["file_key"])
+            except Exception:
+                pass  # file may already be gone
+        conn.execute("DELETE FROM submissions WHERE id = ?", (submission_id,))
+    sync_recording(settings)
+
+
+def get_submissions(status: Optional[str] = None, visibility: Optional[str] = None) -> list[dict]:
+    with get_conn() as conn:
+        query, args = "SELECT * FROM submissions", []
+        clauses = []
+        if status:
+            clauses.append("status = ?")
+            args.append(status)
+        if visibility:
+            clauses.append("visibility = ?")
+            args.append(visibility)
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY id DESC"
+        return [dict(r) for r in conn.execute(query, args).fetchall()]
+
+
+def stats() -> dict:
+    with get_conn() as conn:
+        rows = conn.execute("SELECT status, COUNT(*) AS n FROM submissions GROUP BY status").fetchall()
+    return {r["status"]: r["n"] for r in rows}
+
+
+# ---------------------------------------------------------------------------
+# staging / processed temp paths (inside the data dir)
+# ---------------------------------------------------------------------------
+def staging_dir() -> str:
+    path = resolve_path("staging")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def processed_dir() -> str:
+    path = resolve_path("processed")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def staged_path(filename: str) -> str:
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "bin"
+    return os.path.join(staging_dir(), f"{uuid.uuid4().hex}.{ext}")
+
+
+def processed_path(filename: str) -> str:
+    return os.path.join(processed_dir(), filename)

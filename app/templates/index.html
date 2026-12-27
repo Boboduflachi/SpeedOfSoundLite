@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Soundtst — Twitch sound submissions{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Submit a sound for the stream</h1>
+  <p class="lead">
+    Send in a short clip (max {{ '10' }}s). Every submission is automatically checked,
+    volume-equalized to the stream's target loudness, converted to a clean MP3,
+    and play-tested. If anything is wrong, it's flagged with the reason —
+    the only thing the admin does is review clips for suitability.
+  </p>
+  <div class="cta">
+    <a class="btn primary" href="/submit">Submit a sound</a>
+    <a class="btn" href="/sounds">Browse public sounds</a>
+  </div>
+</section>
+
+{% if stats %}
+<section class="stats">
+  <div class="stat"><span class="num">{{ stats.get('pending', 0) }}</span><span class="lbl">Pending review</span></div>
+  <div class="stat"><span class="num">{{ stats.get('approved', 0) }}</span><span class="lbl">Approved</span></div>
+  <div class="stat"><span class="num">{{ stats.get('rejected', 0) }}</span><span class="lbl">Rejected</span></div>
+  <div class="stat"><span class="num">{{ stats.get('error', 0) }}</span><span class="lbl">Errors</span></div>
+</section>
+{% endif %}
+
+<section class="how">
+  <h2>How it works</h2>
+  <ol>
+    <li><strong>Submit</strong> — name, your Twitch username, a short description, the file, and whether it should be public (<code>!name</code>) or private (<code>#name</code>, only you can play it).</li>
+    <li><strong>Auto-processed</strong> — duration check, playback test, loudness equalization to the configured target, and conversion to a clean MP3 if the file has any encoding problems.</li>
+    <li><strong>Recorded</strong> — every submission is written to the spreadsheet with its status, error field (if any), and a link that plays right from the sheet.</li>
+    <li><strong>Reviewed</strong> — the admin listens and approves or rejects. Approved sounds are exported to the bot index for the Twitch bot.</li>
+  </ol>
+</section>
+{% endblock %}
