@@ -1,9 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Settings — Soundtst{% endblock %}
 {% block content %}
-<div class="dash-head">
-  <h1>Settings</h1>
-  <a class="btn" href="/admin">Back to dashboard</a>
+<div class="page-head">
+  <div>
+    <h1>Settings</h1>
+    <p class="page-sub">Tune loudness, storage, the spreadsheet, the bot index and security. Saved values apply to new submissions and exports right away.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin">Dashboard</a>
+    <a class="btn" href="/admin/exports">Exports</a>
+  </div>
 </div>
 
 <form method="post" action="/admin/settings" class="form">
@@ -201,7 +207,10 @@
     </div>
   </fieldset>
 
-  <button class="btn primary" type="submit">Save settings</button>
+  <div class="save-bar">
+    <span>Changes apply to new submissions and exports as soon as you save.</span>
+    <button class="btn primary" type="submit">Save settings</button>
+  </div>
 </form>
 
 <fieldset class="card">

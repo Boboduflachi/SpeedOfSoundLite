@@ -1,14 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Submit a sound — Soundtst{% endblock %}
 {% block content %}
-<h1>Submit a sound</h1>
-<p class="lead">
-  Upload a clip under the max length. It will be checked, volume-equalized,
-  converted to a clean MP3 if needed, and play-tested automatically.
-</p>
+<div class="page-head">
+  <div>
+    <h1>Submit a sound</h1>
+    <p class="page-sub">Upload a clip under the max length. It will be checked, volume-equalized, converted to a clean MP3 if needed, and play-tested automatically.</p>
+  </div>
+</div>
 
 {% if result %}
-  <div class="result-card">
+  <div class="card result-card">
     <div class="result-head">
       <strong>{{ result.name }}</strong>
       <span class="badge {{ result.status }}">{{ result.status }}</span>
@@ -32,48 +33,63 @@
   </div>
 {% endif %}
 
-<form class="card form" method="post" action="/submit" enctype="multipart/form-data">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="submit-layout">
+  <form class="card form" method="post" action="/submit" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
 
-  <div class="field">
-    <label for="name">Sound name <span class="req">*</span></label>
-    <input type="text" id="name" name="name" required maxlength="32"
-           pattern="[A-Za-z0-9 _-]{1,32}"
-           placeholder="e.g. airhorn or hype-clap">
-    <small>Letters, digits, hyphens and underscores only. This is what the bot command uses — no <code>&lt;&gt;</code> brackets.</small>
-  </div>
+    <div class="field">
+      <label for="name">Sound name <span class="req">*</span></label>
+      <input type="text" id="name" name="name" required maxlength="32"
+             pattern="[A-Za-z0-9 _-]{1,32}"
+             placeholder="e.g. airhorn or hype-clap">
+      <small>Letters, digits, hyphens and underscores only. This is what the bot command uses — no <code>&lt;&gt;</code> brackets.</small>
+    </div>
 
-  <div class="field">
-    <label for="submitter">Your Twitch username <span class="req">*</span></label>
-    <input type="text" id="submitter" name="submitter" required maxlength="40"
-           placeholder="e.g. streamer_fan">
-  </div>
+    <div class="field">
+      <label for="submitter">Your Twitch username <span class="req">*</span></label>
+      <input type="text" id="submitter" name="submitter" required maxlength="40"
+             placeholder="e.g. streamer_fan">
+    </div>
 
-  <div class="field">
-    <label for="description">Short description</label>
-    <textarea id="description" name="description" rows="3" maxlength="280"
-              placeholder="What should this sound be used for?"></textarea>
-  </div>
+    <div class="field">
+      <label for="description">Short description</label>
+      <textarea id="description" name="description" rows="3" maxlength="280"
+                placeholder="What should this sound be used for?"></textarea>
+    </div>
 
-  <fieldset class="field">
-    <legend>Who can play it?</legend>
-    <label class="radio">
-      <input type="radio" name="visibility" value="public" {% if not result or result.visibility != 'private' %}checked{% endif %}>
-      <strong>Public</strong> — anyone can play it with <code>!name</code>
-    </label>
-    <label class="radio">
-      <input type="radio" name="visibility" value="private" {% if result and result.visibility == 'private' %}checked{% endif %}>
-      <strong>Private</strong> — only you (the submitter) can play it with <code>#name</code>
-    </label>
-  </fieldset>
+    <fieldset class="field">
+      <legend>Who can play it?</legend>
+      <label class="radio">
+        <input type="radio" name="visibility" value="public" {% if not result or result.visibility != 'private' %}checked{% endif %}>
+        <span><strong>Public</strong> — anyone can play it with <code>!name</code></span>
+      </label>
+      <label class="radio">
+        <input type="radio" name="visibility" value="private" {% if result and result.visibility == 'private' %}checked{% endif %}>
+        <span><strong>Private</strong> — only you (the submitter) can play it with <code>#name</code></span>
+      </label>
+    </fieldset>
 
-  <div class="field">
-    <label for="file">Sound file <span class="req">*</span></label>
-    <input type="file" id="file" name="file" required
-           accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm,.wma,.aiff">
-    <small>Audio files only, up to the configured size limit. Clips longer than the limit are rejected with an error.</small>
-  </div>
+    <div class="field">
+      <label for="file">Sound file <span class="req">*</span></label>
+      <input type="file" id="file" name="file" required
+             accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm,.wma,.aiff">
+      <small>Audio files only, up to the configured size limit. Clips longer than the limit are rejected with an error.</small>
+    </div>
 
-  <button class="btn primary" type="submit">Submit sound</button>
-</form>
+    <button class="btn primary" type="submit">Submit sound</button>
+  </form>
+
+  <aside class="card aside-card" aria-label="What happens after you submit">
+    <h2>What happens next</h2>
+    <ul class="checklist">
+      <li><span class="check-ico">✓</span><span><strong>Duration &amp; format check</strong> — over-length or unsupported clips are rejected with the reason saved on the submission.</span></li>
+      <li><span class="check-ico">✓</span><span><strong>Playback test</strong> — the file is fully decoded to prove it actually plays.</span></li>
+      <li><span class="check-ico">✓</span><span><strong>Loudness equalized</strong> — matched to the stream's target so nothing blows your ears out.</span></li>
+      <li><span class="check-ico">✓</span><span><strong>Clean MP3</strong> — if the encoding has any problems, it's re-encoded and verified again.</span></li>
+      <li><span class="check-ico">✓</span><span><strong>Admin review</strong> — the only manual step: listening and approving. Nothing goes live before that.</span></li>
+    </ul>
+    <h3>Naming tips</h3>
+    <p>The sound name becomes the chat command. Short, memorable names work best — <code>!airhorn</code> beats <code>!very-loud-air-horn-sound-01</code>. Private sounds use <code>#name</code> and only work for the Twitch username you submit with.</p>
+  </aside>
+</div>
 {% endblock %}

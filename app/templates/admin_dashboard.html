@@ -1,19 +1,25 @@
 {% extends "base.html" %}
 {% block title %}Admin — Soundtst{% endblock %}
 {% block content %}
-<div class="dash-head">
-  <h1>Admin dashboard</h1>
-  <a class="btn" href="/admin/settings">Settings</a>
+<div class="page-head">
+  <div>
+    <h1>Admin dashboard</h1>
+    <p class="page-sub">Listen to each clip, then approve or reject it. Everything else — checking, loudness, conversion, errors — has already been handled automatically.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin/exports">Exports</a>
+    <a class="btn" href="/admin/settings">Settings</a>
+  </div>
 </div>
 
-<section class="stats">
-  <div class="stat"><span class="num">{{ stats.get('pending', 0) }}</span><span class="lbl">Pending review</span></div>
-  <div class="stat"><span class="num">{{ stats.get('approved', 0) }}</span><span class="lbl">Approved</span></div>
-  <div class="stat"><span class="num">{{ stats.get('rejected', 0) }}</span><span class="lbl">Rejected</span></div>
-  <div class="stat"><span class="num">{{ stats.get('error', 0) }}</span><span class="lbl">Processing errors</span></div>
+<section class="stats" aria-label="Submission counts">
+  <div class="stat stat-pending"><span class="num">{{ stats.get('pending', 0) }}</span><span class="lbl">Pending review</span></div>
+  <div class="stat stat-approved"><span class="num">{{ stats.get('approved', 0) }}</span><span class="lbl">Approved</span></div>
+  <div class="stat stat-rejected"><span class="num">{{ stats.get('rejected', 0) }}</span><span class="lbl">Rejected</span></div>
+  <div class="stat stat-error"><span class="num">{{ stats.get('error', 0) }}</span><span class="lbl">Processing errors</span></div>
 </section>
 
-<h2>Pending review</h2>
+<h2>Pending review {% if pending %}<span class="count-badge">{{ pending|length }}</span>{% endif %}</h2>
 {% if pending %}
 <div class="review-grid">
   {% for s in pending %}
@@ -22,14 +28,19 @@
       <strong>{{ s.name }}</strong>
       <span class="badge {{ s.visibility }}">{{ s.visibility }}</span>
     </div>
-    <p class="muted">by <strong>{{ s.submitter }}</strong></p>
+    <div class="review-meta muted">
+      <span>by <strong>{{ s.submitter }}</strong></span>
+      {% if s.created_at %}<span>· {{ s.created_at[:19].replace('T', ' ') }}</span>{% endif %}
+      {% if s.duration_seconds %}<span>· {{ '%.1f' % s.duration_seconds }}s</span>{% endif %}
+      {% if s.loudness_lufs %}<span>· {{ '%.1f' % s.loudness_lufs }} LUFS</span>{% endif %}
+    </div>
     {% if s.description %}<p>{{ s.description }}</p>{% endif %}
     {% if s.file_url %}
       <audio controls preload="metadata" src="{{ s.file_url }}">Your browser cannot play this clip.</audio>
-    {% else %}
-      <p class="error-text">No playable file — processing failed: {{ s.error }}</p>
     {% endif %}
-    {% if s.error %}<p class="error-text">⚠ {{ s.error }}</p>{% endif %}
+    {% if s.error %}
+      <p class="error-callout">⚠ {{ s.error }}</p>
+    {% endif %}
     <form method="post" action="/admin/review" class="inline-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="submission_id" value="{{ s.id }}">
@@ -41,12 +52,13 @@
   {% endfor %}
 </div>
 {% else %}
-<div class="card empty">Nothing waiting for review. 🎉</div>
+<div class="card empty"><span class="empty-ico">🎉</span>Nothing waiting for review.</div>
 {% endif %}
 
 {% if errored %}
 <h2>Processing errors</h2>
 <div class="card">
+  <div class="table-wrap">
   <table class="table">
     <thead><tr><th>Name</th><th>Submitter</th><th>Error</th></tr></thead>
     <tbody>
@@ -59,11 +71,13 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </div>
 {% endif %}
 
 <h2>All submissions</h2>
 <div class="card">
+  <div class="table-wrap">
   <table class="table">
     <thead>
       <tr>
@@ -96,5 +110,6 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </div>
 {% endblock %}

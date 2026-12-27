@@ -2,9 +2,10 @@
 {% block title %}Soundtst — Twitch sound submissions{% endblock %}
 {% block content %}
 <section class="hero">
+  <span class="eyebrow">Twitch sound submissions</span>
   <h1>Submit a sound for the stream</h1>
   <p class="lead">
-    Send in a short clip (max {{ '10' }}s). Every submission is automatically checked,
+    Send in a short clip (max 10s). Every submission is automatically checked,
     volume-equalized to the stream's target loudness, converted to a clean MP3,
     and play-tested. If anything is wrong, it's flagged with the reason —
     the only thing the admin does is review clips for suitability.
@@ -16,21 +17,37 @@
 </section>
 
 {% if stats %}
-<section class="stats">
-  <div class="stat"><span class="num">{{ stats.get('pending', 0) }}</span><span class="lbl">Pending review</span></div>
-  <div class="stat"><span class="num">{{ stats.get('approved', 0) }}</span><span class="lbl">Approved</span></div>
-  <div class="stat"><span class="num">{{ stats.get('rejected', 0) }}</span><span class="lbl">Rejected</span></div>
-  <div class="stat"><span class="num">{{ stats.get('error', 0) }}</span><span class="lbl">Errors</span></div>
+<section class="stats" aria-label="Submission counts">
+  <div class="stat stat-pending"><span class="num">{{ stats.get('pending', 0) }}</span><span class="lbl">Pending review</span></div>
+  <div class="stat stat-approved"><span class="num">{{ stats.get('approved', 0) }}</span><span class="lbl">Approved</span></div>
+  <div class="stat stat-rejected"><span class="num">{{ stats.get('rejected', 0) }}</span><span class="lbl">Rejected</span></div>
+  <div class="stat stat-error"><span class="num">{{ stats.get('error', 0) }}</span><span class="lbl">Errors</span></div>
 </section>
 {% endif %}
 
 <section class="how">
   <h2>How it works</h2>
-  <ol>
-    <li><strong>Submit</strong> — name, your Twitch username, a short description, the file, and whether it should be public (<code>!name</code>) or private (<code>#name</code>, only you can play it).</li>
-    <li><strong>Auto-processed</strong> — duration check, playback test, loudness equalization to the configured target, and conversion to a clean MP3 if the file has any encoding problems.</li>
-    <li><strong>Recorded</strong> — every submission is written to the spreadsheet with its status, error field (if any), and a link that plays right from the sheet.</li>
-    <li><strong>Reviewed</strong> — the admin listens and approves or rejects. Approved sounds are exported to the bot index for the Twitch bot.</li>
-  </ol>
+  <div class="steps-grid">
+    <article class="step-card">
+      <span class="step-num">1</span>
+      <h3>Submit</h3>
+      <p>Name, your Twitch username, a short description, the file, and whether it should be public (<code>!name</code>) or private (<code>#name</code>, only you can play it).</p>
+    </article>
+    <article class="step-card">
+      <span class="step-num">2</span>
+      <h3>Auto-processed</h3>
+      <p>Duration check, playback test, loudness equalization to the configured target, and conversion to a clean MP3 if the file has any encoding problems.</p>
+    </article>
+    <article class="step-card">
+      <span class="step-num">3</span>
+      <h3>Recorded</h3>
+      <p>Every submission is written to the spreadsheet with its status, error field (if any), and a link that plays right from the sheet.</p>
+    </article>
+    <article class="step-card">
+      <span class="step-num">4</span>
+      <h3>Reviewed</h3>
+      <p>The admin listens and approves or rejects. Approved sounds are exported to the bot index for the Twitch bot.</p>
+    </article>
+  </div>
 </section>
 {% endblock %}

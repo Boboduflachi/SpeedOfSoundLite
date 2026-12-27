@@ -1,8 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Public sounds — Soundtst{% endblock %}
 {% block content %}
-<h1>Public sounds</h1>
-<p class="lead">Approved public sounds. Play any of these with <code>!name</code> in the chat.</p>
+<div class="page-head">
+  <div>
+    <h1>Public sounds</h1>
+    <p class="page-sub">Approved public sounds. Play any of these with <code>!name</code> in the chat.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn primary" href="/submit">Submit a sound</a>
+  </div>
+</div>
 
 {% if sounds %}
 <div class="sound-grid">
@@ -13,14 +20,22 @@
       {% if s.description %}<span class="muted">{{ s.description[:60] }}{% if s.description|length > 60 %}…{% endif %}</span>{% endif %}
     </div>
     <audio controls preload="metadata" src="{{ s.file_url }}">Your browser cannot play this clip.</audio>
-    <div class="sound-meta muted">
-      by {{ s.submitter }} · {{ '%.1f' % s.duration_seconds if s.duration_seconds }}s
-      · {{ '%.1f' % s.loudness_lufs if s.loudness_lufs }} LUFS
+    <div class="cmd-row">
+      <span class="cmd">!{{ s.name }}</span>
+      <span class="sound-meta muted">
+        by {{ s.submitter }}{% if s.duration_seconds %} · {{ '%.1f' % s.duration_seconds }}s{% endif %}{% if s.loudness_lufs %} · {{ '%.1f' % s.loudness_lufs }} LUFS{% endif %}
+      </span>
     </div>
   </div>
   {% endfor %}
 </div>
 {% else %}
-<div class="card empty">No public sounds approved yet.</div>
+<div class="card empty">
+  <span class="empty-ico">🔊</span>
+  No public sounds approved yet. Be the first to submit one!
+  <div class="cta" style="justify-content:center;">
+    <a class="btn primary" href="/submit">Submit a sound</a>
+  </div>
+</div>
 {% endif %}
 {% endblock %}

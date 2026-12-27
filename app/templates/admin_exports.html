@@ -1,9 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Exports — Soundtst{% endblock %}
 {% block content %}
-<div class="dash-head">
-  <h1>Exports</h1>
-  <a class="btn" href="/admin">Back to dashboard</a>
+<div class="page-head">
+  <div>
+    <h1>Exports</h1>
+    <p class="page-sub">Generate the database file, bundle it with the sound files, and define reusable layouts — in that order.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin">Dashboard</a>
+    <a class="btn" href="/admin/settings">Settings</a>
+  </div>
 </div>
 
 <p class="lead">
@@ -13,7 +19,8 @@
 </p>
 
 <section class="card">
-  <h2>Export database</h2>
+  <h2 class="section-title"><span class="step-badge">1</span> Export database</h2>
+  <p class="section-sub">Pick a format and layout, optionally filter, and download a fresh DB file.</p>
   <form method="post" action="/admin/exports/generate" class="form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="grid-3">
@@ -69,7 +76,7 @@
 </section>
 
 <section class="card">
-  <h2>ZIP bundle (sounds + DB file)</h2>
+  <h2 class="section-title"><span class="step-badge">2</span> ZIP bundle (sounds + DB file)</h2>
   <p class="muted">
     The ZIP contains the generated DB file plus every matching sound file, laid
     out so they line up: the DB's <code>File Path</code> column holds the audio
@@ -145,7 +152,8 @@
 </section>
 
 <section class="card">
-  <h2>Layouts</h2>
+  <h2 class="section-title"><span class="step-badge">3</span> Layouts</h2>
+  <p class="section-sub">Default layouts ship with every format. Create your own column sets — pick fields, reorder them, rename headers, and optionally make yours the default.</p>
   <table class="table">
     <thead><tr><th>Name</th><th>Format</th><th>Type</th><th>Fields</th><th>Actions</th></tr></thead>
     <tbody>
@@ -201,7 +209,8 @@
 </section>
 
 <section class="card">
-  <h2>Generated files</h2>
+  <h2 class="section-title"><span class="step-badge">4</span> Generated files</h2>
+  <p class="section-sub">Everything you've generated so far, ready to re-download any time.</p>
   {% if files %}
   <table class="table">
     <thead><tr><th>File</th><th>Size</th><th></th></tr></thead>
