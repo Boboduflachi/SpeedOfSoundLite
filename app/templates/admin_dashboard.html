@@ -27,6 +27,7 @@
     <div class="review-head">
       <strong>{{ s.name }}</strong>
       <span class="badge {{ s.visibility }}">{{ s.visibility }}</span>
+      {% if s.citb %}<span class="badge pending">CITB</span>{% endif %}
     </div>
     <div class="review-meta muted">
       <span>by <strong>{{ s.submitter }}</strong></span>
@@ -36,17 +37,43 @@
     </div>
     {% if s.description %}<p>{{ s.description }}</p>{% endif %}
     {% if s.file_url %}
-      <audio controls preload="metadata" src="{{ s.file_url }}">Your browser cannot play this clip.</audio>
+      <audio controls preload="metadata" data-meter-audio src="{{ s.file_url }}">Your browser cannot play this clip.</audio>
+      <div class="meter" aria-hidden="true"><div class="meter-fill" data-meter></div></div>
+      <div class="meter-scale" aria-hidden="true"><span>-60</span><span>-30</span><span>-12</span><span>0 dB</span></div>
+      <p class="meter-readout muted" data-meter-readout>Level meter — press play.{% if s.loudness_lufs %} Stored loudness: {{ '%.1f' % s.loudness_lufs }} LUFS.{% endif %}</p>
     {% endif %}
     {% if s.error %}
       <p class="error-callout">⚠ {{ s.error }}</p>
     {% endif %}
-    <form method="post" action="/admin/review" class="inline-form">
+    <form method="post" action="/admin/review" class="review-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="submission_id" value="{{ s.id }}">
-      <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
-      <input type="text" name="note" placeholder="Reject reason (optional)" maxlength="200">
-      <button class="btn danger" name="action" value="reject" type="submit">Reject</button>
+
+      {% if s.file_url %}
+      <div class="tune-row">
+        <label for="gain-{{ s.id }}">Fine-tune loudness <span class="gain-val" data-gain-val>+0.0 dB</span></label>
+        <input type="range" class="gain-slider" id="gain-{{ s.id }}" name="gain_db"
+               min="-12" max="12" step="0.5" value="0"
+               title="Preview louder/quieter now; the adjustment is baked into the file when you approve">
+        <span class="muted tune-scale"><span>-12 dB quieter</span><span>louder +12 dB</span></span>
+      </div>
+      {% endif %}
+
+      <div class="form-row">
+        <label class="sr-only" for="cmd-{{ s.id }}">Trigger word</label>
+        <input type="text" id="cmd-{{ s.id }}" name="command" value="{{ s.command or s.name }}" maxlength="32"
+               title="Trigger word typed in chat after ! or # (letters, digits, hyphens, underscores)">
+        <select name="command_visibility" aria-label="Trigger prefix" title="! = anyone can play it · # = only the submitter">
+          <option value="public" {% if s.visibility == 'public' %}selected{% endif %}>! public</option>
+          <option value="private" {% if s.visibility == 'private' %}selected{% endif %}># private</option>
+        </select>
+      </div>
+
+      <div class="form-row">
+        <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
+        <input type="text" name="note" placeholder="Reject reason (shown to the submitter)" maxlength="200" title="If you reject, this reason is shown to the submitter as a popup on their next visit">
+        <button class="btn danger" name="action" value="reject" type="submit">Reject</button>
+      </div>
     </form>
   </div>
   {% endfor %}
@@ -88,7 +115,7 @@
     <tbody>
       {% for s in recent %}
       <tr>
-        <td><strong>{{ s.name }}</strong>{% if s.description %}<br><span class="muted">{{ s.description[:50] }}{% if s.description|length > 50 %}…{% endif %}</span>{% endif %}</td>
+        <td><strong>{{ s.name }}</strong>{% if s.citb %} <span class="badge pending">CITB</span>{% endif %}{% if s.description %}<br><span class="muted">{{ s.description[:50] }}{% if s.description|length > 50 %}…{% endif %}</span>{% endif %}{% if s.status == 'approved' %}<br><span class="cmd">{{ ('!' if s.visibility == 'public' else '#') ~ (s.command or s.name) }}</span>{% endif %}</td>
         <td>{{ s.submitter }}</td>
         <td>{{ s.visibility }}</td>
         <td><span class="badge {{ s.status }}">{{ s.status }}</span></td>
@@ -112,4 +139,84 @@
   </table>
   </div>
 </div>
+<script>
+(function () {
+  var sharedCtx = null;
+  document.querySelectorAll(".review-card").forEach(function (card) {
+    var audio = card.querySelector("[data-meter-audio]");
+    if (!audio) return;
+    var fill = card.querySelector("[data-meter]");
+    var readout = card.querySelector("[data-meter-readout]");
+    var slider = card.querySelector(".gain-slider");
+    var gainVal = card.querySelector("[data-gain-val]");
+    var initialReadout = readout ? readout.textContent : "";
+    var gainNode = null, analyser = null, raf = null, graphReady = false;
+
+    function sliderDb() {
+      var v = slider ? parseFloat(slider.value) : 0;
+      return isNaN(v) ? 0 : v;
+    }
+    function ensureGraph() {
+      if (graphReady) return true;
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return false;
+        if (!sharedCtx) sharedCtx = new AC();
+        var source = sharedCtx.createMediaElementSource(audio);
+        gainNode = sharedCtx.createGain();
+        gainNode.gain.value = Math.pow(10, sliderDb() / 20);
+        analyser = sharedCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        source.connect(gainNode);
+        gainNode.connect(analyser);
+        analyser.connect(sharedCtx.destination);
+        graphReady = true;
+        return true;
+      } catch (err) {
+        return false;
+      }
+    }
+    function tick() {
+      if (!analyser || audio.paused || audio.ended) return;
+      var data = new Uint8Array(analyser.fftSize);
+      analyser.getByteTimeDomainData(data);
+      var peak = 0;
+      for (var i = 0; i < data.length; i++) {
+        var v = Math.abs(data[i] - 128) / 128;
+        if (v > peak) peak = v;
+      }
+      var db = peak > 0 ? 20 * Math.log10(peak) : -60;
+      var pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+      if (fill) fill.style.width = pct + "%";
+      if (readout) readout.textContent = "Level now: " + db.toFixed(1) + " dBFS";
+      raf = requestAnimationFrame(tick);
+    }
+    function resetMeter() {
+      if (raf) cancelAnimationFrame(raf);
+      raf = null;
+      if (fill) fill.style.width = "0%";
+      if (readout && initialReadout) readout.textContent = initialReadout;
+    }
+    audio.addEventListener("play", function () {
+      if (ensureGraph()) {
+        if (sharedCtx.state === "suspended") sharedCtx.resume();
+        if (gainNode) gainNode.gain.value = Math.pow(10, sliderDb() / 20);
+        if (raf) cancelAnimationFrame(raf);
+        tick();
+      }
+    });
+    audio.addEventListener("pause", resetMeter);
+    audio.addEventListener("ended", resetMeter);
+    if (slider) {
+      slider.addEventListener("input", function () {
+        var v = sliderDb();
+        if (gainVal) gainVal.textContent = (v > 0 ? "+" : "") + v.toFixed(1) + " dB";
+        if (gainNode && sharedCtx) {
+          gainNode.gain.setTargetAtTime(Math.pow(10, v / 20), sharedCtx.currentTime, 0.03);
+        }
+      });
+    }
+  });
+})();
+</script>
 {% endblock %}

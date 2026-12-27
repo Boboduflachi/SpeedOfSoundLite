@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Submit a sound</h1>
-    <p class="page-sub">Upload a clip under the max length. It will be checked, volume-equalized, converted to a clean MP3 if needed, and play-tested automatically.</p>
+    <p class="page-sub">Upload a clip up to {{ settings.max_duration_seconds }} seconds (max {{ settings.max_upload_mb }} MB). It will be checked, volume-matched and play-tested automatically, then reviewed before it goes live.</p>
   </div>
 </div>
 
@@ -34,6 +34,15 @@
 {% endif %}
 
 <div class="submit-layout">
+  {% if twitch_required and not twitch_user %}
+  <section class="card signin-card">
+    <h2>Sign in with Twitch to submit</h2>
+    <p class="muted">This site requires a Twitch account to submit sounds, so submissions
+    are tied to a real viewer identity. Signing in only asks Twitch who you are —
+    nothing is posted on your behalf.</p>
+    <a class="btn primary" href="/auth/twitch/login">Sign in with Twitch</a>
+  </section>
+  {% else %}
   <form class="card form" method="post" action="/submit" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
 
@@ -47,14 +56,15 @@
 
     <div class="field">
       <label for="submitter">Your Twitch username <span class="req">*</span></label>
-      <input type="text" id="submitter" name="submitter" required maxlength="40"
+      <input type="text" id="submitter" name="submitter" required maxlength="40" value="{{ twitch_user or '' }}"
              placeholder="e.g. streamer_fan">
+      {% if twitch_user %}<small>Linked to your Twitch sign-in above.</small>{% endif %}
     </div>
 
     <div class="field">
       <label for="description">Short description</label>
       <textarea id="description" name="description" rows="3" maxlength="280"
-                placeholder="What should this sound be used for?"></textarea>
+                placeholder="Describe the sound, and/or type out what is being said in the clip…"></textarea>
     </div>
 
     <fieldset class="field">
@@ -76,8 +86,21 @@
       <small>Audio files only, up to the configured size limit. Clips longer than the limit are rejected with an error.</small>
     </div>
 
+    {% if citb_enabled %}
+    <label class="radio">
+      <input type="checkbox" name="citb" value="on">
+      <span><strong>CITB</strong></span>
+    </label>
+    {% endif %}
+
+    {% if twitch_user %}
+    <p class="muted" style="margin:0 0 14px;">Submitting as <strong>{{ twitch_user }}</strong> (via Twitch) ·
+      <a href="/auth/twitch/logout">sign out</a></p>
+    {% endif %}
+
     <button class="btn primary" type="submit">Submit sound</button>
   </form>
+  {% endif %}
 
   <aside class="card aside-card" aria-label="What happens after you submit">
     <h2>What happens next</h2>

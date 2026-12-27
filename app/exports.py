@@ -35,10 +35,12 @@ from .database import get_conn, now_iso
 FIELDS: List[Tuple[str, str]] = [
     ("id", "ID"),
     ("name", "Sound Name"),
+    ("command", "Command"),
     ("original_name", "Original Filename"),
     ("submitter", "Submitter (Twitch)"),
     ("description", "Description"),
     ("visibility", "Visibility"),
+    ("citb", "CITB"),
     ("status", "Status"),
     ("error", "Error"),
     ("review_note", "Review Note"),
@@ -67,7 +69,7 @@ FORMAT_MIME = {
 # Base columns shared by the default layout of every format.
 _BASE_COLUMNS = [
     c for c in FIELDS
-    if c[0] not in ("original_name", "file_key", "reviewed_by")
+    if c[0] not in ("original_name", "file_key", "reviewed_by", "command", "citb")
 ]
 DEFAULT_LAYOUTS: Dict[str, List[Tuple[str, str]]] = {
     fmt: list(_BASE_COLUMNS) for fmt in EXPORT_FORMATS
@@ -242,6 +244,10 @@ def _value(sub: dict, field: str, zip_mode: bool = False, audio_subdir: str = ""
             # submissions without a stored file get an empty path.
             return f"{audio_subdir}/{sub['file_key']}".lstrip("/") if sub.get("file_key") else ""
         return sub.get("file_url") or ""
+    if field == "command":
+        return sub.get("command") or sub.get("name") or ""
+    if field == "citb":
+        return "yes" if sub.get("citb") else "no"
     if field == "duration_seconds" and sub.get("duration_seconds") is not None:
         return f"{float(sub['duration_seconds']):.1f}"
     if field == "loudness_lufs" and sub.get("loudness_lufs") is not None:
@@ -253,6 +259,8 @@ def _value(sub: dict, field: str, zip_mode: bool = False, audio_subdir: str = ""
 def _json_value(sub: dict, field: str, zip_mode: bool = False, audio_subdir: str = "") -> object:
     if field == "id":
         return int(sub.get("id") or 0)
+    if field == "citb":
+        return bool(sub.get("citb"))
     if field == "duration_seconds" and sub.get("duration_seconds") is not None:
         return round(float(sub["duration_seconds"]), 1)
     if field == "loudness_lufs" and sub.get("loudness_lufs") is not None:

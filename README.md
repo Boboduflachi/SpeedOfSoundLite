@@ -16,7 +16,7 @@ produces the files the streamer's custom bot consumes.
   1. **Runtime check** — rejects clips longer than the configured maximum (default 10s).
   2. **Playback test** — fully decodes the file; any encoding/corruption problem is caught.
   3. **Loudness equalization** — every clip is normalized to the admin's target
-     loudness (LUFS, configurable; default **-16 LUFS**, true peak -1.5 dBFS)
+     loudness (LUFS, configurable; default **-20 LUFS**, true peak -1.5 dBFS)
      using two-pass loudnorm.
   4. **Diagnosis + auto-fix** — if the file throws an error or won't play, the
      exact ffmpeg error is captured; the file is then transcoded to a clean MP3

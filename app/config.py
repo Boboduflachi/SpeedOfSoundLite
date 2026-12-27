@@ -16,7 +16,7 @@ from .database import get_conn
 # ---------------------------------------------------------------------------
 DEFAULTS: Dict[str, str] = {
     # Audio pipeline
-    "loudness_lufs": "-16",        # perceived-loudness target (LUFS)
+    "loudness_lufs": "-20",        # perceived-loudness target (LUFS) — deliberately not too loud
     "true_peak_db": "-1.5",        # true-peak ceiling (dBFS)
     "loudness_range": "11",        # loudness range for loudnorm
     "bitrate_kbps": "192",         # output bitrate
@@ -53,6 +53,13 @@ DEFAULTS: Dict[str, str] = {
     "zip_audio_subdir": "sounds",      # subdir inside the ZIP for sound files
     "export_db_basename": "submissions",  # base name of the generated DB file
     "export_dir": "exports",           # where generated export files are stored
+
+    # Submission options
+    "citb_enabled": "false",           # show the CITB checkbox on the submit form
+    "twitch_auth_required": "false",   # require Twitch sign-in to submit sounds
+    "twitch_client_id": "",
+    "twitch_client_secret": "",
+    "twitch_redirect_uri": "",         # blank = this site's /auth/twitch/callback
 
     # Security
     "session_ttl_days": "7",

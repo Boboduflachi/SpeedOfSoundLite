@@ -12,6 +12,22 @@
 {% set admin_area = admin and path in ['/admin', '/admin/exports', '/admin/settings'] %}
 <a class="skip-link" href="#main">Skip to content</a>
 
+{% if admin_area %}
+<header class="topbar">
+  <a class="brand" href="/admin">
+    <span class="brand-mark" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="9" width="3.4" height="6" rx="1.7"/><rect x="10.3" y="4" width="3.4" height="16" rx="1.7"/><rect x="17.6" y="7" width="3.4" height="10" rx="1.7"/></svg>
+    </span>
+    <span>Soundtst Admin<small>Review workspace</small></span>
+  </a>
+  <nav aria-label="Admin">
+    <a class="nav-link" href="/">View site</a>
+    <form method="post" action="/admin/logout" class="inline">
+      <button class="btn btn-sm" type="submit">Log out</button>
+    </form>
+  </nav>
+</header>
+{% else %}
 <header class="topbar">
   <a class="brand" href="/">
     <span class="brand-mark" aria-hidden="true">
@@ -22,18 +38,18 @@
   <nav aria-label="Primary">
     <a class="nav-link{% if path == '/' %} current{% endif %}" href="/"{% if path == '/' %} aria-current="page"{% endif %}>Home</a>
     <a class="btn primary btn-sm" href="/submit">Submit a sound</a>
-    <a class="nav-link{% if path == '/sounds' %} current{% endif %}" href="/sounds"{% if path == '/sounds' %} aria-current="page"{% endif %}>Sounds</a>
-    {% if admin and not admin_area %}
+    <a class="nav-link{% if path == '/faq' %} current{% endif %}" href="/faq"{% if path == '/faq' %} aria-current="page"{% endif %}>FAQ</a>
+    {% if admin %}
       <a class="nav-link" href="/admin">Admin</a>
-      <a class="nav-link" href="/admin/exports">Exports</a>
       <form method="post" action="/admin/logout" class="inline">
         <button class="link-btn" type="submit">Log out</button>
       </form>
-    {% elif not admin %}
+    {% else %}
       <a class="nav-link" href="/admin/login">Admin</a>
     {% endif %}
   </nav>
 </header>
+{% endif %}
 
 {% if admin_area %}
 <div class="admin-shell">
@@ -57,12 +73,6 @@
       </span>
       <span>Settings<small>Audio, storage &amp; security</small></span>
     </a>
-    <a class="side-link" href="/sounds">
-      <span class="side-ico" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>
-      </span>
-      <span>Public page<small>What viewers can play</small></span>
-    </a>
     <div class="side-tip">
       <strong>Workflow tip</strong>
       Approve clips in the review queue, then generate a fresh export so the bot index and your database stay in sync.
@@ -83,19 +93,46 @@
 </div>
 {% endif %}
 
+{% if admin_area %}
 <footer class="footer">
-  <p><strong>Soundtst</strong> — automated Twitch sound submissions. Submit · normalize · verify · review</p>
+  <p><strong>Soundtst Admin</strong> — review queue, exports and settings.</p>
+</footer>
+{% else %}
+<footer class="footer">
+  <p><strong>Soundtst</strong> — viewer-submitted sounds for the stream.</p>
   <nav aria-label="Footer">
     <a href="/">Home</a>
     <a href="/submit">Submit a sound</a>
-    <a href="/sounds">Sounds</a>
+    <a href="/faq">FAQ</a>
     {% if admin %}
       <a href="/admin">Admin dashboard</a>
-      <a href="/admin/exports">Exports</a>
     {% else %}
       <a href="/admin/login">Admin login</a>
     {% endif %}
   </nav>
 </footer>
+{% endif %}
+
+{% if rejection_notice %}
+<dialog class="notice-dialog" id="rejection-notice" aria-labelledby="rejection-title">
+  <h2 id="rejection-title">Your sound was rejected</h2>
+  <p><strong>{{ rejection_notice.name }}</strong> didn't pass review.</p>
+  {% if rejection_notice.review_note %}
+    <p class="notice-reason">&ldquo;{{ rejection_notice.review_note }}&rdquo;</p>
+  {% else %}
+    <p class="muted">No reason was given — feel free to submit a revised version.</p>
+  {% endif %}
+  <form method="dialog" class="notice-actions">
+    <button class="btn primary" type="submit">Got it</button>
+  </form>
+</dialog>
+<script>
+  var rejectionDialog = document.getElementById("rejection-notice");
+  if (rejectionDialog && !rejectionDialog.open) {
+    if (rejectionDialog.showModal) { rejectionDialog.showModal(); }
+    else { rejectionDialog.setAttribute("open", ""); }
+  }
+</script>
+{% endif %}
 </body>
 </html>

@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}FAQ — Soundtst{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Frequently asked questions</h1>
+    <p class="page-sub">Everything about submitting a sound — limits, naming, and what happens after you hit submit.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn primary" href="/submit">Submit a sound</a>
+  </div>
+</div>
+
+<section class="card">
+  <h2 class="section-title">How do I submit a sound?</h2>
+  <ol class="faq-list">
+    <li>Open the <a href="/submit">submit page</a>{% if settings.twitch_auth_required == 'true' %} and sign in with Twitch{% endif %}.</li>
+    <li>Pick a short <strong>sound name</strong> — this becomes the chat command.</li>
+    <li>Enter your <strong>Twitch username</strong>{% if settings.twitch_auth_required == 'true' %} (filled in from your Twitch account){% endif %}.</li>
+    <li><strong>Describe the sound</strong> — what it is, and/or type out what is being said in the clip. This helps the reviewer approve it faster.</li>
+    <li>Choose <strong>public</strong> (<code>!name</code>, anyone in chat can play it) or <strong>private</strong> (<code>#name</code>, only you can play it).</li>
+    <li>Upload the audio file and submit. You'll see the result right away, including a player to hear the processed clip.</li>
+  </ol>
+</section>
+
+<section class="card">
+  <h2 class="section-title">What are the limits?</h2>
+  <ul class="faq-list">
+    <li><strong>Length:</strong> up to {{ settings.max_duration_seconds }} seconds. Longer clips are rejected automatically.</li>
+    <li><strong>File size:</strong> up to {{ settings.max_upload_mb }} MB per upload.</li>
+    <li><strong>Formats:</strong> {{ settings.allowed_extensions | replace(',', ', ') }}.</li>
+    <li><strong>Sound name:</strong> 1–32 characters — letters, digits, hyphens and underscores only (no spaces, no <code>&lt;&gt;</code> brackets). Short names are easier to type in chat.</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2 class="section-title">Public or private?</h2>
+  <ul class="faq-list">
+    <li><code>!name</code> — <strong>public</strong>: anyone in chat can trigger it.</li>
+    <li><code>#name</code> — <strong>private</strong>: only the Twitch username that submitted the sound can trigger it. Using <code>!name</code> on a private sound won't work.</li>
+  </ul>
+  <p class="muted">There's intentionally no public list of sound names — commands are learned by hearing others use them in chat.</p>
+</section>
+
+<section class="card">
+  <h2 class="section-title">What happens after I submit?</h2>
+  <ul class="faq-list">
+    <li>Your clip is checked (length, format, playback) and its loudness is matched to the stream standard, so no sound is wildly louder or quieter than the rest.</li>
+    <li>If anything is wrong with the file, it's recorded with the exact error and won't go live.</li>
+    <li>A human reviews every clip for suitability before it's approved. This can take a little while.</li>
+    <li><strong>Approved:</strong> the sound works in chat straight away.</li>
+    <li><strong>Rejected:</strong> next time you visit this site, a popup will tell you it was rejected and why — so you can fix it and resubmit.</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2 class="section-title">Tips for getting approved</h2>
+  <ul class="faq-list">
+    <li>Keep it short and punchy — trim silences and dead air from the start and end.</li>
+    <li>Describe the sound and/or write out what's being said; reviewers approve clear submissions faster.</li>
+    <li>Pick a memorable one- or two-word name viewers can actually type.</li>
+    <li>Upload the cleanest copy you have — low-quality or noisy rips are hard to fix.</li>
+    <li>Keep it stream-safe: avoid hate speech, slurs, or anything that could get the clip (or the channel) in trouble.</li>
+  </ul>
+</section>
+{% endblock %}

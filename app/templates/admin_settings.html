@@ -19,18 +19,22 @@
     <legend>Audio pipeline</legend>
     <div class="grid-2">
       <div class="field">
-        <label for="loudness_lufs">Target loudness (LUFS)</label>
-        <input type="number" step="0.5" id="loudness_lufs" name="loudness_lufs" value="{{ settings.loudness_lufs }}">
-        <small>Every clip is equalized to this perceived-loudness level. Default -16 LUFS (good for streams).</small>
+        <label for="loudness_lufs" title="How loud every sound is made overall, measured the way ears hear it (LUFS). More negative = quieter. Drag the slider or type a value.">Target loudness (LUFS)</label>
+        <input type="number" step="0.5" id="loudness_lufs" name="loudness_lufs" value="{{ settings.loudness_lufs }}" title="Perceived loudness target in LUFS. Lower (more negative) = quieter sounds.">
+        <input type="range" class="vol-slider" data-target="loudness_lufs" min="-36" max="-8" step="0.5" value="{{ settings.loudness_lufs }}" aria-label="Target loudness slider" title="Drag to change the target loudness. Left = quieter, right = louder.">
+        <small>Every clip is equalized to this perceived-loudness level. Default -20 LUFS — deliberately not too loud, leaving headroom next to the game and microphone.</small>
       </div>
       <div class="field">
-        <label for="true_peak_db">True peak ceiling (dBFS)</label>
-        <input type="number" step="0.5" id="true_peak_db" name="true_peak_db" value="{{ settings.true_peak_db }}">
-        <small>Prevents clipping. Default -1.5.</small>
+        <label for="true_peak_db" title="The loudest any single moment in a clip may get, in decibels below digital maximum. Lower = more protection against clipping distortion.">True peak ceiling (dBFS)</label>
+        <input type="number" step="0.1" id="true_peak_db" name="true_peak_db" value="{{ settings.true_peak_db }}" title="Peak ceiling in dBFS. Prevents harsh clipping when a sound is normalized.">
+        <input type="range" class="vol-slider" data-target="true_peak_db" min="-6" max="0" step="0.1" value="{{ settings.true_peak_db }}" aria-label="True peak ceiling slider" title="Drag to change the peak ceiling. Left = safer/quieter peaks, right = louder peaks.">
+        <small>Prevents clipping. Default -1.5 dBFS.</small>
       </div>
       <div class="field">
-        <label for="loudness_range">Loudness range (LRA)</label>
-        <input type="number" step="0.5" id="loudness_range" name="loudness_range" value="{{ settings.loudness_range }}">
+        <label for="loudness_range" title="How much the loud parts vs quiet parts of a clip may differ after normalization. Lower = flatter, more consistent volume within the clip.">Loudness range (LRA)</label>
+        <input type="number" step="0.5" id="loudness_range" name="loudness_range" value="{{ settings.loudness_range }}" title="Allowed loudness variation inside each clip (LRA).">
+        <input type="range" class="vol-slider" data-target="loudness_range" min="1" max="20" step="0.5" value="{{ settings.loudness_range }}" aria-label="Loudness range slider" title="Drag to change the loudness range. Left = flatter/more even, right = more dynamic.">
+        <small>Lower keeps each clip's volume more even from start to end. Default 11.</small>
       </div>
       <div class="field">
         <label for="output_format">Output format</label>
@@ -164,6 +168,43 @@
   </fieldset>
 
   <fieldset class="card">
+    <legend>Submissions</legend>
+    <div class="grid-2">
+      <div class="field">
+        <label for="citb_enabled">CITB checkbox on submit form</label>
+        <select id="citb_enabled" name="citb_enabled">
+          <option value="false" {% if settings.citb_enabled != 'true' %}selected{% endif %}>Disabled (hidden)</option>
+          <option value="true" {% if settings.citb_enabled == 'true' %}selected{% endif %}>Enabled</option>
+        </select>
+        <small>Shows a &ldquo;CITB&rdquo; checkbox on the public submit page. Off by default.</small>
+      </div>
+      <div class="field">
+        <label for="twitch_auth_required">Require Twitch sign-in to submit</label>
+        <select id="twitch_auth_required" name="twitch_auth_required">
+          <option value="false" {% if settings.twitch_auth_required != 'true' %}selected{% endif %}>Not required</option>
+          <option value="true" {% if settings.twitch_auth_required == 'true' %}selected{% endif %}>Required</option>
+        </select>
+        <small>Viewers must sign in with Twitch before they can submit a sound, and their username is taken from their account.</small>
+      </div>
+      <div class="field">
+        <label for="twitch_client_id">Twitch Client ID</label>
+        <input type="text" id="twitch_client_id" name="twitch_client_id" value="{{ settings.twitch_client_id }}" autocomplete="off">
+        <small>From your app at dev.twitch.tv/console — needed only when Twitch sign-in is required.</small>
+      </div>
+      <div class="field">
+        <label for="twitch_client_secret">Twitch Client Secret</label>
+        <input type="password" id="twitch_client_secret" name="twitch_client_secret" value="{{ settings.twitch_client_secret }}" autocomplete="off">
+        <small>Keep this private. It also signs the viewer session cookie.</small>
+      </div>
+      <div class="field">
+        <label for="twitch_redirect_uri">Twitch redirect URI (optional)</label>
+        <input type="text" id="twitch_redirect_uri" name="twitch_redirect_uri" value="{{ settings.twitch_redirect_uri }}" placeholder="https://your-site.example/auth/twitch/callback">
+        <small>Leave blank to use this site's own /auth/twitch/callback address. Whatever you use must also be registered in the Twitch app settings.</small>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="card">
     <legend>Exports / ZIP</legend>
     <div class="grid-2">
       <div class="field">
@@ -225,4 +266,13 @@
     <button class="btn primary" type="submit">Change password</button>
   </form>
 </fieldset>
+
+<script>
+  document.querySelectorAll(".vol-slider").forEach(function (slider) {
+    var target = document.getElementById(slider.getAttribute("data-target"));
+    if (!target) return;
+    slider.addEventListener("input", function () { target.value = slider.value; });
+    target.addEventListener("input", function () { slider.value = target.value; });
+  });
+</script>
 {% endblock %}

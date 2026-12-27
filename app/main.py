@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import auth, exports, processing, storage
+from . import twitch as twitch_auth
 from .config import (
     EDITABLE_KEYS,
     ensure_defaults,
@@ -25,6 +26,10 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 TEMPLATES_DIR = os.path.join(BASE_DIR, "templates")
 
 CSRF_COOKIE = "soundtst_csrf"
+SUBMITTER_COOKIE = "soundtst_submitter"          # last Twitch username used to submit
+SEEN_REJECTION_COOKIE = "soundtst_seen_rejection"  # last rejection id shown as a popup
+TWITCH_COOKIE = "soundtst_twitch_user"
+TWITCH_STATE_COOKIE = "soundtst_twitch_state"
 
 _MEDIA_TYPES = {
     "mp3": "audio/mpeg", "wav": "audio/wav", "m4a": "audio/mp4",
@@ -83,7 +88,50 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
     context.setdefault("request", request)
     context.setdefault("csrf", session["csrf_token"] if session else getattr(request.state, "csrf", ""))
     context.setdefault("admin", session)
-    return templates.TemplateResponse(request, template, context)
+    # Popup notice: if this visitor's latest submission was rejected and they
+    # haven't been shown that rejection yet, attach it to the page once.
+    notice_id = None
+    if not request.url.path.startswith("/admin"):
+        submitter = request.cookies.get(SUBMITTER_COOKIE, "")
+        if submitter:
+            notice = processing.latest_rejection_for(submitter)
+            if notice and str(notice["id"]) != request.cookies.get(SEEN_REJECTION_COOKIE, ""):
+                context["rejection_notice"] = notice
+                notice_id = notice["id"]
+    response = templates.TemplateResponse(request, template, context)
+    if notice_id is not None:
+        response.set_cookie(
+            SEEN_REJECTION_COOKIE, str(notice_id),
+            httponly=True, samesite="lax", path="/", max_age=60 * 60 * 24 * 180,
+        )
+    return response
+
+
+def _setting_on(settings: dict, key: str) -> bool:
+    return str(settings.get(key, "")).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _twitch_redirect_uri(request: Request, settings: dict) -> str:
+    configured = (settings.get("twitch_redirect_uri") or "").strip()
+    if configured:
+        return configured
+    return f"{request.base_url}auth/twitch/callback"
+
+
+def _twitch_user(request: Request, settings: dict) -> Optional[str]:
+    return twitch_auth.verify_cookie(
+        request.cookies.get(TWITCH_COOKIE), settings.get("twitch_client_secret", "")
+    )
+
+
+def _submit_context(request: Request) -> dict:
+    settings = get_all()
+    return {
+        "settings": settings,
+        "twitch_required": _setting_on(settings, "twitch_auth_required"),
+        "twitch_user": _twitch_user(request, settings),
+        "citb_enabled": _setting_on(settings, "citb_enabled"),
+    }
 
 
 def current_admin(request: Request):
@@ -119,12 +167,12 @@ def public_csrf_ok(request: Request, token: str) -> bool:
 # ---------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
-    return render(request, "index.html", stats=processing.stats())
+    return render(request, "index.html", settings=get_all())
 
 
 @app.get("/submit", response_class=HTMLResponse)
 def submit_form(request: Request, msg: Optional[str] = None, err: Optional[str] = None, result: Optional[dict] = None):
-    return render(request, "submit.html", msg=msg, err=err, result=result)
+    return render(request, "submit.html", msg=msg, err=err, result=result, **_submit_context(request))
 
 
 @app.post("/submit", response_class=HTMLResponse)
@@ -134,14 +182,27 @@ def submit(
     submitter: str = Form(...),
     description: str = Form(""),
     visibility: str = Form("public"),
+    citb: Optional[str] = Form(None),
     csrf: str = Form(...),
     file: UploadFile = File(...),
 ):
     if not public_csrf_ok(request, csrf):
-        return render(request, "submit.html", err="Your session expired — please try again.")
+        return render(request, "submit.html", err="Your session expired — please try again.", **_submit_context(request))
+
+    settings = get_all()
+    twitch_required = _setting_on(settings, "twitch_auth_required")
+    viewer = _twitch_user(request, settings) if twitch_required else None
+    if twitch_required and not viewer:
+        return render(
+            request, "submit.html",
+            err="Please sign in with Twitch before submitting a sound.",
+            **_submit_context(request),
+        )
+    if viewer:
+        submitter = viewer  # the signed-in account is authoritative
+    citb_on = (citb or "").strip().lower() in ("on", "true", "1") and _setting_on(settings, "citb_enabled")
 
     data = file.file.read(32 * 1024 * 1024)  # hard cap read; size validated below
-    settings = get_all()
     row = processing.process_submission(
         name=name,
         submitter=submitter,
@@ -150,19 +211,79 @@ def submit(
         filename=file.filename or "upload.bin",
         data=data,
         settings=settings,
+        citb=citb_on,
     )
+
+    def _respond(response: HTMLResponse) -> HTMLResponse:
+        # Remember who submitted so a future rejection can be shown to them.
+        response.set_cookie(
+            SUBMITTER_COOKIE, submitter, httponly=True, samesite="lax",
+            path="/", max_age=60 * 60 * 24 * 180,
+        )
+        return response
+
     if row["status"] == "error":
-        return render(request, "submit.html", err=row["error"], result=row)
-    return render(request, "submit.html", msg="Submission received and processed. It is now in the admin review queue.", result=row)
+        return _respond(render(request, "submit.html", err=row["error"], result=row, **_submit_context(request)))
+    return _respond(render(request, "submit.html", msg="Submission received and processed. It is now in the admin review queue.", result=row, **_submit_context(request)))
 
 
-@app.get("/sounds", response_class=HTMLResponse)
-def sounds(request: Request):
-    approved = [
-        s for s in processing.get_submissions(status="approved")
-        if s["visibility"] == "public"
-    ]
-    return render(request, "sounds.html", sounds=approved)
+@app.get("/faq", response_class=HTMLResponse)
+def faq(request: Request):
+    return render(request, "faq.html", settings=get_all())
+
+
+# ---------------------------------------------------------------------------
+# Optional Twitch sign-in for submitters (enabled in admin Settings)
+# ---------------------------------------------------------------------------
+@app.get("/auth/twitch/login")
+def twitch_login(request: Request):
+    settings = get_all()
+    if not settings.get("twitch_client_id") or not settings.get("twitch_client_secret"):
+        return RedirectResponse(url="/submit?err=Twitch+sign-in+is+not+configured+yet.", status_code=303)
+    state = secrets.token_urlsafe(16)
+    response = RedirectResponse(
+        url=twitch_auth.authorize_url(
+            settings["twitch_client_id"], _twitch_redirect_uri(request, settings), state
+        ),
+        status_code=303,
+    )
+    response.set_cookie(
+        TWITCH_STATE_COOKIE, state, httponly=True, samesite="lax",
+        path="/auth/twitch", max_age=600,
+    )
+    return response
+
+
+@app.get("/auth/twitch/callback")
+def twitch_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    settings = get_all()
+    if error or not code:
+        return RedirectResponse(url="/submit?err=Twitch+sign-in+was+cancelled.", status_code=303)
+    if not state or state != request.cookies.get(TWITCH_STATE_COOKIE, ""):
+        return RedirectResponse(url="/submit?err=Twitch+sign-in+session+expired.+Please+try+again.", status_code=303)
+    try:
+        token = twitch_auth.exchange_code(
+            code, settings["twitch_client_id"], settings["twitch_client_secret"],
+            _twitch_redirect_uri(request, settings),
+        )
+        username = twitch_auth.fetch_username(token, settings["twitch_client_id"])
+    except ValueError as exc:
+        return RedirectResponse(url=f"/submit?err={_quote(str(exc))}", status_code=303)
+    response = RedirectResponse(url="/submit?msg=Signed+in+with+Twitch.", status_code=303)
+    response.set_cookie(
+        TWITCH_COOKIE,
+        twitch_auth.cookie_value(username, settings["twitch_client_secret"]),
+        httponly=True, samesite="lax", path="/", max_age=60 * 60 * 24 * 30,
+    )
+    response.delete_cookie(TWITCH_STATE_COOKIE, path="/auth/twitch")
+    return response
+
+
+@app.get("/auth/twitch/logout")
+def twitch_logout(request: Request):
+    response = RedirectResponse(url="/submit", status_code=303)
+    response.delete_cookie(TWITCH_COOKIE, path="/")
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -315,6 +436,9 @@ def admin_review(
     submission_id: int = Form(...),
     action: str = Form(...),
     note: str = Form(""),
+    command: str = Form(""),
+    command_visibility: str = Form(""),
+    gain_db: float = Form(0),
     csrf: str = Form(...),
 ):
     session, redirect = require_admin(request)
@@ -325,7 +449,12 @@ def admin_review(
     admin_row = auth.get_admin()
     admin_username = admin_row["username"] if admin_row else "admin"
     try:
-        processing.review(submission_id, action, note, admin_username)
+        processing.review(
+            submission_id, action, note, admin_username,
+            command=command or None,
+            visibility=command_visibility or None,
+            gain_db=gain_db,
+        )
     except ValueError as exc:
         return RedirectResponse(url=f"/admin?err={_quote(str(exc))}", status_code=303)
     return RedirectResponse(url="/admin?msg=Review+updated.", status_code=303)

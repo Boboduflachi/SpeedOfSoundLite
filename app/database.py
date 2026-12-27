@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS submissions (
     file_url TEXT,                          -- playable URL
     duration_seconds REAL,
     loudness_lufs REAL,
+    command TEXT,                       -- admin-assigned trigger word (set on approve)
+    citb INTEGER NOT NULL DEFAULT 0,    -- CITB checkbox on the submit form
+    applied_gain_db REAL,               -- admin fine-tune gain applied on approve
     created_at TEXT NOT NULL,
     reviewed_at TEXT,
     reviewed_by TEXT
@@ -88,10 +91,24 @@ def get_conn() -> sqlite3.Connection:
     return conn
 
 
+_SUBMISSION_COLUMNS = {
+    "command": "TEXT",
+    "citb": "INTEGER NOT NULL DEFAULT 0",
+    "applied_gain_db": "REAL",
+}
+
+
 def init_db() -> None:
     os.makedirs(data_dir(), exist_ok=True)
     with get_conn() as conn:
         conn.executescript(SCHEMA)
+        # Migrate older databases that predate newer columns.
+        existing = {
+            r["name"] for r in conn.execute("PRAGMA table_info(submissions)").fetchall()
+        }
+        for column, definition in _SUBMISSION_COLUMNS.items():
+            if column not in existing:
+                conn.execute(f"ALTER TABLE submissions ADD COLUMN {column} {definition}")
 
 
 def now_iso() -> str:

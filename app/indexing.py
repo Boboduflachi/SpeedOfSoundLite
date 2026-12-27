@@ -25,12 +25,13 @@ def build_index(submissions: list[dict]) -> dict:
             continue
         sounds.append(
             {
-                "name": s["name"],
+                "name": s.get("command") or s["name"],
                 "owner": s["submitter"],
                 "public": s["visibility"] == "public",
                 "file_url": s.get("file_url") or "",
                 "local_path": s.get("_local_path") or "",
                 "description": s.get("description") or "",
+                "citb": bool(s.get("citb")),
             }
         )
     return {

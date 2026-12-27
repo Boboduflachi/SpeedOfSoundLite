@@ -249,9 +249,8 @@ def test_end_to_end_flow(data_dir):
         assert entry["owner"] == "twitchfan"
         assert entry["file_url"].startswith("/files/")
 
-        # --- public sounds page shows it --------------------------------------
-        sounds_page = client.get("/sounds")
-        assert "airhorn" in sounds_page.text
+        # --- public sounds page is gone (commands are learned in chat) -------
+        assert client.get("/sounds").status_code == 404
 
         # --- reject flow on a second submission -------------------------------
         page = client.get("/submit")
@@ -293,3 +292,159 @@ def test_end_to_end_flow(data_dir):
         from app.config import get_setting
 
         assert get_setting("loudness_lufs") == "-14"
+
+
+# ---------------------------------------------------------------------------
+# Feature updates: defaults, FAQ, CITB, Twitch gate, rejection popup,
+# trigger-word assignment + fine-tune gain on approve
+# ---------------------------------------------------------------------------
+def test_default_loudness_is_quieter():
+    from app.config import DEFAULTS
+
+    assert DEFAULTS["loudness_lufs"] == "-20"
+    assert DEFAULTS["citb_enabled"] == "false"
+    assert DEFAULTS["twitch_auth_required"] == "false"
+
+
+def _submit_sound(client, name, submitter="twitchfan", extra=None):
+    page = client.get("/submit")
+    m = re.search(r'name="csrf" value="([^"]+)"', page.text)
+    token = m.group(1) if m else client.cookies.get("soundtst_csrf")
+    data = {
+        "csrf": token,
+        "name": name,
+        "submitter": submitter,
+        "description": "test clip",
+        "visibility": "public",
+    }
+    if extra:
+        data.update(extra)
+    return client.post(
+        "/submit",
+        data=data,
+        files={"file": ("t.mp3", tone_bytes(seconds=3), "audio/mpeg")},
+    )
+
+
+def _admin_login(client):
+    page = client.get("/admin/login")
+    return client.post(
+        "/admin/login",
+        data={"csrf": _csrf_from(page.text), "username": "admin", "password": "Str0ng!Passw0rd"},
+    )
+
+
+def test_faq_reflects_admin_settings(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.config import set_settings
+    from app.main import app
+
+    set_settings({"max_duration_seconds": "7", "max_upload_mb": "12"})
+    with TestClient(app, follow_redirects=False) as client:
+        page = client.get("/faq")
+    assert page.status_code == 200
+    assert "7 seconds" in page.text
+    assert "12 MB" in page.text
+
+
+def test_citb_checkbox_gated_by_setting(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.config import set_settings
+    from app.database import get_conn
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        assert 'name="citb"' not in client.get("/submit").text
+        set_settings({"citb_enabled": "true"})
+        assert 'name="citb"' in client.get("/submit").text
+        resp = _submit_sound(client, "citb-sound", extra={"citb": "on"})
+        assert resp.status_code == 200
+    with get_conn() as conn:
+        row = conn.execute("SELECT citb FROM submissions WHERE name = 'citb-sound'").fetchone()
+    assert row is not None and row["citb"] == 1
+
+
+def test_twitch_auth_gate(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.config import set_settings
+    from app.database import get_conn
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        set_settings({"twitch_auth_required": "true"})
+        # Enabled but not configured -> clear error redirect, no crash.
+        resp = client.get("/auth/twitch/login")
+        assert resp.status_code == 303
+        assert "not+configured" in resp.headers.get("location", "")
+        page = client.get("/submit")
+        assert "Sign in with Twitch" in page.text
+        resp = _submit_sound(client, "blocked-sound")
+        assert "sign in with twitch" in resp.text.lower()
+    with get_conn() as conn:
+        assert conn.execute("SELECT 1 FROM submissions WHERE name = 'blocked-sound'").fetchone() is None
+
+
+def test_rejection_popup_shown_once(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.database import get_conn
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        resp = _submit_sound(client, "nope-sound", submitter="viewer99")
+        assert resp.status_code == 200
+        with get_conn() as conn:
+            row = conn.execute("SELECT id FROM submissions WHERE name = 'nope-sound'").fetchone()
+        assert _admin_login(client).status_code == 303
+        dashboard = client.get("/admin")
+        client.post(
+            "/admin/review",
+            data={"csrf": _csrf_from(dashboard.text), "submission_id": row["id"],
+                  "action": "reject", "note": "too loud and messy"},
+        )
+        page = client.get("/submit")
+        assert "rejection-notice" in page.text
+        assert "too loud and messy" in page.text
+        page2 = client.get("/submit")
+        assert "rejection-notice" not in page2.text
+
+
+def test_approve_assigns_trigger_and_gain(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.database import get_conn
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        resp = _submit_sound(client, "my-sound", submitter="fan1")
+        assert resp.status_code == 200
+        with get_conn() as conn:
+            row = conn.execute("SELECT * FROM submissions WHERE name = 'my-sound'").fetchone()
+        assert row["status"] == "pending"
+        loudness_before = row["loudness_lufs"]
+        assert _admin_login(client).status_code == 303
+        dashboard = client.get("/admin")
+        # Review screen exposes the meter, gain slider and trigger assignment.
+        assert "data-meter" in dashboard.text
+        assert "gain-slider" in dashboard.text
+        assert 'name="command"' in dashboard.text
+        resp = client.post(
+            "/admin/review",
+            data={"csrf": _csrf_from(dashboard.text), "submission_id": row["id"],
+                  "action": "approve", "command": "Horn",
+                  "command_visibility": "private", "gain_db": "-3"},
+        )
+        assert resp.status_code == 303
+        with get_conn() as conn:
+            row = conn.execute("SELECT * FROM submissions WHERE id = ?", (row["id"],)).fetchone()
+        assert row["status"] == "approved"
+        assert row["command"] == "horn"
+        assert row["visibility"] == "private"
+        assert row["applied_gain_db"] == -3
+        assert row["loudness_lufs"] < loudness_before - 1.5
+        entry = next(s for s in client.get("/api/sounds.json").json()["sounds"] if s["name"] == "horn")
+        assert entry["public"] is False
+        assert entry["owner"] == "fan1"

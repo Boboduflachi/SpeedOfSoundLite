@@ -56,7 +56,7 @@ def unique_name(conn, name: str) -> str:
 
 def _spec_from_settings(settings: dict) -> dict:
     return {
-        "lufs": float(settings.get("loudness_lufs", "-16")),
+        "lufs": float(settings.get("loudness_lufs", "-20")),
         "tp": float(settings.get("true_peak_db", "-1.5")),
         "lra": float(settings.get("loudness_range", "11")),
         "bitrate_kbps": int(settings.get("bitrate_kbps", "192")),
@@ -109,6 +109,7 @@ def process_submission(
     filename: str,
     data: bytes,
     settings: Optional[dict] = None,
+    citb: bool = False,
 ) -> dict:
     """Run the full automated pipeline. Returns the created submission row."""
     settings = settings or get_all()
@@ -124,6 +125,7 @@ def process_submission(
             visibility=visibility,
             status="error",
             error="; ".join(errors),
+            citb=1 if citb else 0,
         )
 
     with get_conn() as conn:
@@ -161,6 +163,7 @@ def process_submission(
             file_url=file_url,
             duration_seconds=result["duration_seconds"],
             loudness_lufs=result["loudness_lufs"],
+            citb=1 if citb else 0,
         )
     except Exception as exc:  # noqa: BLE001 - surface any failure to the admin
         return _insert_row(
@@ -172,6 +175,7 @@ def process_submission(
             visibility=visibility,
             status="error",
             error=f"Processing failed: {exc}",
+            citb=1 if citb else 0,
         )
     finally:
         for path in (staged, processed):
@@ -210,29 +214,128 @@ def sync_recording(settings: Optional[dict] = None) -> tuple[str, str]:
     return sp_err, idx_err
 
 
-def review(submission_id: int, action: str, note: str, admin_username: str) -> dict:
-    """Approve or reject a submission. Rejects keep the file and the error/note."""
+def _unique_command(conn, candidate: str, exclude_id: int) -> str:
+    """Make sure an approved trigger word is not already in use."""
+    base = candidate
+    counter = 2
+    while True:
+        clash = conn.execute(
+            "SELECT 1 FROM submissions WHERE id != ? AND status = 'approved' "
+            "AND COALESCE(NULLIF(command, ''), name) = ? LIMIT 1",
+            (exclude_id, candidate),
+        ).fetchone()
+        if not clash:
+            return candidate
+        candidate = f"{base}-{counter}"
+        counter += 1
+
+
+def _apply_gain(row: dict, gain_db: float, settings: dict) -> dict:
+    """Re-normalize a locally stored file by `gain_db` relative to its current
+    measured loudness. Returns updated loudness/duration, or {} if the file
+    lives in non-local storage (preview-only adjustment there)."""
+    storer = storage.get_storage(settings)
+    if not storer.is_local or not row.get("file_key"):
+        return {}
+    src = storer.local_path(row["file_key"])
+    if not src or not os.path.exists(src):
+        raise ValueError("Stored audio file not found; the loudness adjustment could not be applied.")
+    spec = _spec_from_settings(settings)
+    current = row.get("loudness_lufs")
+    base = float(current) if current is not None else spec["lufs"]
+    spec["lufs"] = max(-40.0, min(-8.0, base + gain_db))
+    ext = row["file_key"].rsplit(".", 1)[-1] if "." in row["file_key"] else "mp3"
+    dst = processed_path(f"{uuid.uuid4().hex}.{ext}")
+    try:
+        result = audio.process_file(src, dst, spec)
+        if not result["ok"]:
+            raise ValueError(f"Could not apply the loudness adjustment: {result['error']}")
+        with open(dst, "rb") as fh:
+            storer.save(row["file_key"], fh.read())
+        return {
+            "loudness_lufs": result["loudness_lufs"],
+            "duration_seconds": result["duration_seconds"],
+        }
+    finally:
+        if os.path.exists(dst):
+            os.remove(dst)
+
+
+def review(
+    submission_id: int,
+    action: str,
+    note: str,
+    admin_username: str,
+    command: Optional[str] = None,
+    visibility: Optional[str] = None,
+    gain_db: float = 0.0,
+) -> dict:
+    """Approve or reject a submission.
+
+    On approve the admin may assign the trigger word (`command`, stored on the
+    row and used by the bot index), choose `!` (public) or `#` (private) via
+    `visibility`, and fine-tune loudness with `gain_db` (re-processed into the
+    stored file for local storage). Rejects keep the file and the reason note.
+    """
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
         if row is None:
             raise ValueError("Submission not found.")
-        if action == "approve":
+        row = dict(row)
+
+    settings = get_all()
+    if action == "approve":
+        final_command = slugify(command) if command else (row.get("command") or row["name"])
+        if not name_is_valid(final_command):
+            raise ValueError("Trigger word must be 1–32 letters, digits, hyphens or underscores.")
+        with get_conn() as conn:
+            final_command = _unique_command(conn, final_command, submission_id)
+        final_visibility = visibility if visibility in ("public", "private") else row["visibility"]
+        gain = max(-12.0, min(12.0, float(gain_db or 0.0)))
+        updates = _apply_gain(row, gain, settings) if gain else {}
+        with get_conn() as conn:
             conn.execute(
                 "UPDATE submissions SET status = 'approved', review_note = NULL, "
+                "command = ?, visibility = ?, applied_gain_db = ?, "
+                "loudness_lufs = COALESCE(?, loudness_lufs), "
+                "duration_seconds = COALESCE(?, duration_seconds), "
                 "reviewed_at = ?, reviewed_by = ? WHERE id = ?",
-                (now_iso(), admin_username, submission_id),
+                (
+                    final_command,
+                    final_visibility,
+                    gain if gain else row.get("applied_gain_db"),
+                    updates.get("loudness_lufs"),
+                    updates.get("duration_seconds"),
+                    now_iso(),
+                    admin_username,
+                    submission_id,
+                ),
             )
-        elif action == "reject":
+    elif action == "reject":
+        with get_conn() as conn:
             conn.execute(
                 "UPDATE submissions SET status = 'rejected', review_note = ?, "
                 "reviewed_at = ?, reviewed_by = ? WHERE id = ?",
                 (note, now_iso(), admin_username, submission_id),
             )
-        else:
-            raise ValueError(f"Unknown action: {action}")
+    else:
+        raise ValueError(f"Unknown action: {action}")
+
+    with get_conn() as conn:
         updated = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
-    sync_recording()
+    sync_recording(settings)
     return dict(updated)
+
+
+def latest_rejection_for(submitter: str) -> Optional[dict]:
+    """Most recent rejected submission for a Twitch username (for the popup)."""
+    if not submitter:
+        return None
+    target = submitter.strip().lower()
+    for row in get_submissions(status="rejected"):  # ordered newest first
+        if (row.get("submitter") or "").strip().lower() == target:
+            return row
+    return None
 
 
 def delete_submission(submission_id: int, settings: Optional[dict] = None) -> None:
