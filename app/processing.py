@@ -49,6 +49,15 @@ def name_is_valid(name: str, max_len: int = 32) -> bool:
     return bool(_NAME_RE.match(name)) and len(name) <= max_len
 
 
+def configured_name_max(settings: Optional[dict]) -> int:
+    """The configured sound-name length cap, clamped to 1..64 (default 20)."""
+    try:
+        value = int((settings or {}).get("max_name_length") or 20)
+    except (TypeError, ValueError):
+        value = 20
+    return max(1, min(64, value))
+
+
 def unique_name(conn, name: str) -> str:
     """Ensure the sound name is unique (append -2, -3, ... if taken)."""
     base = name
@@ -222,11 +231,7 @@ def validate_submission(
     """Return a list of human-readable validation errors (empty = valid)."""
     errors = []
     slug = slugify(name)
-    try:
-        max_name_len = int(settings.get("max_name_length") or 20)
-    except (TypeError, ValueError):
-        max_name_len = 20
-    max_name_len = max(1, min(64, max_name_len))
+    max_name_len = configured_name_max(settings)
     if not name or not slug:
         errors.append("A sound name is required.")
     elif not name_is_valid(slug, max_name_len):
@@ -248,7 +253,10 @@ def validate_submission(
         errors.append(
             f"Unsupported file type '.{ext}'. Allowed: {', '.join(allowed)}."
         )
-    max_mb = float(settings.get("max_upload_mb", "25"))
+    try:
+        max_mb = float(settings.get("max_upload_mb", "25"))
+    except (TypeError, ValueError):
+        max_mb = 5.0
     if size_bytes > max_mb * 1024 * 1024:
         errors.append(f"File is too large (limit {max_mb:g} MB).")
     return errors
@@ -338,6 +346,21 @@ def _submission_is_backup(key: str, rows: list) -> bool:
     return False
 
 
+def _live_primary_exists(key: str, rows=None, exclude_id=None) -> bool:
+    """True when the user already has a live primary sound (processing,
+    pending or approved, not a backup). At most one may exist at a time —
+    every path that creates/moves a primary checks this first."""
+    rows = rows if rows is not None else get_submissions()
+    for r in rows:
+        if exclude_id is not None and r.get("id") == exclude_id:
+            continue
+        if r.get("is_backup"):
+            continue
+        if user_key_for_row(r) == key and r.get("status") in ("processing", "pending", "approved"):
+            return True
+    return False
+
+
 def earliest_viable_backup(key: str, rows=None):
     """Oldest held backup that processed cleanly (status 'backup')."""
     rows = rows if rows is not None else get_submissions()
@@ -348,12 +371,28 @@ def earliest_viable_backup(key: str, rows=None):
 
 def promote_earliest_backup(key: str, settings=None):
     """Move the user's earliest viable backup into the review queue as
-    their primary sound. Returns the promoted row, or None."""
+    their primary sound. Returns the promoted row, or None.
+
+    Refuses when the user already has a live primary — repeated Promote
+    clicks (or a retry racing an auto-promotion) must never leave a
+    viewer with two sounds in the queue at once."""
     settings = settings or get_all()
     if not _setting_on(settings, "backups_enabled"):
         return None
-    cand = earliest_viable_backup(key)
-    if cand is None:
+    with _INTAKE_LOCK:
+        if _live_primary_exists(key):
+            return None
+        cand = earliest_viable_backup(key)
+        if cand is None:
+            return None
+        return _promote_row(cand["id"], settings)
+
+
+def _promote_row(submission_id: int, settings: dict):
+    """Flip one held backup into the review queue. Caller holds the lock
+    and has already checked that no live primary exists."""
+    cand = get_submission(submission_id)
+    if cand is None or cand.get("status") != "backup" or not cand.get("is_backup"):
         return None
     with get_conn() as conn:
         conn.execute(
@@ -367,7 +406,40 @@ def promote_earliest_backup(key: str, settings=None):
     return row
 
 
+# Serialises the check-then-insert sequence that decides whether a new
+# submission is its viewer's primary or a backup (and the external-id
+# dedupe), so two near-simultaneous submissions from one viewer can never
+# both become primaries. Held only around intake/promotion bookkeeping;
+# background ffmpeg work runs on the worker thread outside it.
+_INTAKE_LOCK = threading.Lock()
+
+
 def process_submission(
+    name: str,
+    submitter: str,
+    description: str,
+    visibility: str,
+    filename: str,
+    data: bytes,
+    settings: Optional[dict] = None,
+    citb: bool = False,
+    discord_id: Optional[str] = None,
+    source: str = "upload",
+    source_url: Optional[str] = None,
+    external_id: Optional[str] = None,
+    twitch_id: Optional[str] = None,
+    background: bool = True,
+) -> dict:
+    with _INTAKE_LOCK:
+        return _process_submission_locked(
+            name, submitter, description, visibility, filename, data,
+            settings=settings, citb=citb, discord_id=discord_id, source=source,
+            source_url=source_url, external_id=external_id, twitch_id=twitch_id,
+            background=background,
+        )
+
+
+def _process_submission_locked(
     name: str,
     submitter: str,
     description: str,
@@ -713,11 +785,26 @@ def retry_submission(submission_id: int, settings: Optional[dict] = None) -> dic
                 "UPDATE submissions SET original_key = ? WHERE id = ?",
                 (original_key, submission_id),
             )
-    with get_conn() as conn:
-        conn.execute(
-            "UPDATE submissions SET status = 'processing', error = NULL WHERE id = ?",
-            (submission_id,),
-        )
+    with _INTAKE_LOCK:
+        fresh = get_submission(submission_id)
+        if fresh is None:
+            raise ValueError("Submission not found.")
+        if fresh.get("status") == "processing":
+            raise ValueError("This submission is already being processed.")
+        if fresh.get("status") not in ("error", "rejected"):
+            raise ValueError("Only errored submissions can be reprocessed.")
+        if not fresh.get("is_backup") and _live_primary_exists(
+                user_key_for_row(fresh), exclude_id=submission_id):
+            raise ValueError(
+                "This viewer already has a sound in the review queue — a "
+                "backup was promoted after this one failed. Reject or "
+                "delete that sound first, or delete this retry candidate."
+            )
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE submissions SET status = 'processing', error = NULL WHERE id = ?",
+                (submission_id,),
+            )
     enqueue_submission(submission_id)
     sync_recording(settings)
     return get_submission(submission_id) or row
@@ -910,12 +997,23 @@ def review(
         row = dict(row)
     if row.get("status") == "processing":
         raise ValueError("This submission is still being processed — try again in a moment.")
+    if row.get("status") == "backup" and action == "approve":
+        raise ValueError(
+            "Backup sounds wait outside the review queue — promote this "
+            "backup first (or delete it). Approving it directly would leave "
+            "the viewer with two sounds."
+        )
 
     settings = get_all()
     if action == "approve":
         final_command = slugify(command) if command else (row.get("command") or row["name"])
-        if not name_is_valid(final_command):
-            raise ValueError("Trigger word must be 1–32 letters, digits, hyphens or underscores.")
+        # The length cap applies to trigger words the admin types in now;
+        # a name-derived default (possibly lengthened by a "-2" uniqueness
+        # suffix at intake) is grandfathered so approval never dead-ends.
+        if command and not name_is_valid(final_command, configured_name_max(settings)):
+            raise ValueError(
+                f"Trigger word must be 1–{configured_name_max(settings)} letters, digits, hyphens or underscores."
+            )
         with get_conn() as conn:
             final_command = _unique_command(conn, final_command, submission_id)
         final_visibility = visibility if visibility in ("public", "private") else row["visibility"]

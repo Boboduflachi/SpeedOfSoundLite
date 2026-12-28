@@ -199,6 +199,22 @@ def _setting_on(settings: dict, key: str) -> bool:
     return str(settings.get(key, "")).strip().lower() in ("1", "true", "yes", "on")
 
 
+def _int_setting(settings: dict, key: str, fallback: int) -> int:
+    """Parse an integer setting with a fallback (a hand-edited/corrupt DB
+    value must never 500 a page — the settings form validates on save)."""
+    try:
+        return int(float(str(settings.get(key, "")).strip()))
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _float_setting(settings: dict, key: str, fallback: float) -> float:
+    try:
+        return float(str(settings.get(key, "")).strip())
+    except (TypeError, ValueError):
+        return fallback
+
+
 def _twitch_redirect_uri(request: Request, settings: dict) -> str:
     configured = (settings.get("twitch_redirect_uri") or "").strip()
     if configured:
@@ -321,7 +337,7 @@ def submit(
         )
 
     try:
-        max_bytes = int(float(settings.get("max_upload_mb") or 5) * 1024 * 1024)
+        max_bytes = int(_float_setting(settings, "max_upload_mb", 5.0) * 1024 * 1024)
     except ValueError:
         max_bytes = 5 * 1024 * 1024
     submitted_url = (audio_url or "").strip()
@@ -479,7 +495,9 @@ def _discord_rate_state(settings: dict, discord_id: str) -> str:
         max_pending = int(settings.get("discord_max_pending") or 3)
     except ValueError:
         max_pending = 3
-    pending = sum(1 for s in rows if s.get("status") in ("pending", "processing"))
+    # Held backups count too: each one is fully processed on arrival, so
+    # not counting them would let a user flood past the cap with backups.
+    pending = sum(1 for s in rows if s.get("status") in ("pending", "processing", "backup"))
     if max_pending > 0 and pending >= max_pending:
         return "You already have the maximum number of sounds waiting for review. Please wait for those to be reviewed first."
     try:
@@ -547,7 +565,7 @@ async def bot_submit(
     if rate_error:
         return JSONResponse({"error": rate_error}, status_code=429)
     try:
-        max_mb = float(settings.get("max_upload_mb") or 5)
+        max_mb = _float_setting(settings, "max_upload_mb", 5.0)
     except ValueError:
         max_mb = 5.0
     data, _too_big = _read_capped(file.file, int(max_mb * 1024 * 1024))
@@ -738,7 +756,7 @@ async def remote_create_job(request: Request):
         submitter = field("twitch_login", "asserted_twitch_login").strip().lower()
 
     try:
-        max_bytes = int(float(settings.get("max_upload_mb") or 5) * 1024 * 1024)
+        max_bytes = int(_float_setting(settings, "max_upload_mb", 5.0) * 1024 * 1024)
     except ValueError:
         max_bytes = 5 * 1024 * 1024
 
@@ -874,13 +892,13 @@ def admin_login(
     if not public_csrf_ok(request, csrf):
         return RedirectResponse(url="/admin/login?err=Session+expired.", status_code=303)
     client_ip = request.client.host if request.client else "unknown"
-    ttl = int(get_all().get("session_ttl_days", "7") or 7)
+    ttl = _int_setting(get_all(), "session_ttl_days", 7)
     admin, error = auth.authenticate(
         username,
         password,
         ip=client_ip,
-        lockout_minutes=int(get_all().get("login_lockout_minutes", "15") or 15),
-        max_attempts=int(get_all().get("login_max_attempts", "5") or 5),
+        lockout_minutes=_int_setting(get_all(), "login_lockout_minutes", 15),
+        max_attempts=_int_setting(get_all(), "login_max_attempts", 5),
     )
     if error:
         return RedirectResponse(url=f"/admin/login?err={_quote(error)}", status_code=303)
@@ -1112,7 +1130,7 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
             except ValueError:
                 return RedirectResponse(url="/admin/settings?err=Invalid+numeric+value.", status_code=303)
     for key in ("session_ttl_days", "login_max_attempts", "login_lockout_minutes",
-                "discord_cooldown_seconds", "discord_max_pending"):
+                "discord_cooldown_seconds", "discord_max_pending", "max_name_length"):
         if key in updates:
             try:
                 updates[key] = str(int(updates[key]))
@@ -1170,6 +1188,13 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
     for _wk in ("submissions_opens_at", "submissions_closes_at"):
         if _wk in updates:
             updates[_wk] = normalize_window_datetime(updates[_wk])
+    # Normalize toggle-style fields (those whose shipped default is
+    # "true"/"false") to canonical values so a crafted post can't store
+    # junk like "banana" that silently behaves as "off".
+    from .config import DEFAULTS as _SETTING_DEFAULTS
+    for _key in list(updates):
+        if _SETTING_DEFAULTS.get(_key) in ("true", "false"):
+            updates[_key] = "true" if _setting_on(updates, _key) else "false"
     problem = validate_settings(updates, get_all())
     if problem:
         return RedirectResponse(url=f"/admin/settings?err={_quote(problem)}", status_code=303)
