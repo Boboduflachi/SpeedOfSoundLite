@@ -9,41 +9,60 @@ or hands finished sounds back to a partner site over an API.
 
 ## Main features
 
+- **No hand-processing clips** — processing runs on arrival instead of someone
+  opening every file in an editor: duration check (default max 10s), full
+  decode/playback test, two-pass loudness normalization to the admin's target
+  (default **-20 LUFS**, true-peak ceiling -1.5 dBFS), automatic
+  transcode/repair of broken encodings, and verification of the output.
+  Failures are saved with the exact ffmpeg error instead of silently reaching
+  the bot. Recording is automatic too — spreadsheet sync, bot-ready JSON
+  index, and exports/ZIP bundles (DB file + sound files, lined up by the
+  `File Path` column) generate themselves; no manual spreadsheet rows,
+  renaming, or zipping.
+- **Review and edit in the browser** — listen, then trim, silence-trim, EQ,
+  compress, limit, fade, or fine-tune loudness with a live level meter.
+  Edits are non-destructive (the original upload is preserved); approving
+  renders original + edits with loudness normalization always last.
+- **Frontend and backend can be split** — run it all-in-one, or keep your
+  existing site's submission page (and Twitch login) and run this headless as
+  the pipeline backend on a separate host, e.g. a disposable VPS that only
+  exists for the submission window: the partner server posts `POST /api/jobs`
+  (file or `audio_url`, idempotent `external_id`), tracks jobs by polling or
+  HMAC-signed webhooks, and fetches finished files back. A *trusted assertion*
+  mode lets the partner page assert Twitch identity via one HMAC instead of
+  redoing OAuth. Or skip the website entirely — the engine is a standalone
+  stdlib+ffmpeg package (`python -m soundpipeline`, presets included). The
+  optional Discord bot is likewise a separate stateless process forwarding to
+  this app's API.
+- **63 settings, no code changes** — audio specs (loudness, true peak, loudness
+  range, format/bitrate/sample rate/channels, duration/size caps, allowed
+  types), storage (local or S3), spreadsheet backend (CSV / XLSX / Google
+  Sheets / web table), exports/ZIP layout, seasonal windows, Discord bot
+  tokens/limits/allowlist, remote API/webhook/trusted-assertion secrets, and
+  session/login security — all runtime admin settings, applied immediately.
+  Plus **3 deployment profiles** (Full / Pipeline backend / Batch) and **10
+  module toggles** (public form, review, exports, spreadsheet, bot index,
+  upload intake, URL intake, edit tools, remote API, Discord bot); disabled
+  modules leave the admin navigation and stop running.
 - **Viewer submissions** — web form (suggested sound name, Twitch username,
   description, public `!name` / private `#name` visibility, optional CITB
   checkbox) with direct file upload **or pasted audio links** (e.g. sndup.net);
   intake modes are configurable per deployment.
-- **Automated ffmpeg pipeline** — duration check (default max 10s), full
-  decode/playback test, two-pass loudness normalization to the admin's target
-  (default **-20 LUFS**, true-peak ceiling -1.5 dBFS), automatic transcode/repair
-  of broken encodings, and verification of the output; failures are saved with
-  the exact error for the admin.
-- **Approval-time edit tools** — non-destructive trim, silence trim, 3-band EQ,
-  compression, peak limiter, fades, and loudness fine-tune with a live level
-  meter, rendered from the preserved original with loudnorm always last.
-- **Admin review** — listen, assign the final trigger word with `!`/`#`,
-  approve/reject (rejection reasons are shown to the submitter), delete,
-  search/filter history. Strong-password login, hashed sessions, CSRF,
-  rate-limiting/lockout.
+- **Admin review** — strong-password login (PBKDF2 1.2M iterations, hashed
+  sessions, CSRF protection, login rate-limiting/lockout), pending queue with
+  in-browser player, approve/reject (rejection reasons are shown to the
+  submitter), delete, search/filter history.
 - **Seasonal submission windows** — open/closed switch plus optional scheduled
   open/close datetimes; intake closes outside windows while status checks and
   reviews keep working.
-- **Exports & recording** — CSV/XLSX/JSON/TSV exports with default and custom
-  column layouts and filters, ZIP bundles (DB file + sound files), re-downloadable
-  generated files, auto-synced spreadsheet (CSV/XLSX/Google Sheets/web table),
-  and a bot-ready JSON index (`bot_index/sounds.json`, `/api/sounds.json`).
+- **Exports** — CSV/XLSX/JSON/TSV with default and custom column layouts
+  (choose fields, reorder, rename headers) and filters, ZIP bundles, and
+  re-downloadable generated files.
 - **Optional Discord bot** — stateless DM-first bot (`bot/discord_bot.py`) for
   submitting sounds and checking status, with per-user cooldown/pending caps
   and opt-in, allowlisted admin commands.
 - **Optional Twitch sign-in** — require a real Twitch login to submit, or trust
   a typed username; identity mode is an admin setting.
-- **Modular & standalone** — deployment profiles (Full SpeedOfSound / Pipeline
-  backend / Batch) plus per-module toggles, and the pipeline engine as a
-  standalone library + CLI (`python -m soundpipeline`, presets included).
-- **Remote backend mode** — run the pipeline on a separate (even disposable)
-  host behind another site's submission page: job API with idempotent job ids,
-  polling, finished-file fetch-back, HMAC-signed webhook callbacks, and trusted
-  Twitch assertions from the partner page.
 - **Storage backends** — local server storage or S3-compatible cloud.
 
 ## Requirements
@@ -116,7 +135,7 @@ places `sounds/submissions.csv` and `sounds/audio/*.mp3`, and the CSV's
 
 ## Settings (admin panel → /admin/settings)
 
-All configurable at runtime by the admin — no code changes needed:
+All 63 settings are configurable at runtime by the admin — no code changes or redeploys needed:
 
 **Audio pipeline:** target loudness (LUFS), true-peak ceiling, loudness range,
 output format/bitrate/sample rate/channels, max clip length, max upload size,
