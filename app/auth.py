@@ -65,12 +65,16 @@ def get_admin():
 
 
 def create_admin(username: str, password: str) -> None:
+    """Create the ONE admin account. Refuses when an admin already exists:
+    the setup endpoint must never become a password-reset (or second-
+    account) back door for unauthenticated callers."""
     if not password_is_strong(password):
         raise ValueError("Password must be at least 12 characters with at least 3 of: lowercase, uppercase, digits, symbols.")
     with get_conn() as conn:
+        if conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone():
+            raise ValueError("An admin account already exists.")
         conn.execute(
-            "INSERT INTO admins(username, password_hash, created_at) VALUES(?, ?, ?) "
-            "ON CONFLICT(username) DO UPDATE SET password_hash = excluded.password_hash",
+            "INSERT INTO admins(username, password_hash, created_at) VALUES(?, ?, ?)",
             (username, hash_password(password), now_iso()),
         )
 
@@ -124,6 +128,25 @@ def _record_attempt(ip: str, subject: str, success: bool) -> None:
             "DELETE FROM login_attempts WHERE created_at < ?",
             ((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=2)).isoformat(),),
         )
+
+
+API_TOKEN_MAX_FAILURES = 30
+API_TOKEN_WINDOW_MINUTES = 5
+
+
+def api_token_blocked(ip: str) -> bool:
+    """True when this IP has burned its API-token failure budget in the
+    window (per-IP, so an attacker can't lock out the legitimate bot,
+    which presents one stable IP and a correct token)."""
+    if not ip:
+        return False
+    failures, _ = _count_failures(ip, API_TOKEN_WINDOW_MINUTES)
+    return failures >= API_TOKEN_MAX_FAILURES
+
+
+def record_api_token_failure(ip: str) -> None:
+    if ip:
+        _record_attempt(ip, "apitoken", False)
 
 
 # Account-wide lockout threshold multiplier: rotating IPs share this

@@ -38,7 +38,9 @@ def build_index(submissions: list[dict], public_feed: bool = False) -> dict:
                 # paths, nor URLs for private sounds.
                 "file_url": (s.get("file_url") or "") if (is_public or not public_feed) else "",
                 "local_path": "" if public_feed else (s.get("_local_path") or ""),
-                "description": s.get("description") or "",
+                # Free-text descriptions of private sounds stay out of the
+                # unauthenticated HTTP feed (the local bot-index file keeps them).
+                "description": (s.get("description") or "") if (is_public or not public_feed) else "",
                 "citb": bool(s.get("citb")),
             }
         )

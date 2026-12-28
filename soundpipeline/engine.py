@@ -76,17 +76,33 @@ def _run(args: list[str], timeout: int = 180) -> subprocess.CompletedProcess:
 _DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
 
 
-def probe_duration(path: str) -> Optional[float]:
-    """Return media duration in seconds, or None if it cannot be read."""
-    try:
-        proc = _run(["-v", "info", "-nostats", "-i", path, "-f", "null", "-"])
-    except subprocess.TimeoutExpired:
-        return None
-    m = _DURATION_RE.search(proc.stderr or "")
+def _duration_from_stderr(stderr: str) -> Optional[float]:
+    m = _DURATION_RE.search(stderr or "")
     if not m:
         return None
     h, mi, s = int(m.group(1)), int(m.group(2)), float(m.group(3))
     return h * 3600 + mi * 60 + s
+
+
+def probe_duration(path: str) -> Optional[float]:
+    """Return media duration in seconds, or None if it cannot be read.
+
+    Header first: `ffmpeg -i` with no output prints the container-reported
+    duration and exits instantly — over-length files are rejected without
+    decoding them. Streams whose headers carry no duration (raw ADTS and
+    friends) fall back to a bounded decode-to-null probe."""
+    try:
+        proc = _run(["-v", "info", "-nostats", "-i", path])
+        header_duration = _duration_from_stderr(proc.stderr or "")
+    except subprocess.TimeoutExpired:
+        header_duration = None
+    if header_duration is not None:
+        return header_duration
+    try:
+        proc = _run(["-v", "info", "-nostats", "-i", path, "-f", "null", "-"], timeout=60)
+    except subprocess.TimeoutExpired:
+        return None
+    return _duration_from_stderr(proc.stderr or "")
 
 
 def decode_test(path: str) -> Tuple[bool, str]:

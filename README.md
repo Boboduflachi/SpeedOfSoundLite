@@ -23,7 +23,7 @@ clip by clip.
 | **Submission page** | Built in — **or switched off, with your own site's page in front** |
 | **Inputs** | File upload · pasted audio link · `POST /api/jobs` · CLI batch files · **optional** Discord DM |
 | **Outputs** | Bot JSON index · spreadsheet (CSV/XLSX/Sheets/web) · CSV/XLSX/JSON/TSV + ZIP · finished file back via API — **layouts, columns, and paths fully configurable to match your database** |
-| **Configuration** | **74 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
+| **Configuration** | **75 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
 
 > **Switching storage backends is safe.** New files use the selected backend
 > (Local or S3-compatible), and files stored earlier stay reachable — every
@@ -212,7 +212,7 @@ additional way in if you want one — site/API submissions never depend on it.
 
 ## Configuration
 
-**74 settings, all runtime admin settings** (Settings → `/admin/settings`,
+**75 settings, all runtime admin settings** (Settings → `/admin/settings`,
 stored in the database, applied immediately — no redeploys, no config files):
 
 | Panel | What it controls |
@@ -231,7 +231,7 @@ stored in the database, applied immediately — no redeploys, no config files):
 Defaults worth knowing: **-20 LUFS** target, **-1.5 dBFS** true peak, loudness
 range **11**, MP3 **192 kbps / 44.1 kHz / stereo**, max **10s** per clip,
 **5 MB** upload cap, sound names up to **20** characters, spreadsheet = CSV, bot index **on**, submissions **open**,
-**Twitch OAuth sign-in on** (disable in Settings), one sound per viewer with backups **on**, URL intake **off** (allowlist default
+**Twitch OAuth sign-in on** (disable in Settings), one sound per viewer with backups **on** (max 10 sounds waiting per viewer), URL intake **off** (allowlist default
 `sndup.net`), remote API **off** (when on: either token header, both webhook
  events, partner job id optional, files fetched via the API), Discord bot **off**.
 
@@ -510,7 +510,7 @@ app/
   exports.py       export formats, custom layouts, filters, ZIP bundles
   indexing.py      bot-ready JSON index generation
   auth.py          password hashing, sessions, CSRF, rate limiting
-  config.py        settings defaults (74) + deployment profiles/modules
+  config.py        settings defaults (75) + deployment profiles/modules
   database.py      SQLite schema and helpers
   templates/       Jinja2 UI
   static/          CSS

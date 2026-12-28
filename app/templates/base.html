@@ -23,6 +23,7 @@
     {% if admin %}
       <a class="nav-link" href="/admin">Admin</a>
       <form method="post" action="/admin/logout" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="link-btn" type="submit">Log out</button>
       </form>
     {% else %}
@@ -95,6 +96,7 @@
       <div class="side-actions">
         <a class="btn btn-sm" href="/submit">View site</a>
         <form method="post" action="/admin/logout" class="side-logout-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn btn-sm" type="submit">Log out</button>
         </form>
       </div>

@@ -28,6 +28,7 @@ DEFAULTS: Dict[str, str] = {
     "max_name_length": "20",        # max sound-name (suggested trigger word) length
     "backups_enabled": "true",          # one primary sound per viewer; extras held as backups
     "backup_promote_on_delete": "false", # deleting an approved primary auto-promotes a backup
+    "max_live_per_user": "10",          # max sounds waiting per viewer (processing/pending/backup); 0 = unlimited
     "max_upload_mb": "5",          # max raw upload size (a 10s clip fits easily)
     "allowed_extensions": "mp3,wav,m4a,aac,ogg,flac,opus,webm,wma,aiff,m4b",
 
@@ -411,6 +412,7 @@ def validate_settings(updates: Dict[str, str], current: Dict[str, str]) -> str:
         num_range("discord_cooldown_seconds", 0, 86400, integer=True),
         num_range("discord_max_pending", 0, 1000, integer=True),
         num_range("max_name_length", 1, 64, integer=True),
+        num_range("max_live_per_user", 0, 1000, integer=True),
     ]
     for problem in checks:
         if problem:

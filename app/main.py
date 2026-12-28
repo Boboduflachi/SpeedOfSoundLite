@@ -130,6 +130,25 @@ templates = Jinja2Templates(directory=TEMPLATES_DIR)
 # CSRF cookie middleware (double-submit for the public form)
 # ---------------------------------------------------------------------------
 @app.middleware("http")
+async def upload_size_middleware(request: Request, call_next):
+    """Reject absurd Content-Lengths on intake endpoints before Starlette
+    spools the multipart body to a temp file. Handlers additionally cap
+    the actual read at the configured upload limit."""
+    if request.url.path in ("/submit", "/api/bot/submit", "/api/jobs"):
+        raw = request.headers.get("content-length") or ""
+        try:
+            declared = int(raw)
+        except ValueError:
+            declared = 0
+        if declared > 0:
+            cap_mb = _float_setting(get_all(), "max_upload_mb", 5.0)
+            limit = int(cap_mb * 1024 * 1024) * 2 + 5 * 1024 * 1024
+            if declared > limit:
+                return JSONResponse({"error": "Upload too large."}, status_code=413)
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def csrf_cookie_middleware(request: Request, call_next):
     token = request.cookies.get(CSRF_COOKIE)
     if not token:
@@ -370,18 +389,21 @@ def submit(
         hint = "paste an audio link or choose a sound file" if modules["intake_url_enabled"] else "choose a sound file"
         return render(request, "submit.html", err=f"Please {hint} to submit.", **_submit_context(request))
 
-    row = processing.process_submission(
-        name=name,
-        submitter=submitter,
-        description=description,
-        visibility=visibility,
-        filename=filename,
-        data=data or b"",
-        settings=settings,
-        citb=citb_on,
-        source=source,
-        source_url=submitted_url or None,
-    )
+    try:
+        row = processing.process_submission(
+            name=name,
+            submitter=submitter,
+            description=description,
+            visibility=visibility,
+            filename=filename,
+            data=data or b"",
+            settings=settings,
+            citb=citb_on,
+            source=source,
+            source_url=submitted_url or None,
+        )
+    except ValueError as exc:
+        return render(request, "submit.html", err=str(exc), **_submit_context(request))
 
     def _respond(response: HTMLResponse) -> HTMLResponse:
         return response
@@ -466,6 +488,9 @@ def _token_ok(request: Request, expected: str, header_mode: str = "either") -> b
     expected = (expected or "").strip()
     if not expected:
         return False
+    ip = request.client.host if request.client else ""
+    if auth.api_token_blocked(ip):
+        return False
     mode = str(header_mode or "either").strip().lower()
     x_token = (request.headers.get("X-SpeedOfSound-API-Token") or "").strip()
     bearer = ""
@@ -478,7 +503,10 @@ def _token_ok(request: Request, expected: str, header_mode: str = "either") -> b
         supplied = x_token
     else:
         supplied = x_token or bearer
-    return bool(supplied) and secrets.compare_digest(supplied, expected)
+    ok = bool(supplied) and secrets.compare_digest(supplied, expected)
+    if not ok:
+        auth.record_api_token_failure(ip)
+    return ok
 
 
 def _bot_token_ok(request: Request, settings: dict, key: str = "discord_api_token") -> bool:
@@ -570,17 +598,20 @@ async def bot_submit(
         max_mb = 5.0
     data, _too_big = _read_capped(file.file, int(max_mb * 1024 * 1024))
     citb_on = False  # CITB disabled: it belongs to the streamer's external bot; flag kept dormant
-    row = processing.process_submission(
-        name=name,
-        submitter=twitch_username,
-        description=description,
-        visibility=visibility,
-        filename=file.filename or "upload.bin",
-        data=data,
-        settings=settings,
-        citb=citb_on,
-        discord_id=str(discord_id),
-    )
+    try:
+        row = processing.process_submission(
+            name=name,
+            submitter=twitch_username,
+            description=description,
+            visibility=visibility,
+            filename=file.filename or "upload.bin",
+            data=data,
+            settings=settings,
+            citb=citb_on,
+            discord_id=str(discord_id),
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=429)
     return JSONResponse(_bot_summary(row))
 
 
@@ -783,20 +814,23 @@ async def remote_create_job(request: Request):
     if too_long:
         return JSONResponse({"error": too_long}, status_code=400)
     citb_on = False  # CITB disabled (external bot feature); flag kept dormant
-    row = processing.process_submission(
-        name=field("name"),
-        submitter=submitter,
-        description=field("description"),
-        visibility=field("visibility", default="public"),
-        filename=filename,
-        data=data or b"",
-        settings=settings,
-        citb=citb_on,
-        source="remote",
-        source_url=submitted_url or None,
-        external_id=external_id,
-        twitch_id=twitch_id,
-    )
+    try:
+        row = processing.process_submission(
+            name=field("name"),
+            submitter=submitter,
+            description=field("description"),
+            visibility=field("visibility", default="public"),
+            filename=filename,
+            data=data or b"",
+            settings=settings,
+            citb=citb_on,
+            source="remote",
+            source_url=submitted_url or None,
+            external_id=external_id,
+            twitch_id=twitch_id,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=429)
     # Processing runs on the worker thread: 202 + poll GET /api/jobs/<id>
     # (or wait for the signed webhook) for the terminal state.
     code = 202 if row.get("status") == "processing" else 200
@@ -914,7 +948,10 @@ def admin_login(
 
 
 @app.post("/admin/logout")
-def admin_logout(request: Request):
+def admin_logout(request: Request, csrf: str = Form("")):
+    session, _redirect = require_admin(request)
+    if session is not None and not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url="/admin", status_code=303)
     auth.destroy_session(request.cookies.get(auth.SESSION_COOKIE))
     response = RedirectResponse(url="/admin/login", status_code=303)
     response.delete_cookie(auth.SESSION_COOKIE)
@@ -932,6 +969,10 @@ def admin_setup_form(request: Request):
 def admin_setup(request: Request, username: str = Form(...), password: str = Form(...), csrf: str = Form(...)):
     if not public_csrf_ok(request, csrf):
         return RedirectResponse(url="/admin/setup", status_code=303)
+    if auth.get_admin() is not None:
+        # An admin already exists — never allow setup to mint another
+        # account or reset the existing password.
+        return RedirectResponse(url="/admin", status_code=303)
     try:
         auth.create_admin(username.strip() or "admin", password)
     except ValueError as exc:

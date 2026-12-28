@@ -361,6 +361,23 @@ def _live_primary_exists(key: str, rows=None, exclude_id=None) -> bool:
     return False
 
 
+def _max_live_per_user(settings) -> int:
+    try:
+        cap = int(float((settings or {}).get("max_live_per_user") or 10))
+    except (TypeError, ValueError):
+        cap = 10
+    return max(0, min(1000, cap))
+
+
+def _live_count(key: str, rows=None) -> int:
+    """Sounds of this viewer's currently in flight (processing, pending
+    review, or held backup) — the anti-flood budget."""
+    rows = rows if rows is not None else get_submissions()
+    return sum(1 for r in rows
+               if user_key_for_row(r) == key
+               and r.get("status") in ("processing", "pending", "backup"))
+
+
 def earliest_viable_backup(key: str, rows=None):
     """Oldest held backup that processed cleanly (status 'backup')."""
     rows = rows if rows is not None else get_submissions()
@@ -475,12 +492,22 @@ def _process_submission_locked(
         if existing is not None:
             return existing
 
+    # Anti-flood bound (all surfaces): refuse new work beyond the per-viewer
+    # live cap BEFORE anything is stored — error rows would still burn disk.
+    _cap = _max_live_per_user(settings)
+    _key = user_key(submitter, discord_id, twitch_id)
+    if _cap > 0 and _live_count(_key) >= _cap:
+        raise ValueError(
+            f"You already have {_cap} sounds waiting — please wait until "
+            "some are reviewed before submitting more."
+        )
+
     # One-sound rule: if this user already has a live primary (or backups
     # waiting), this submission is held as a backup instead of joining
     # the review queue. Earliest backup is promoted first when the
     # primary fails: automatically on processing errors, manually (admin
     # button) after rejections.
-    is_backup = _setting_on(settings, "backups_enabled") and _submission_is_backup(user_key(submitter, discord_id, twitch_id), get_submissions())
+    is_backup = _setting_on(settings, "backups_enabled") and _submission_is_backup(_key, get_submissions())
 
     errors = validate_submission(name, submitter, description, visibility, filename, len(data), settings)
     if errors:
@@ -650,6 +677,16 @@ def _worker_loop() -> None:
             _process_queued(submission_id)
         except Exception as exc:  # noqa: BLE001 - a bad job must not kill the worker
             print(f"[soundtst] Worker failed on submission {submission_id}: {exc}")
+            try:
+                with get_conn() as conn:
+                    conn.execute(
+                        "UPDATE submissions SET status = 'error', "
+                        "error = 'Processing was interrupted unexpectedly. Use Retry.' "
+                        "WHERE id = ? AND status = 'processing'",
+                        (submission_id,),
+                    )
+            except Exception:  # noqa: BLE001 - best effort; startup resume is the backstop
+                pass
         finally:
             _queue.task_done()
 

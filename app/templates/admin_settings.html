@@ -168,6 +168,11 @@
         <small>How long a suggested sound name (trigger word) may be, in characters. Default 20. Shown on the submit page and FAQ automatically.</small>
       </div>
       <div class="field">
+        <label for="max_live_per_user">Max sounds waiting per viewer</label>
+        <input type="number" step="1" min="0" max="1000" id="max_live_per_user" name="max_live_per_user" value="{{ settings.max_live_per_user }}">
+        <small>Anti-flood bound: how many of one viewer's sounds may be in flight at once (being processed, waiting for review, or held as backups) across the web form, Discord bot and partner API. Further submissions are refused until some are reviewed. Default 10; set 0 for unlimited.</small>
+      </div>
+      <div class="field">
         <label for="max_upload_mb">Max upload size (MB)</label>
         <input type="number" step="1" min="1" id="max_upload_mb" name="max_upload_mb" value="{{ settings.max_upload_mb }}">
         <small>Default 5 MB — a 10-second clip fits easily, and it stays within Discord's free attachment limits.</small>
