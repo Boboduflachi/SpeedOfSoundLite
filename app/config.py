@@ -25,6 +25,9 @@ DEFAULTS: Dict[str, str] = {
     "channels": "2",               # output channels (1 = mono, 2 = stereo)
     "output_format": "mp3",        # mp3 | wav | m4a
     "max_duration_seconds": "10",  # max clip length
+    "max_name_length": "20",        # max sound-name (suggested trigger word) length
+    "backups_enabled": "true",          # one primary sound per viewer; extras held as backups
+    "backup_promote_on_delete": "false", # deleting an approved primary auto-promotes a backup
     "max_upload_mb": "5",          # max raw upload size (a 10s clip fits easily)
     "allowed_extensions": "mp3,wav,m4a,aac,ogg,flac,opus,webm,wma,aiff,m4b",
 
@@ -71,7 +74,7 @@ DEFAULTS: Dict[str, str] = {
 
     # Submission options
     "citb_enabled": "false",           # show the CITB checkbox on the submit form
-    "twitch_auth_required": "false",   # require Twitch sign-in to submit sounds
+    "twitch_auth_required": "true",    # require Twitch sign-in (OAuth) to submit — disable via identity mode below
     "twitch_client_id": "",
     "twitch_client_secret": "",
     "twitch_redirect_uri": "",         # blank = this site's /auth/twitch/callback
@@ -118,7 +121,7 @@ DEFAULTS: Dict[str, str] = {
     # typed = trust a typed Twitch username | twitch_oauth = this site's Twitch
     # sign-in | trusted_assertion = their page already logged the user in with
     # Twitch and signs an assertion we verify (remote jobs only).
-    "auth_mode": "typed",
+    "auth_mode": "twitch_oauth",  # typed | twitch_oauth | trusted_assertion (default: Twitch OAuth)
     "trusted_assertion_secret": "",
 
     # Security
@@ -407,6 +410,7 @@ def validate_settings(updates: Dict[str, str], current: Dict[str, str]) -> str:
         num_range("login_lockout_minutes", 1, 1440, integer=True),
         num_range("discord_cooldown_seconds", 0, 86400, integer=True),
         num_range("discord_max_pending", 0, 1000, integer=True),
+        num_range("max_name_length", 1, 64, integer=True),
     ]
     for problem in checks:
         if problem:
@@ -464,6 +468,9 @@ def validate_settings(updates: Dict[str, str], current: Dict[str, str]) -> str:
     if relevant("storage_backend", "s3_bucket") and str(merged.get("storage_backend", "")).strip().lower() == "s3":
         if not str(merged.get("s3_bucket", "")).strip():
             return "S3 storage is selected but no S3 bucket is set (s3_bucket)."
+    if str(merged.get("auth_mode", "")).strip().lower() == "twitch_oauth":
+        if not str(merged.get("twitch_client_id", "")).strip() or not str(merged.get("twitch_client_secret", "")).strip():
+            return "Twitch OAuth sign-in is selected but no Client ID/Secret is set — add them in Settings or choose a different identity mode."
     if relevant("spreadsheet_backend", "gsheet_id") and str(merged.get("spreadsheet_backend", "")).strip().lower() == "sheets":
         if not str(merged.get("gsheet_id", "")).strip():
             return "Google Sheets is selected but no spreadsheet ID is set (gsheet_id)."

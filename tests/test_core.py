@@ -300,7 +300,7 @@ def test_default_loudness_is_quieter():
 
     assert DEFAULTS["loudness_lufs"] == "-20"
     assert DEFAULTS["citb_enabled"] == "false"
-    assert DEFAULTS["twitch_auth_required"] == "false"
+    assert DEFAULTS["twitch_auth_required"] == "true"  # Twitch OAuth is the shipped default
 
 
 def _submit_sound(client, name, submitter="twitchfan", extra=None):
@@ -389,9 +389,13 @@ def test_twitch_auth_gate(data_dir):
 def test_rejection_popup_shown_once(data_dir):
     from fastapi.testclient import TestClient
 
+    from app.config import set_settings
     from app.database import get_conn
     from app.main import app
+    from app.twitch import cookie_value
 
+    secret = "popup-secret"
+    set_settings({"twitch_client_secret": secret})
     with TestClient(app, follow_redirects=False) as client:
         resp = _submit_sound(client, "nope-sound", submitter="viewer99")
         assert resp.status_code == 200
@@ -404,6 +408,11 @@ def test_rejection_popup_shown_once(data_dir):
             data={"csrf": _csrf_from(dashboard.text), "submission_id": row["id"],
                   "action": "reject", "note": "too loud and messy"},
         )
+        # Typed-mode submissions no longer surface the popup on their own…
+        page = client.get("/submit")
+        assert "rejection-notice" not in page.text
+        # …but the signed-in Twitch viewer sees it exactly once.
+        client.cookies.set("soundtst_twitch_user", cookie_value("viewer99", secret))
         page = client.get("/submit")
         assert "rejection-notice" in page.text
         assert "too loud and messy" in page.text

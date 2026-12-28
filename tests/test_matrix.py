@@ -1147,7 +1147,7 @@ def test_each_edit_alone(data_dir, edit_fields):
     from app.main import app
     from app.processing import get_submission
 
-    name = "edit-" + re.sub(r"[^a-z0-9]+", "-", "-".join(edit_fields)).strip("-")[:24]
+    name = ("edit-" + re.sub(r"[^a-z0-9]+", "-", "-".join(edit_fields)).strip("-"))[:20].strip("-")
     row = _sync_row(name=name, submitter="fan", description="d", visibility="public",
                     filename="e.mp3", data=tone_bytes(seconds=4))
     assert row["status"] == "pending"

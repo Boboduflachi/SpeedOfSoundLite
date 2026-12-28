@@ -30,7 +30,6 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 TEMPLATES_DIR = os.path.join(BASE_DIR, "templates")
 
 CSRF_COOKIE = "soundtst_csrf"
-SUBMITTER_COOKIE = "soundtst_submitter"          # last Twitch username used to submit
 SEEN_REJECTION_COOKIE = "soundtst_seen_rejection"  # last rejection id shown as a popup
 TWITCH_COOKIE = "soundtst_twitch_user"
 TWITCH_STATE_COOKIE = "soundtst_twitch_state"
@@ -73,11 +72,15 @@ def _read_capped(stream, cap: int) -> tuple[bytes, bool]:
     return b"".join(chunks), False
 
 
-def _field_too_long(name: str, submitter: str, description: str) -> str:
+def _field_too_long(name: str, submitter: str, description: str, settings: Optional[dict] = None) -> str:
     """Length guard shared by bot/remote APIs (the web form's caps are
     browser-enforced; APIs must enforce their own)."""
-    if len(name or "") > 128:
-        return "Sound name is too long (max 128 characters)."
+    try:
+        max_name_len = int((settings or {}).get("max_name_length") or 20)
+    except (TypeError, ValueError):
+        max_name_len = 20
+    if len(name or "") > max_name_len:
+        return f"Sound name is too long (max {max_name_len} characters)."
     if len((submitter or "").strip()) > 64:
         return "Submitter name is too long (max 64 characters)."
     if len(description or "") > 2000:
@@ -148,6 +151,7 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
     context.setdefault("request", request)
     context.setdefault("csrf", session["csrf_token"] if session else getattr(request.state, "csrf", ""))
     context.setdefault("admin", session)
+    _settings: dict = {}
     try:
         _settings = get_all()
         _modules = effective_modules(_settings)
@@ -167,13 +171,17 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
             context.setdefault("admin_pending_count", processing.stats().get("pending", 0))
         except Exception:  # noqa: BLE001 - badge is decorative
             context.setdefault("admin_pending_count", 0)
-    # Popup notice: if this visitor's latest submission was rejected and they
-    # haven't been shown that rejection yet, attach it to the page once.
+    # Popup notice: rejection notices are tied to the signed-in Twitch
+    # account. If this visitor is signed in and their latest submission
+    # was rejected (and not shown yet), attach it to the page once.
     notice_id = None
     if not request.url.path.startswith("/admin"):
-        submitter = request.cookies.get(SUBMITTER_COOKIE, "")
-        if submitter:
-            notice = processing.latest_rejection_for(submitter)
+        try:
+            viewer = _twitch_user(request, _settings)
+        except Exception:  # noqa: BLE001 - the notice is decorative if unavailable
+            viewer = None
+        if viewer:
+            notice = processing.latest_rejection_for(viewer)
             if notice and str(notice["id"]) != request.cookies.get(SEEN_REJECTION_COOKIE, ""):
                 context["rejection_notice"] = notice
                 notice_id = notice["id"]
@@ -360,11 +368,6 @@ def submit(
     )
 
     def _respond(response: HTMLResponse) -> HTMLResponse:
-        # Remember who submitted so a future rejection can be shown to them.
-        response.set_cookie(
-            SUBMITTER_COOKIE, submitter, httponly=True, samesite="lax",
-            path="/", max_age=60 * 60 * 24 * 180, secure=_cookie_secure(request),
-        )
         return response
 
     if row["status"] == "error":
@@ -537,7 +540,7 @@ async def bot_submit(
             {"error": "Submissions are currently closed. They only open during announced windows."},
             status_code=403,
         )
-    too_long = _field_too_long(name, twitch_username, description)
+    too_long = _field_too_long(name, twitch_username, description, settings)
     if too_long:
         return JSONResponse({"error": too_long}, status_code=400)
     rate_error = _discord_rate_state(settings, discord_id)
@@ -758,7 +761,7 @@ async def remote_create_job(request: Request):
     else:
         return JSONResponse({"error": "Provide either a file upload or an audio URL."}, status_code=400)
 
-    too_long = _field_too_long(field("name"), submitter, field("description"))
+    too_long = _field_too_long(field("name"), submitter, field("description"), settings)
     if too_long:
         return JSONResponse({"error": too_long}, status_code=400)
     citb_on = False  # CITB disabled (external bot feature); flag kept dormant
@@ -931,13 +934,21 @@ def admin_dashboard(request: Request, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
     settings = get_all()
+    backup_keys = {processing.user_key_for_row(r)
+                   for r in processing.get_submissions(status="backup")}
+
+    def _annotate(rows):
+        for r in rows:
+            r["_has_backup"] = processing.user_key_for_row(r) in backup_keys
+        return rows
+
     return render(
         request,
         "admin_dashboard.html",
         pending=processing.get_submissions(status="pending"),
         processing_rows=processing.get_submissions(status="processing"),
-        errored=processing.get_submissions(status="error"),
-        recent=processing.get_submissions(),
+        errored=_annotate(processing.get_submissions(status="error")),
+        recent=_annotate(processing.get_submissions()),
         stats=processing.stats(),
         settings=settings,
         submissions_open=processing.submissions_open_now(settings),
@@ -988,6 +999,33 @@ def admin_delete(request: Request, submission_id: int = Form(...), csrf: str = F
         return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
     processing.delete_submission(submission_id, get_all())
     return RedirectResponse(url="/admin?msg=Submission+deleted.", status_code=303)
+
+
+@app.post("/admin/promote-backup")
+async def admin_promote_backup(request: Request):
+    """Manually promote a user's earliest viable backup after a rejection
+    (processing errors promote automatically — see processing._finish_queued)."""
+    session, redirect = require_admin(request)
+    if redirect:
+        return redirect
+    if not effective_modules(get_all())["module_review"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
+    if not _setting_on(get_all(), "backups_enabled"):
+        return RedirectResponse(url="/admin?err=" + _quote("Backup sounds are disabled in settings."), status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
+    try:
+        submission_id = int(form.get("submission_id", "0") or 0)
+    except (TypeError, ValueError):
+        return RedirectResponse(url="/admin?err=Invalid+submission.", status_code=303)
+    row = processing.get_submission(submission_id)
+    if row is None:
+        return RedirectResponse(url="/admin?err=Unknown+submission.", status_code=303)
+    promoted = processing.promote_earliest_backup(processing.user_key_for_row(row))
+    if promoted is None:
+        return RedirectResponse(url="/admin?err=" + _quote("No backup sound is waiting for this submitter."), status_code=303)
+    return RedirectResponse(url="/admin?msg=" + _quote(f"Backup '{promoted['name']}' promoted into the review queue."), status_code=303)
 
 
 @app.post("/admin/retry")

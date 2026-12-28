@@ -25,6 +25,11 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.audio import find_ffmpeg  # noqa: E402
 from app.main import app  # noqa: E402
+from app.config import set_settings  # noqa: E402
+from app.database import init_db  # noqa: E402
+
+init_db()
+set_settings({"auth_mode": "typed", "twitch_auth_required": "false"})
 
 
 def csrf_from(html: str) -> str:

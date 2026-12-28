@@ -163,6 +163,11 @@
         <small>Shown on the submit page and FAQ automatically. Default 10.</small>
       </div>
       <div class="field">
+        <label for="max_name_length">Max sound name length</label>
+        <input type="number" step="1" min="1" max="64" id="max_name_length" name="max_name_length" value="{{ settings.max_name_length }}">
+        <small>How long a suggested sound name (trigger word) may be, in characters. Default 20. Shown on the submit page and FAQ automatically.</small>
+      </div>
+      <div class="field">
         <label for="max_upload_mb">Max upload size (MB)</label>
         <input type="number" step="1" min="1" id="max_upload_mb" name="max_upload_mb" value="{{ settings.max_upload_mb }}">
         <small>Default 5 MB — a 10-second clip fits easily, and it stays within Discord's free attachment limits.</small>
@@ -177,7 +182,7 @@
         </div>
         <input type="hidden" name="allowed_extensions_form" value="1">
         <input type="text" id="allowed_extensions_other" name="allowed_extensions_other" value="{{ extension_other }}" placeholder="extra extensions, comma-separated (e.g. kaa, xyz)">
-        <small>Tick the file types uploads are allowed to use; use Other for anything not listed. Listed on the FAQ automatically.</small>
+        <small>Tick the file types uploads are allowed to use; use Other for anything not listed. Viewers only ever see the ticked types — the submit page and FAQ list exactly this selection.</small>
       </div>
       <div class="field">
         <label for="twitch_auth_required">Require Twitch sign-in to submit</label>
@@ -206,6 +211,28 @@
         <label for="site_base_url">Site base URL (for generated links)</label>
         <input type="text" id="site_base_url" name="site_base_url" value="{{ settings.site_base_url }}" placeholder="https://sounds.example.com">
         <small>Public base URL used in generated absolute links (Twitch sign-in redirect, remote direct file URLs). Set this when running behind a proxy so links use your public host instead of the request's Host header. Leave blank to derive from each request.</small>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="card span2">
+    <legend id="backup-settings">Backup sounds (one sound per viewer)</legend>
+    <div class="grid-2">
+      <div class="field">
+        <label for="backups_enabled">One primary sound per viewer</label>
+        <select id="backups_enabled" name="backups_enabled">
+          <option value="true" {% if settings.backups_enabled == 'true' %}selected{% endif %}>Enabled</option>
+          <option value="false" {% if settings.backups_enabled != 'true' %}selected{% endif %}>Disabled</option>
+        </select>
+        <small>Each viewer's first submission is their sound; anything after it is held as a backup — fully processed, but outside the review queue. Backups promote in submission order: automatically when the primary fails processing, or with the Promote button after you reject the primary. Applies to the web form, the Discord bot and remote partner jobs. Identity is the Twitch account.</small>
+      </div>
+      <div class="field">
+        <label for="backup_promote_on_delete">Promote backup when an approved sound is deleted</label>
+        <select id="backup_promote_on_delete" name="backup_promote_on_delete">
+          <option value="false" {% if settings.backup_promote_on_delete != 'true' %}selected{% endif %}>Off (default)</option>
+          <option value="true" {% if settings.backup_promote_on_delete == 'true' %}selected{% endif %}>On</option>
+        </select>
+        <small>When on, deleting a viewer's approved sound automatically promotes their earliest waiting backup into the review queue. When off (default), backups wait for a manual Promote.</small>
       </div>
     </div>
   </fieldset>
@@ -457,7 +484,7 @@
           <option value="twitch_oauth" {% if settings.auth_mode == 'twitch_oauth' %}selected{% endif %}>This site's Twitch sign-in</option>
           <option value="trusted_assertion" {% if settings.auth_mode == 'trusted_assertion' %}selected{% endif %}>Trusted assertion from the partner page</option>
         </select>
-        <small><strong>Trusted assertion:</strong> the partner page (already Twitch-logged-in) sends <code>twitch_login</code>, <code>twitch_user_id</code> and <code>asserted_at</code> (unix seconds) plus <code>assertion_signature</code> = hex HMAC-SHA256 of <code>"login\nuser_id\ntimestamp"</code> under the secret below. We verify signature + 5-minute freshness and never redo OAuth.</small>
+        <small>Default is Twitch sign-in (OAuth) — viewers must log in with Twitch to submit. To allow plain typed usernames instead, choose “Typed Twitch username” above (and turn off “Require Twitch sign-in” under Submissions &amp; limits). <strong>Trusted assertion:</strong> the partner page (already Twitch-logged-in) sends <code>twitch_login</code>, <code>twitch_user_id</code> and <code>asserted_at</code> (unix seconds) plus <code>assertion_signature</code> = hex HMAC-SHA256 of <code>"login\nuser_id\ntimestamp"</code> under the secret below. We verify signature + 5-minute freshness and never redo OAuth.</small>
       </div>
       <div class="field">
         <label for="trusted_assertion_secret">Trusted assertion secret</label>

@@ -42,7 +42,7 @@
   {% for s in pending %}
   <div class="card review-card">
     <div class="review-head">
-      <strong>{{ s.name }}</strong>
+      <strong>{{ s.name }}</strong> {% if s.is_backup %}<span class="badge">Backup</span>{% endif %}
       <span class="badge {{ s.visibility }}">{{ s.visibility }}</span>
       
     </div>
@@ -149,7 +149,7 @@
 
       <div class="form-row">
         <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
-        <input type="text" name="note" placeholder="Reject reason (shown to the submitter)" maxlength="200" title="If you reject, this reason is shown to the submitter as a popup on their next visit">
+        <input type="text" name="note" placeholder="Reject reason (shown to the submitter)" maxlength="200" title="If you reject, this reason is shown to the submitter as a popup on their next visit (Twitch sign-in required for the popup)">
         <button class="btn danger" name="action" value="reject" type="submit">Reject</button>
       </div>
     </form>
@@ -180,6 +180,13 @@
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <input type="hidden" name="submission_id" value="{{ s.id }}">
             <button class="btn btn-sm" type="submit">Retry processing</button>
+          </form>
+          {% endif %}
+          {% if s._has_backup %}
+          <form method="post" action="/admin/promote-backup" style="display:inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="submission_id" value="{{ s.id }}">
+            <button class="btn btn-sm" type="submit">Promote earliest backup</button>
           </form>
           {% endif %}
         </td>
@@ -217,7 +224,7 @@
     <tbody>
       {% for s in recent %}
       <tr data-status="{{ s.status }}" data-search="{{ (s.name ~ ' ' ~ s.submitter ~ ' ' ~ (s.description or '')) | lower | e }}">
-        <td><strong>{{ s.name }}</strong>{% if s.description %}<br><span class="muted">{{ s.description[:50] }}{% if s.description|length > 50 %}…{% endif %}</span>{% endif %}{% if s.status == 'approved' %}<br><span class="cmd">{{ ('!' if s.visibility == 'public' else '#') ~ (s.command or s.name) }}</span>{% endif %}</td>
+        <td><strong>{{ s.name }}</strong>{% if s.is_backup %} <span class="badge">Backup</span>{% endif %}{% if s.description %}<br><span class="muted">{{ s.description[:50] }}{% if s.description|length > 50 %}…{% endif %}</span>{% endif %}{% if s.status == 'approved' %}<br><span class="cmd">{{ ('!' if s.visibility == 'public' else '#') ~ (s.command or s.name) }}</span>{% endif %}</td>
         <td>{{ s.submitter }}</td>
         <td>{{ s.visibility }}</td>
         <td><span class="badge {{ s.status }}">{{ s.status }}</span></td>
@@ -227,6 +234,13 @@
         </td>
         <td class="muted">{{ s.created_at[:19].replace('T', ' ') }}</td>
         <td>
+          {% if (s.status == 'rejected' or s.status == 'error') and s._has_backup %}
+          <form method="post" action="/admin/promote-backup" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="submission_id" value="{{ s.id }}">
+            <button class="link-btn" type="submit">Promote backup</button>
+          </form>
+          {% endif %}
           {% if s.status != 'pending' %}
           <form method="post" action="/admin/delete" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf }}">

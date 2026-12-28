@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime
 import os
+import re
 import sqlite3
 
 SCHEMA = """
@@ -14,7 +15,7 @@ CREATE TABLE IF NOT EXISTS submissions (
     description TEXT,
     visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
     status TEXT NOT NULL DEFAULT 'processing'
-        CHECK (status IN ('processing', 'pending', 'approved', 'rejected', 'error')),
+        CHECK (status IN ('processing', 'pending', 'approved', 'rejected', 'error', 'backup')),
     error TEXT,                             -- processing error (empty = clean)
     review_note TEXT,                       -- admin rejection reason
     file_key TEXT,                          -- storage key of processed file
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS submissions (
     loudness_lufs REAL,
     command TEXT,                       -- admin-assigned trigger word (set on approve)
     citb INTEGER NOT NULL DEFAULT 0,    -- CITB checkbox on the submit form
+    is_backup INTEGER NOT NULL DEFAULT 0, -- 1 = held backup sound (outside the review queue)
     applied_gain_db REAL,               -- admin fine-tune gain applied on approve
     discord_id TEXT,                    -- Discord user ID when submitted via the bot
     source TEXT NOT NULL DEFAULT 'upload',  -- upload | url | remote
@@ -101,6 +103,7 @@ def get_conn() -> sqlite3.Connection:
 _SUBMISSION_COLUMNS = {
     "command": "TEXT",
     "citb": "INTEGER NOT NULL DEFAULT 0",
+    "is_backup": "INTEGER NOT NULL DEFAULT 0",
     "applied_gain_db": "REAL",
     "discord_id": "TEXT",
     "source": "TEXT NOT NULL DEFAULT 'upload'",
@@ -112,10 +115,67 @@ _SUBMISSION_COLUMNS = {
 }
 
 
+STATUSES = ("processing", "pending", "approved", "rejected", "error", "backup")
+
+
+def _ensure_status_check(conn) -> None:
+    """Table rebuild bringing the status CHECK in line with STATUSES
+    (adds 'backup' for databases created before backup sounds existed).
+    Runs once: no-op when the constraint already allows every status."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='submissions'"
+    ).fetchone()
+    if not row or not row[0]:
+        return
+    sql = row[0]
+    if all(f"'{st}'" in sql for st in STATUSES):
+        return
+    m = re.search(r"CHECK \(status IN \([^)]+\)\)", sql)
+    if not m:
+        return
+    new_sql = (
+        sql[: m.start()]
+        + "CHECK (status IN (" + ", ".join(f"'{st}'" for st in STATUSES) + "))"
+        + sql[m.end():]
+    )
+    defs = {}
+    for col in conn.execute("PRAGMA table_info(submissions)").fetchall():
+        if col[1] == "status":
+            defs[col[1]] = f"status TEXT NOT NULL CHECK (status IN ({', '.join(repr(st) for st in STATUSES)}))"
+        elif col[5]:
+            defs[col[1]] = f"{col[1]} {col[2]} PRIMARY KEY"
+        else:
+            defs[col[1]] = f"{col[1]} {col[2]}"
+            if col[3]:
+                defs[col[1]] += " NOT NULL"
+            if col[4] is not None:
+                defs[col[1]] += f" DEFAULT {col[4]}"
+    cols = [c[1] for c in conn.execute("PRAGMA table_info(submissions)").fetchall()]
+    conn.execute("BEGIN")
+    try:
+        conn.execute(new_sql.replace("CREATE TABLE submissions",
+                                     "CREATE TABLE submissions__new", 1))
+        conn.execute(
+            "INSERT INTO submissions__new (" + ", ".join(cols) + ") "
+            "SELECT " + ", ".join(cols) + " FROM submissions"
+        )
+        conn.execute("DROP TABLE submissions")
+        conn.execute("ALTER TABLE submissions__new RENAME TO submissions")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_submissions_external "
+        "ON submissions(external_id) WHERE external_id IS NOT NULL AND external_id != ''"
+    )
+
+
 def init_db() -> None:
     os.makedirs(data_dir(), exist_ok=True)
     with get_conn() as conn:
         conn.executescript(SCHEMA)
+        _ensure_status_check(conn)
         # Migrate older databases that predate newer columns.
         existing = {
             r["name"] for r in conn.execute("PRAGMA table_info(submissions)").fetchall()

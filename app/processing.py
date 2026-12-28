@@ -29,7 +29,7 @@ from . import audio, indexing, remote, spreadsheet, storage
 from .config import effective_modules, get_all, resolve_path, setting_on
 from .database import get_conn, now_iso
 
-_NAME_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
+_NAME_RE = re.compile(r"^[a-z0-9_-]+$")
 
 
 def slugify(name: str) -> str:
@@ -45,8 +45,8 @@ def slugify(name: str) -> str:
     return slug
 
 
-def name_is_valid(name: str) -> bool:
-    return bool(_NAME_RE.match(name))
+def name_is_valid(name: str, max_len: int = 32) -> bool:
+    return bool(_NAME_RE.match(name)) and len(name) <= max_len
 
 
 def unique_name(conn, name: str) -> str:
@@ -222,11 +222,16 @@ def validate_submission(
     """Return a list of human-readable validation errors (empty = valid)."""
     errors = []
     slug = slugify(name)
+    try:
+        max_name_len = int(settings.get("max_name_length") or 20)
+    except (TypeError, ValueError):
+        max_name_len = 20
+    max_name_len = max(1, min(64, max_name_len))
     if not name or not slug:
         errors.append("A sound name is required.")
-    elif not name_is_valid(slug):
+    elif not name_is_valid(slug, max_name_len):
         errors.append(
-            "Sound names must be 1–32 characters using only letters, digits, "
+            f"Sound names must be 1–{max_name_len} characters using only letters, digits, "
             "hyphens and underscores (no spaces or <> brackets)."
         )
     if not submitter or len(submitter.strip()) < 2:
@@ -301,6 +306,67 @@ def _run_pipeline(filename: str, data: bytes, settings: dict) -> dict:
                 os.remove(path)
 
 
+
+def _setting_on(settings: dict, key: str) -> bool:
+    return str((settings or {}).get(key, "")).strip().lower() in ("1", "true", "yes", "on")
+
+
+def user_key(submitter: str = "", discord_id=None, twitch_id=None) -> str:
+    """Identity bucket for the one-sound/backups rule: the Twitch account
+    (username) on every surface — the Discord bot requires a Twitch
+    username, remote jobs assert one, and the web form takes a typed name
+    or the signed-in Twitch login. (discord_id/twitch_id kept in the
+    signature for call-site compatibility; not used for keying.)"""
+    return f"name:{(submitter or '').strip().lower()}"
+
+
+def user_key_for_row(row: dict) -> str:
+    return user_key(row.get("submitter", ""), row.get("discord_id"), row.get("twitch_id"))
+
+
+def _submission_is_backup(key: str, rows: list) -> bool:
+    """True when a new submission from this user must be held as a backup:
+    a primary is already live (processing/pending/approved), or backups
+    are already waiting their turn."""
+    for r in rows:
+        if user_key_for_row(r) != key:
+            continue
+        if r.get("is_backup") and r.get("status") in ("processing", "backup"):
+            return True
+        if not r.get("is_backup") and r.get("status") in ("processing", "pending", "approved"):
+            return True
+    return False
+
+
+def earliest_viable_backup(key: str, rows=None):
+    """Oldest held backup that processed cleanly (status 'backup')."""
+    rows = rows if rows is not None else get_submissions()
+    cands = [r for r in rows if r.get("is_backup") and r.get("status") == "backup"
+             and user_key_for_row(r) == key]
+    return min(cands, key=lambda r: r["id"]) if cands else None
+
+
+def promote_earliest_backup(key: str, settings=None):
+    """Move the user's earliest viable backup into the review queue as
+    their primary sound. Returns the promoted row, or None."""
+    settings = settings or get_all()
+    if not _setting_on(settings, "backups_enabled"):
+        return None
+    cand = earliest_viable_backup(key)
+    if cand is None:
+        return None
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE submissions SET is_backup = 0, status = 'pending' WHERE id = ?",
+            (cand["id"],),
+        )
+    row = get_submission(cand["id"])
+    sync_recording(settings)
+    if row is not None:
+        _notify_remote(row, settings, "submission.processed")
+    return row
+
+
 def process_submission(
     name: str,
     submitter: str,
@@ -337,6 +403,13 @@ def process_submission(
         if existing is not None:
             return existing
 
+    # One-sound rule: if this user already has a live primary (or backups
+    # waiting), this submission is held as a backup instead of joining
+    # the review queue. Earliest backup is promoted first when the
+    # primary fails: automatically on processing errors, manually (admin
+    # button) after rejections.
+    is_backup = _setting_on(settings, "backups_enabled") and _submission_is_backup(user_key(submitter, discord_id, twitch_id), get_submissions())
+
     errors = validate_submission(name, submitter, description, visibility, filename, len(data), settings)
     if errors:
         # Keep the audio (size-capped by intake) so the admin can listen,
@@ -360,6 +433,7 @@ def process_submission(
             status="error",
             error="; ".join(errors),
             citb=1 if citb else 0,
+            is_backup=1 if is_backup else 0,
             discord_id=discord_id,
             source=source,
             source_url=source_url,
@@ -388,6 +462,7 @@ def process_submission(
                 status="error",
                 error=f"The original audio could not be stored ({preserve_err}); the submission cannot be processed or retried. Ask the submitter to resend it.",
                 citb=1 if citb else 0,
+            is_backup=1 if is_backup else 0,
                 discord_id=discord_id,
                 source=source,
                 source_url=source_url,
@@ -405,6 +480,7 @@ def process_submission(
             visibility=visibility,
             status="processing",
             citb=1 if citb else 0,
+            is_backup=1 if is_backup else 0,
             discord_id=discord_id,
             source=source,
             source_url=source_url,
@@ -423,7 +499,7 @@ def process_submission(
             key = storage.safe_key(name, result["output_format"])
             storer.save(key, result["processed_bytes"])
             file_url = storer.url_for(key)
-            status, error = "pending", ""
+            status, error = ("backup" if is_backup else "pending"), ""
             if original_key is None:
                 error = f"Warning: the original audio could not be preserved ({preserve_err}); manual edits will render from the processed file."
         else:
@@ -443,6 +519,7 @@ def process_submission(
             duration_seconds=result["duration_seconds"],
             loudness_lufs=result["loudness_lufs"],
             citb=1 if citb else 0,
+            is_backup=1 if is_backup else 0,
             discord_id=discord_id,
             source=source,
             source_url=source_url,
@@ -464,6 +541,7 @@ def process_submission(
             status="error",
             error=f"Processing failed: {exc}",
             citb=1 if citb else 0,
+            is_backup=1 if is_backup else 0,
             discord_id=discord_id,
             source=source,
             source_url=source_url,
@@ -560,7 +638,7 @@ def _process_queued(submission_id: int) -> None:
         storer.save(key, result["processed_bytes"])
         _finish_queued(
             submission_id,
-            status="pending",
+            status="backup" if row.get("is_backup") else "pending",
             error=None,
             file_key=key,
             file_url=storer.url_for(key),
@@ -587,6 +665,11 @@ def _finish_queued(submission_id: int, **fields) -> None:
     sync_recording()
     if row is not None:
         _notify_remote(row, get_all(), "submission.processed")
+    # A primary that dies in processing hands its slot to the user's
+    # earliest viable backup automatically. (Admin rejections promote
+    # manually via the dashboard button instead.)
+    if fields.get("status") == "error" and row is not None and not row.get("is_backup"):
+        promote_earliest_backup(user_key_for_row(row))
 
 
 def retry_submission(submission_id: int, settings: Optional[dict] = None) -> dict:
@@ -906,6 +989,11 @@ def delete_submission(submission_id: int, settings: Optional[dict] = None) -> No
         if key:
             storage.delete_any(settings, key)
     sync_recording(settings)
+    # Optional (default off): deleting an approved primary hands the slot
+    # to the user's earliest waiting backup automatically.
+    if (not row.get("is_backup") and row.get("status") == "approved"
+            and _setting_on(settings, "backup_promote_on_delete")):
+        promote_earliest_backup(user_key_for_row(row), settings)
 
 
 def get_submissions(status: Optional[str] = None, visibility: Optional[str] = None) -> list[dict]:

@@ -16,6 +16,15 @@ def data_dir(tmp_path, monkeypatch):
     from app.database import init_db
 
     init_db()
+    # Tests exercise the typed-identity path by default (the shipped
+    # default is Twitch OAuth — tests that want it set it explicitly).
+    from app.config import set_settings
+
+    set_settings({
+        "auth_mode": "typed",
+        "twitch_auth_required": "false",
+        "backups_enabled": "false",
+    })
     return tmp_path / "data"
 
 

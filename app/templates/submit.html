@@ -52,8 +52,8 @@
 <section class="card signin-card">
   <h2>Submissions are closed</h2>
   <p class="muted">Sound submissions only open during announced windows, usually once or twice a year.
-  When the next window opens it'll be announced on stream and in Discord.
-  Status checks for sounds you already submitted stay available in Discord DMs any time.</p>
+  When the next window opens it'll be announced on stream{% if settings.discord_bot_enabled == 'true' %} and in Discord{% endif %}.
+  Status checks for sounds you already submitted stay available {% if settings.discord_bot_enabled == 'true' %}in Discord DMs {% endif %}any time.</p>
   <a class="btn" href="/faq">Read the FAQ</a>
 </section>
 {% else %}
@@ -64,8 +64,8 @@
     <label for="name">Suggested sound name <span class="req">*</span>
       <span class="tip" tabindex="0" data-tip="This is only a suggestion — the admin assigns the final trigger word at review. Short, memorable names work best." aria-label="About the sound name: suggestion only, admin assigns the final trigger word at review. Short names work best.">?</span>
     </label>
-    <input type="text" id="name" name="name" required maxlength="32"
-           pattern="[A-Za-z0-9 _-]{1,32}"
+    <input type="text" id="name" name="name" required maxlength="{{ settings.max_name_length }}"
+           pattern="[A-Za-z0-9_-]{1,{{ settings.max_name_length }}}"
            placeholder="e.g. airhorn or hype-clap">
     <small>Letters, digits, hyphens and underscores only (no <code>&lt;&gt;</code> brackets).</small>
   </div>
