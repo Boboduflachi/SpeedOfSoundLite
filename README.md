@@ -23,7 +23,7 @@ clip by clip.
 | **Submission page** | Built in — **or switched off, with your own site's page in front** |
 | **Inputs** | File upload · pasted audio link · `POST /api/jobs` · CLI batch files · **optional** Discord DM |
 | **Outputs** | Bot JSON index · spreadsheet (CSV/XLSX/Sheets/web) · CSV/XLSX/JSON/TSV + ZIP · finished file back via API — **layouts, columns, and paths fully configurable to match your database** |
-| **Configuration** | **69 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
+| **Configuration** | **71 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
 
 > **Switching storage backends is safe.** New files use the selected backend
 > (Local or S3-compatible), and files stored earlier stay reachable — every
@@ -172,7 +172,7 @@ additional way in if you want one — site/API submissions never depend on it.
 
 ## Configuration
 
-**69 settings, all runtime admin settings** (Settings → `/admin/settings`,
+**71 settings, all runtime admin settings** (Settings → `/admin/settings`,
 stored in the database, applied immediately — no redeploys, no config files):
 
 | Panel | What it controls |
@@ -218,7 +218,10 @@ with your downstream database**: export layouts choose the fields, their
 order, and their header names per format; ZIP extract/audio directories and
 the DB file name are settings; the spreadsheet backend, paths and column list, the
 bot-index path, storage location, and audio output specs
-(format/bitrate/sample rate/channels) are all settings too. (The one fixed
+(format/bitrate/sample rate/channels) are all settings too — if a chosen
+sample rate or bitrate isn't valid for the output codec (e.g. Opus only
+accepts 8/12/16/24/48 kHz), the engine snaps to the nearest supported value
+instead of failing the submission. (The one fixed
 schema is the bot-index JSON itself.) The shipped defaults are just a starting
 point:
 
@@ -270,7 +273,9 @@ B2, …; needs `boto3`, commented in `requirements.txt`) — switchable in
 settings, no restart required. A switch only changes where *new* files go:
 reads try the selected backend first and fall back to the other one, so files
 stored before the switch keep working everywhere (playback, ZIP exports,
-manual-edit renders, bot index) with no copying step.
+manual-edit renders, bot index) with no copying step. The same applies when
+you change the local directory or the S3 bucket: the previous location is
+remembered and still read from.
 
 ## Discord bot (optional)
 
@@ -447,7 +452,7 @@ app/
   exports.py       export formats, custom layouts, filters, ZIP bundles
   indexing.py      bot-ready JSON index generation
   auth.py          password hashing, sessions, CSRF, rate limiting
-  config.py        settings defaults (69) + deployment profiles/modules
+  config.py        settings defaults (71) + deployment profiles/modules
   database.py      SQLite schema and helpers
   templates/       Jinja2 UI
   static/          CSS

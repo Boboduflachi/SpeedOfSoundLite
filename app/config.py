@@ -31,6 +31,11 @@ DEFAULTS: Dict[str, str] = {
     # Storage backend: local | s3
     "storage_backend": "local",
     "storage_local_path": "sounds",
+    # Read fallbacks, maintained automatically: when the admin changes the
+    # local directory or S3 bucket, the previous value is appended here so
+    # files stored earlier stay reachable (dual-read). Not form fields.
+    "storage_local_path_fallbacks": "",
+    "s3_bucket_fallbacks": "",
     "s3_bucket": "",
     "s3_endpoint": "",
     "s3_region": "",
@@ -254,8 +259,25 @@ def get_all() -> Dict[str, str]:
 
 
 def set_settings(updates: Dict[str, str]) -> None:
-    """Persist admin edits; unknown keys are ignored."""
+    """Persist admin edits; unknown keys are ignored.
+
+    Also maintains the storage read fallbacks: when the local storage
+    directory or the S3 bucket changes, the previous value is appended to
+    its fallback list so files stored earlier stay reachable (dual-read)
+    instead of being orphaned by the switch.
+    """
     updates = {k: v for k, v in updates.items() if k in EDITABLE_KEYS}
+    # Record previous path/bucket as read fallbacks before overwriting.
+    for key, fb_key in (("storage_local_path", "storage_local_path_fallbacks"),
+                        ("s3_bucket", "s3_bucket_fallbacks")):
+        if key in updates and fb_key not in updates:
+            new_value = str(updates[key] or "").strip()
+            old_value = get_setting(key).strip()
+            if old_value and new_value != old_value:
+                existing = [v.strip() for v in get_setting(fb_key).split(",") if v.strip()]
+                if old_value not in existing:
+                    existing.append(old_value)
+                updates[fb_key] = ", ".join(existing[-5:])
     with get_conn() as conn:
         for key, value in updates.items():
             conn.execute(

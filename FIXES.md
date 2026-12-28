@@ -350,7 +350,7 @@ points, and README claims.
 
 ## Reviewed, no hole found (for the record)
 
-- Every settings key (69) is both editable in the admin UI and wired
+- Every settings key (71) is both editable in the admin UI and wired
   into backend logic; no dead settings found.
 - ZIP bundle internals line up (`File Path` relative to the DB file)
   and unreadable stored files fail the bundle loudly instead of
@@ -451,3 +451,33 @@ CVE-2026-152758 NTFS streams), python-multipart 0.0.37, Jinja2 3.1.6,
 aiohttp 3.14.4, discord.py 2.7.1. Bundled ffmpeg (imageio-ffmpeg ≥0.5.1)
 should be kept current; the Dec 2026 ffmpeg CVEs are in video filters this
 app never invokes.
+
+Addendum — full retest pass (Dec 2026, `tests/test_matrix.py`, 132 cases;
+suite total 214 passing): a settings/configuration matrix flipped every
+option that can be set more than one way (storage backend/path/bucket,
+audio spec, formats, intake surfaces, identity modes, remote options,
+spreadsheet/export variants, module gates, profiles). Residual defects
+found and fixed:
+
+- **Storage path/bucket switches orphaned files** (same class as the
+  backend switch in #1): changing only `storage_local_path` or the S3
+  bucket made earlier files 404. `set_settings` now records the previous
+  local directory / S3 bucket (internal `*_fallbacks` settings, cap 5)
+  and reads/deletes fall back through them before crossing backends.
+- **FLAC output always failed**: after loudnorm's internal 192 kHz stage
+  the flac encoder computed an invalid block size. Fixed with an explicit
+  `-frame_size 4096`.
+- **Opus output failed at the default 44.1 kHz**: libopus only accepts
+  8/12/16/24/48 kHz. The engine now snaps rates the codec can't take
+  (opus → 48 kHz, mp3 → nearest LAME rate, AAC capped at 96 kHz) and
+  clamps bitrates to each codec's maximum instead of failing the job.
+- **`export_dir` setting was ignored**: generated exports always went to
+  `<data>/exports`. The setting is now honored.
+- **Twitch OAuth mode not enforced server-side**: with
+  `auth_mode=twitch_oauth` and "require sign-in" off, the template hid
+  the form but a direct POST still accepted a typed name, and a signed-in
+  user's typed text overrode their account. The submit handler now
+  treats OAuth mode as requiring sign-in, matching the page context.
+- **Stale profile label**: saving preset-managed toggles without posting
+  a profile left the old preset name (e.g. "batch") on settings that no
+  longer matched it; such saves are now labeled "custom".

@@ -240,7 +240,9 @@ OUTPUT_FORMATS: dict[str, list[str]] = {
     "aac": ["-codec:a", "aac", "-b:a", "{bitrate}k"],
     "ogg": ["-codec:a", "libvorbis", "-b:a", "{bitrate}k"],
     "opus": ["-codec:a", "libopus", "-b:a", "{bitrate}k"],
-    "flac": ["-codec:a", "flac"],
+    # flac needs an explicit -frame_size: after loudnorm (192 kHz internal)
+    # the encoder otherwise computes an invalid block size and refuses to open.
+    "flac": ["-codec:a", "flac", "-frame_size", "4096"],
 }
 
 
@@ -295,6 +297,21 @@ def normalize(
 
     # --- pass 2: apply ------------------------------------------------------
     fmt = resolve_output_format(output_format, dst)
+    # Some encoders only accept specific sample rates (libopus: 8/12/16/24/48
+    # kHz — the 44.1 kHz default would fail outright; libmp3lame: its MPEG
+    # rate table) and cap the bitrate. Snap/clamp instead of failing the
+    # whole submission because of an incompatible spec combination.
+    _OPUS_RATES = (8000, 12000, 16000, 24000, 48000)
+    _LAME_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
+    if fmt == "opus" and sample_rate not in _OPUS_RATES:
+        sample_rate = 48000
+    elif fmt == "mp3" and sample_rate not in _LAME_RATES:
+        sample_rate = min(_LAME_RATES, key=lambda r: (abs(r - sample_rate), r))
+    elif fmt in ("aac", "m4a") and sample_rate > 96000:
+        sample_rate = 96000
+    _BITRATE_MAX = {"mp3": 320, "opus": 512, "aac": 512, "m4a": 512, "ogg": 500}
+    if fmt in _BITRATE_MAX:
+        bitrate_kbps = min(bitrate_kbps, _BITRATE_MAX[fmt])
     codec_args = [a.format(bitrate=bitrate_kbps) for a in OUTPUT_FORMATS[fmt]]
     encode = ["-ar", str(sample_rate), "-ac", str(channels), *codec_args]
     if measured:

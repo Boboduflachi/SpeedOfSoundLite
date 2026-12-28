@@ -193,23 +193,74 @@ def get_storage(settings: dict, backend: Optional[str] = None) -> Storage:
     return LocalStorage(settings.get("storage_local_path", "sounds"))
 
 
-def read_any(settings: dict, key: str) -> Optional[bytes]:
-    """Read a stored file from whichever backend actually holds it.
+def _fallback_values(settings: dict, key: str) -> list[str]:
+    raw = str(settings.get(key) or "")
+    return [v.strip() for v in raw.replace(";", ",").split(",") if v.strip()]
 
-    Tries the configured backend first, then the other backend (files stored
-    before a backend switch). Returns None when the key exists nowhere (or
-    the fallback backend is unavailable, e.g. boto3 not installed). Errors
-    from the primary backend fall through to the fallback instead of
-    failing the read.
+
+def _candidate_storers(settings: dict) -> list[Storage]:
+    """Storers to try, in order, for reading an existing file:
+
+    1. the currently configured backend (current path / bucket),
+    2. same-backend fallbacks — previous local directories / previous S3
+       buckets, recorded automatically when the admin changes the path or
+       bucket (so a path/bucket switch doesn't orphan earlier files),
+    3. the other backend (files stored before a backend switch).
+    Unavailable constructions (e.g. S3 selected without boto3, or without a
+    bucket yet) are skipped.
+    """
+    primary = backend_name(settings)
+    storers: list[Storage] = []
+    try:
+        storers.append(get_storage(settings, primary))
+    except Exception:  # noqa: BLE001 - fallbacks may still answer
+        pass
+    if primary == "local":
+        for path in _fallback_values(settings, "storage_local_path_fallbacks"):
+            if path == (settings.get("storage_local_path") or ""):
+                continue
+            try:
+                storers.append(LocalStorage(path))
+            except Exception:  # noqa: BLE001
+                continue
+    else:
+        for bucket in _fallback_values(settings, "s3_bucket_fallbacks"):
+            if bucket == (settings.get("s3_bucket") or ""):
+                continue
+            try:
+                storers.append(S3Storage(
+                    bucket=bucket,
+                    endpoint=settings.get("s3_endpoint", ""),
+                    region=settings.get("s3_region", ""),
+                    access_key=settings.get("s3_access_key", ""),
+                    secret_key=settings.get("s3_secret_key", ""),
+                    public_base_url=settings.get("s3_public_base_url", ""),
+                ))
+            except Exception:  # noqa: BLE001
+                continue
+    try:
+        storers.append(get_storage(settings, "local" if primary == "s3" else "s3"))
+    except Exception:  # noqa: BLE001 - other backend unavailable (e.g. no boto3)
+        pass
+    return storers
+
+
+def read_any(settings: dict, key: str) -> Optional[bytes]:
+    """Read a stored file from whichever backend/location actually holds it.
+
+    Tries the configured backend first, then same-backend fallbacks
+    (previous local paths / S3 buckets), then the other backend (files
+    stored before a backend switch). Returns None when the key exists
+    nowhere (or the fallback backend is unavailable, e.g. boto3 not
+    installed). Errors from one candidate fall through to the next
+    instead of failing the read.
     """
     if not key:
         return None
-    primary_name = backend_name(settings)
-    fallback_name = "local" if primary_name == "s3" else "s3"
-    for name in (primary_name, fallback_name):
+    for storer in _candidate_storers(settings):
         try:
-            data = get_storage(settings, name).read(key)
-        except Exception:  # noqa: BLE001 - try the other backend / give up soft
+            data = storer.read(key)
+        except Exception:  # noqa: BLE001 - try the next candidate
             continue
         if data is not None:
             return data
@@ -217,10 +268,11 @@ def read_any(settings: dict, key: str) -> Optional[bytes]:
 
 
 def delete_any(settings: dict, key: str) -> None:
-    """Delete a key from both backends (best-effort; used when a submission
-    is removed so a pre-switch copy doesn't linger)."""
-    for name in ("local", "s3"):
+    """Delete a key everywhere it might live (current backend, same-backend
+    fallbacks, other backend). Best-effort; used when a submission is
+    removed so a pre-switch copy doesn't linger."""
+    for storer in _candidate_storers(settings):
         try:
-            get_storage(settings, name).delete(key)
+            storer.delete(key)
         except Exception:  # noqa: BLE001 - already gone / backend unavailable
             pass

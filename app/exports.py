@@ -26,7 +26,7 @@ import re
 import zipfile
 from typing import Dict, List, Optional, Tuple
 
-from .config import resolve_path
+from .config import get_all, resolve_path
 from .database import get_conn, now_iso
 
 # ---------------------------------------------------------------------------
@@ -439,7 +439,8 @@ def build_zip(
 # Generated-file listing (export directory)
 # ---------------------------------------------------------------------------
 def export_dir() -> str:
-    path = resolve_path("exports")
+    configured = str(get_all().get("export_dir") or "exports").strip() or "exports"
+    path = resolve_path(configured)
     os.makedirs(path, exist_ok=True)
     return path
 

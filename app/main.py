@@ -281,7 +281,11 @@ def submit(
         return render(request, "submit.html", err="Your session expired — please try again.", **_submit_context(request))
 
     settings = get_all()
-    twitch_required = _setting_on(settings, "twitch_auth_required")
+    # auth_mode=twitch_oauth implies required sign-in (the template context
+    # already treats it that way); enforce the same rule here so a direct
+    # POST can't bypass it with a typed name.
+    _auth_mode = (settings.get("auth_mode") or "typed").strip().lower()
+    twitch_required = _setting_on(settings, "twitch_auth_required") or _auth_mode == "twitch_oauth"
     viewer = _twitch_user(request, settings) if twitch_required else None
     if twitch_required and not viewer:
         return render(
@@ -1072,6 +1076,15 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
         updates["deployment_profile"] = profile
     elif "deployment_profile" in updates:
         updates["deployment_profile"] = "custom"
+    else:
+        # No profile posted (API client, no-JS save): if the save changes
+        # preset-managed toggles, the result no longer matches any preset —
+        # label it custom instead of leaving a stale preset name behind.
+        _preset_keys = set()
+        for _preset in PROFILE_PRESETS.values():
+            _preset_keys.update(_preset)
+        if _preset_keys & set(updates):
+            updates["deployment_profile"] = "custom"
     auth_mode = str(updates.get("auth_mode") or "typed").strip().lower()
     if auth_mode not in ("typed", "twitch_oauth", "trusted_assertion"):
         auth_mode = "typed"
