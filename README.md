@@ -2,24 +2,27 @@
 
 **Viewer clips go in. Stream-ready, level-matched sounds come out.**
 
-Submissions can keep arriving through your existing site. SpeedOfSound takes
-over the work after submission: checking, processing, testing, recording, and
-packaging each clip automatically — work that was previously done by hand,
+Submissions can keep arriving through your existing site. SpeedOfSound
+automates the routine work after submission: checking, processing, testing,
+recording, and packaging each clip — work that was previously done by hand,
 clip by clip.
 
-- **Automated:** duration and decode checks, repair of broken encodings,
-  two-pass loudness normalization (default **-20 LUFS**), verification of the
-  output, and spreadsheet/index/export generation. Problems are recorded with
-  the exact error for the reviewer.
+- **Automated:** duration and decode checks, two-pass loudness normalization
+  (default **-20 LUFS**), verification of the output, and
+  spreadsheet/index/export generation. A file with encoding/decode errors is
+  **not simply rejected** — the pipeline attempts to repair it by transcoding
+  it to the target format and re-verifying the result; repaired clips continue
+  to review, and unfixable ones are recorded with the exact error.
 - **Still human:** the admin listens in the review queue, assigns the final
-  `!`/`#` trigger, applies edits when needed, and approves or rejects —
-  exactly as before, just without the hand-processing in between.
+  `!`/`#` trigger, makes manual edits by hand when a clip needs them, and
+  approves or rejects. The pipeline handles the routine processing; manual
+  review and editing remain part of the process.
 
 | | |
 |---|---|
 | **Submission page** | Built in — **or switched off, with your own site's page in front** |
-| **Inputs** | File upload · pasted audio link · Discord DM · `POST /api/jobs` · CLI batch files |
-| **Outputs** | Bot JSON index · spreadsheet (CSV/XLSX/Sheets/web) · CSV/XLSX/JSON/TSV + ZIP · finished file back via API |
+| **Inputs** | File upload · pasted audio link · `POST /api/jobs` · CLI batch files · **optional** Discord DM |
+| **Outputs** | Bot JSON index · spreadsheet (CSV/XLSX/Sheets/web) · CSV/XLSX/JSON/TSV + ZIP · finished file back via API — **layouts, columns, and paths fully configurable to match your database** |
 | **Configuration** | **63 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
 
 ## Contents
@@ -81,10 +84,12 @@ Every submission, however it arrives, runs the same automated pipeline:
 1. **Validate** fields, file size, and extension
 2. **Probe duration** — rejects anything over the max (default **10s**)
 3. **Decode test** — fully plays the file back; corruption is caught here
-4. **Normalize** — two-pass loudness to target (default **-20 LUFS**, true-peak
-   ceiling **-1.5 dBFS**), encoded to the output format (default MP3,
-   192 kbps, 44.1 kHz, stereo). Broken encodings are transcoded/repaired and
-   run through the same steps
+4. **Normalize (and repair)** — two-pass loudness to target (default
+   **-20 LUFS**, true-peak ceiling **-1.5 dBFS**), encoded to the output
+   format (default MP3, 192 kbps, 44.1 kHz, stereo). If the decode test
+   failed, this step is also the repair attempt: the file is transcoded into
+   the target format anyway and then re-verified. Repaired clips continue to
+   review as `pending`; only genuinely unfixable files end as `error`
 5. **Verify** the result — decode test, duration, and measured loudness
 6. **Store** the file (local disk or S3)
 7. **Record** the row — including an `error` field with the exact ffmpeg
@@ -96,7 +101,7 @@ Every submission, however it arrives, runs the same automated pipeline:
 | `pending` | Passed the automated checks, waiting in the review queue |
 | `approved` | Approved — in exports, the spreadsheet, and the bot index |
 | `rejected` | Rejected, with the admin's reason stored |
-| `error` | Failed automated processing; the error field says why |
+| `error` | Failed validation or processing — including files that could not be repaired; the error field says why |
 
 **Review is a listen-and-click job.** The admin plays the clip in the browser,
 assigns the final trigger word (`!name` public, `#name` owner-only), and can
@@ -116,8 +121,8 @@ settings) and a **Twitch sign-in** requirement (when enabled) — see
 
 **Seasonal windows:** submissions typically open only once or twice a year, so
 intake has a master switch plus optional scheduled open/close datetimes
-(naive datetimes are UTC). Closing intake stops the web form, the Discord bot,
-and remote jobs — status checks and reviews keep working. All three intake
+(naive datetimes are UTC). Closing intake stops the web form, remote jobs,
+and the Discord bot (when enabled) — status checks and reviews keep working. All three intake
 paths enforce the same window, size cap, and loudness settings.
 
 ## Three ways to run it
@@ -132,8 +137,9 @@ The built-in submission page is **optional**. Pick the shape that fits:
 
 > **Don't want our page? Turn it off.** The *Pipeline backend* profile
 > (`module_public_form = false`) removes the built-in form and its nav entry.
-> Submissions then arrive from your own site's page, the Discord bot, or the
-> CLI — while this app keeps processing, review, and export duties.
+> Submissions then arrive from your own site's page, the CLI, or — only if
+> you enable it — the optional Discord bot, while this app keeps processing,
+> review, and export duties.
 
 Split setup, in flow:
 
@@ -152,8 +158,9 @@ VIEWERS ──▶ YOUR SITE's page ──▶ POST /api/jobs ──▶ SpeedOfSou
 - Full integration steps, auth, and webhook format:
   [Remote backend mode](#remote-backend-mode)
 
-The Discord bot splits the same way: a separate stateless process on any host,
-forwarding everything to this app's API and storing nothing itself.
+Optional extra: the Discord bot is a separate stateless process on any host,
+forwarding everything to this app's API and storing nothing itself. It is an
+additional way in if you want one — site/API submissions never depend on it.
 
 ## Configuration
 
@@ -197,7 +204,13 @@ Toggles (disabled modules leave the admin navigation and stop running):
 ## Exports and recording
 
 Everything is recorded automatically on each submission, approval, rejection,
-or delete — no manual bookkeeping:
+or delete. The output files themselves are **fully configurable to line up
+with your downstream database**: export layouts choose the fields, their
+order, and their header names per format; ZIP extract/audio directories and
+the DB file name are settings; the spreadsheet backend and paths, bot-index
+path, storage location, and audio output specs (format/bitrate/sample
+rate/channels) are all settings too. The shipped defaults are just a starting
+point:
 
 - **Spreadsheet** — `csv` (UTF-8 BOM, Excel-friendly), `xlsx` (playable
   hyperlink column), `sheets` (Google Sheets via service account; needs the
@@ -242,6 +255,10 @@ B2, …; needs `boto3`, commented in `requirements.txt`) — switchable in
 settings, no restart required.
 
 ## Discord bot (optional)
+
+Optional add-on, **off by default** — submissions have never needed Discord
+and still don't. Enable it only if you want viewers to *also* be able to
+submit and check status from Discord DMs, on top of the site/API intake.
 
 `bot/discord_bot.py` is a stateless, DM-first assistant that lives entirely
 on this app's bot API — it stores nothing itself and can run on any host
