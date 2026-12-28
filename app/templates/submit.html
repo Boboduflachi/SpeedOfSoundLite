@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Submit a sound</h1>
-    <p class="page-sub">{% if intake_url_enabled %}Upload a clip or paste a link to one{% else %}Upload a clip{% endif %} up to {{ settings.max_duration_seconds }} seconds (max {{ settings.max_upload_mb }} MB). It will be checked, volume-matched and play-tested automatically, then reviewed before it goes live.</p>
+    <p class="page-sub">{% if intake_upload_enabled and intake_url_enabled %}Upload a clip or paste a link to one{% elif intake_url_enabled %}Paste a link to your clip{% else %}Upload a clip{% endif %} up to {{ settings.max_duration_seconds }} seconds (max {{ settings.max_upload_mb }} MB). It will be checked, volume-matched and play-tested automatically, then reviewed before it goes live.</p>
   </div>
 </div>
 
@@ -33,112 +33,145 @@
   </div>
 {% endif %}
 
-<div class="submit-layout">
-  {% if twitch_required and not twitch_user %}
-  <section class="card signin-card">
-    <h2>Sign in with Twitch to submit</h2>
-    <p class="muted">This site requires a Twitch account to submit sounds, so submissions
-    are tied to a real viewer identity. Signing in only asks Twitch who you are —
-    nothing is posted on your behalf.</p>
-    <a class="btn primary" href="/auth/twitch/login">Sign in with Twitch</a>
-  </section>
-  {% elif not public_form_enabled %}
-  <section class="card signin-card">
-    <h2>Submissions are handled elsewhere</h2>
-    <p class="muted">This deployment doesn't take submissions through its own page — sounds are
-    submitted on the partner site that runs the submission form, and this backend processes them from there.</p>
-    <a class="btn" href="/faq">Read the FAQ</a>
-  </section>
-  {% elif not submissions_open %}
-  <section class="card signin-card">
-    <h2>Submissions are closed</h2>
-    <p class="muted">Sound submissions only open during announced windows, usually once or twice a year.
-    When the next window opens it'll be announced on stream and in Discord.
-    Status checks for sounds you already submitted stay available in Discord DMs any time.</p>
-    <a class="btn" href="/faq">Read the FAQ</a>
-  </section>
-  {% else %}
-  <form class="card form" method="post" action="/submit" enctype="multipart/form-data">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
+{% if twitch_required and not twitch_user %}
+<section class="card signin-card">
+  <h2>Sign in with Twitch to submit</h2>
+  <p class="muted">This site requires a Twitch account to submit sounds, so submissions
+  are tied to a real viewer identity. Signing in only asks Twitch who you are —
+  nothing is posted on your behalf.</p>
+  <a class="btn primary" href="/auth/twitch/login">Sign in with Twitch</a>
+</section>
+{% elif not public_form_enabled %}
+<section class="card signin-card">
+  <h2>Submissions are handled elsewhere</h2>
+  <p class="muted">This deployment doesn't take submissions through its own page — sounds are
+  submitted on the partner site that runs the submission form, and this backend processes them from there.</p>
+  <a class="btn" href="/faq">Read the FAQ</a>
+</section>
+{% elif not submissions_open %}
+<section class="card signin-card">
+  <h2>Submissions are closed</h2>
+  <p class="muted">Sound submissions only open during announced windows, usually once or twice a year.
+  When the next window opens it'll be announced on stream and in Discord.
+  Status checks for sounds you already submitted stay available in Discord DMs any time.</p>
+  <a class="btn" href="/faq">Read the FAQ</a>
+</section>
+{% else %}
+<form class="card form submit-form" method="post" action="/submit" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
 
-    <div class="field">
-      <label for="name">Suggested sound name <span class="req">*</span></label>
-      <input type="text" id="name" name="name" required maxlength="32"
-             pattern="[A-Za-z0-9 _-]{1,32}"
-             placeholder="e.g. airhorn or hype-clap">
-      <small>Letters, digits, hyphens and underscores only (no <code>&lt;&gt;</code> brackets). Treat this as a suggestion only — it doesn't guarantee you'll get that exact word. The final trigger word is assigned when your sound is reviewed.</small>
-    </div>
+  <div class="field">
+    <label for="name">Suggested sound name <span class="req">*</span>
+      <span class="tip" tabindex="0" data-tip="This is only a suggestion — the admin assigns the final trigger word at review. Short, memorable names work best." aria-label="About the sound name: suggestion only, admin assigns the final trigger word at review. Short names work best.">?</span>
+    </label>
+    <input type="text" id="name" name="name" required maxlength="32"
+           pattern="[A-Za-z0-9 _-]{1,32}"
+           placeholder="e.g. airhorn or hype-clap">
+    <small>Letters, digits, hyphens and underscores only (no <code>&lt;&gt;</code> brackets).</small>
+  </div>
 
-    <div class="field">
-      <label for="submitter">Your Twitch username <span class="req">*</span></label>
-      <input type="text" id="submitter" name="submitter" required maxlength="40" value="{{ twitch_user or '' }}"
-             placeholder="e.g. streamer_fan">
-      {% if twitch_user %}<small>Linked to your Twitch sign-in above.</small>{% endif %}
-    </div>
+  <div class="field">
+    <label for="submitter">Your Twitch username <span class="req">*</span>
+      <span class="tip" tabindex="0" data-tip="Use the exact Twitch username that should be able to trigger this sound. Private sounds only work for this username." aria-label="About your Twitch username: use the exact username that should trigger this sound; private sounds only work for it.">?</span>
+    </label>
+    <input type="text" id="submitter" name="submitter" required maxlength="40" value="{{ twitch_user or '' }}"
+           placeholder="e.g. streamer_fan">
+    {% if twitch_user %}<small>Linked to your Twitch sign-in above.</small>{% endif %}
+  </div>
 
-    <div class="field">
-      <label for="description">Short description</label>
-      <textarea id="description" name="description" rows="3" maxlength="280"
-                placeholder="Describe the sound, and/or type out what is being said in the clip…"></textarea>
-    </div>
+  <div class="field">
+    <label for="description">Short description
+      <span class="tip" tabindex="0" data-tip="Say what the clip is, and type out anything said in it. Clear descriptions get approved much faster." aria-label="About the description: say what the clip is and transcribe anything said; clear descriptions get approved faster.">?</span>
+    </label>
+    <textarea id="description" name="description" rows="3" maxlength="280"
+              placeholder="Describe the sound, and/or type out what is being said in the clip…"></textarea>
+  </div>
 
-    <fieldset class="field">
-      <legend>Who can play it?</legend>
-      <label class="radio">
-        <input type="radio" name="visibility" value="public" {% if not result or result.visibility != 'private' %}checked{% endif %}>
-        <span><strong>Public</strong> — anyone can play it with <code>!name</code></span>
+  <fieldset class="field">
+    <legend>Who can play it?
+      <span class="tip" tabindex="0" data-tip="Public: anyone in chat can play it with !name. Private: only your username can play it, with #name." aria-label="About visibility: public means anyone in chat can play it with the name command; private means only your username, with the hash command.">?</span>
+    </legend>
+    <label class="radio">
+      <input type="radio" name="visibility" value="public" {% if not result or result.visibility != 'private' %}checked{% endif %}>
+      <span><strong>Public</strong> — anyone can play it with <code>!name</code></span>
+    </label>
+    <label class="radio">
+      <input type="radio" name="visibility" value="private" {% if result and result.visibility == 'private' %}checked{% endif %}>
+      <span><strong>Private</strong> — only you (the submitter) can play it with <code>#name</code></span>
+    </label>
+  </fieldset>
+
+  <fieldset class="field intake-fieldset">
+    <legend>Your sound <span class="req">*</span></legend>
+
+    {% if intake_upload_enabled and intake_url_enabled %}
+    <div class="choice-row" role="radiogroup" aria-label="How to provide your sound">
+      <label class="choice-card">
+        <input type="radio" name="intake_method" value="upload" checked>
+        <span>Upload a file</span>
       </label>
-      <label class="radio">
-        <input type="radio" name="visibility" value="private" {% if result and result.visibility == 'private' %}checked{% endif %}>
-        <span><strong>Private</strong> — only you (the submitter) can play it with <code>#name</code></span>
+      <label class="choice-card">
+        <input type="radio" name="intake_method" value="url">
+        <span>Paste a link</span>
       </label>
-    </fieldset>
-
-    {% if intake_upload_enabled %}
-    <div class="field">
-      <label for="file">Sound file {% if not intake_url_enabled %}<span class="req">*</span>{% endif %}</label>
-      <input type="file" id="file" name="file" {% if not intake_url_enabled %}required{% endif %}
-             accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm,.wma,.aiff">
-      <small>Audio files only, up to the configured size limit. Clips longer than the limit are rejected with an error.</small>
     </div>
-    {% endif %}
 
-    {% if intake_url_enabled %}
-    <div class="field">
-      <label for="audio_url">…or paste a link to the sound</label>
+    <div class="intake-panel" id="panel-upload">
+      <label for="file">Sound file</label>
+      <input type="file" id="file" name="file"
+             accept=".{{ settings.allowed_extensions | replace(' ', '') | replace(',', ',.') }}">
+      <small>Audio only ({{ settings.allowed_extensions | replace(',', ', ') }}), up to {{ settings.max_upload_mb }} MB. Clips longer than {{ settings.max_duration_seconds }} seconds are rejected.</small>
+    </div>
+
+    <div class="intake-panel" id="panel-url" hidden>
+      <label for="audio_url">Link to your sound</label>
       <input type="url" id="audio_url" name="audio_url" maxlength="500"
              placeholder="https://sndup.net/…">
-      <small>Already uploaded your clip somewhere (e.g. sndup.net) and have the link? Paste it here instead of uploading — we download it straight away and process it the same way. Only links from allowed hosts are accepted.</small>
+      <small>Already uploaded your clip somewhere (e.g. sndup.net)? Paste the link here — we download it straight away and process it the same way. Only links from allowed hosts are accepted; an <code>http://</code> sndup link is fine, it's upgraded automatically.</small>
     </div>
+    {% elif intake_url_enabled %}
+    <label for="audio_url">Link to your sound</label>
+    <input type="url" id="audio_url" name="audio_url" maxlength="500" required
+           placeholder="https://sndup.net/…">
+    <small>Paste the link from where you uploaded your clip (e.g. sndup.net) — we download it straight away and process it the same way. Only links from allowed hosts are accepted; an <code>http://</code> sndup link is fine, it's upgraded automatically.</small>
+    {% else %}
+    <label for="file">Sound file</label>
+    <input type="file" id="file" name="file" required
+           accept=".{{ settings.allowed_extensions | replace(' ', '') | replace(',', ',.') }}">
+    <small>Audio only ({{ settings.allowed_extensions | replace(',', ', ') }}), up to {{ settings.max_upload_mb }} MB. Clips longer than {{ settings.max_duration_seconds }} seconds are rejected.</small>
     {% endif %}
+  </fieldset>
 
-    {% if citb_enabled %}
-    <label class="radio">
-      <input type="checkbox" name="citb" value="on">
-      <span><strong>CITB</strong></span>
-    </label>
-    {% endif %}
-
-    {% if twitch_user %}
-    <p class="muted" style="margin:0 0 14px;">Submitting as <strong>{{ twitch_user }}</strong> (via Twitch) ·
-      <a href="/auth/twitch/logout">sign out</a></p>
-    {% endif %}
-
-    <button class="btn primary" type="submit">Submit sound</button>
-  </form>
+  {% if twitch_user %}
+  <p class="muted" style="margin:0 0 14px;">Submitting as <strong>{{ twitch_user }}</strong> (via Twitch) ·
+    <a href="/auth/twitch/logout">sign out</a></p>
   {% endif %}
 
-  <aside class="card aside-card" aria-label="What happens after you submit">
-    <h2>What happens next</h2>
-    <ul class="checklist">
-      <li><span class="check-ico">✓</span><span><strong>Duration &amp; format check</strong> — over-length or unsupported clips are rejected with the reason saved on the submission.</span></li>
-      <li><span class="check-ico">✓</span><span><strong>Playback test</strong> — the file is fully decoded to prove it actually plays.</span></li>
-      <li><span class="check-ico">✓</span><span><strong>Loudness equalized</strong> — matched to the stream's target so nothing blows your ears out.</span></li>
-      <li><span class="check-ico">✓</span><span><strong>Clean MP3</strong> — if the encoding has any problems, it's re-encoded and verified again.</span></li>
-      <li><span class="check-ico">✓</span><span><strong>Admin review</strong> — the only manual step: listening and approving. Nothing goes live before that.</span></li>
-    </ul>
-    <h3>Naming tips</h3>
-    <p>The name you suggest may become the chat command, but the admin assigns the final one at review. Short, memorable suggestions work best — <code>!airhorn</code> beats <code>!very-loud-air-horn-sound-01</code>. Private sounds use <code>#name</code> and only work for the Twitch username you submit with.</p>
-  </aside>
-</div>
+  <div class="submit-actions">
+    <button class="btn primary" type="submit">Submit sound</button>
+    <a class="btn" href="/faq">Read the FAQ</a>
+  </div>
+</form>
+{% endif %}
+
+<script>
+(function () {
+  var radios = document.querySelectorAll('input[name="intake_method"]');
+  var upload = document.getElementById("panel-upload");
+  var urlp = document.getElementById("panel-url");
+  if (!radios.length || !upload || !urlp) return;
+  function apply() {
+    var useUrl = document.querySelector('input[name="intake_method"]:checked') &&
+                 document.querySelector('input[name="intake_method"]:checked').value === "url";
+    urlp.hidden = !useUrl;
+    upload.hidden = useUrl;
+    var f = document.getElementById("file");
+    var u = document.getElementById("audio_url");
+    if (f) f.disabled = useUrl;
+    if (u) u.disabled = !useUrl;
+  }
+  radios.forEach(function (r) { r.addEventListener("change", apply); });
+  apply();
+})();
+</script>
 {% endblock %}

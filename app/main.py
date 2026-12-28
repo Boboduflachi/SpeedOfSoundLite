@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, exports, intake, processing, storage
+from . import auth, exports, intake, processing, spreadsheet, storage
 from . import remote as remote_api
 from . import twitch as twitch_auth
 from .config import (
@@ -214,7 +214,6 @@ def _submit_context(request: Request) -> dict:
         "auth_mode": auth_mode,
         "twitch_required": auth_mode == "twitch_oauth" or _setting_on(settings, "twitch_auth_required"),
         "twitch_user": _twitch_user(request, settings),
-        "citb_enabled": _setting_on(settings, "citb_enabled"),
         "submissions_open": processing.submissions_open_now(settings),
         "public_form_enabled": modules["module_public_form"],
         "intake_upload_enabled": modules["intake_upload_enabled"],
@@ -275,6 +274,7 @@ def submit(
     citb: Optional[str] = Form(None),
     csrf: str = Form(...),
     audio_url: str = Form(""),
+    intake_method: Optional[str] = Form(None),
     file: Optional[UploadFile] = File(None),
 ):
     if not public_csrf_ok(request, csrf):
@@ -295,7 +295,7 @@ def submit(
         )
     if viewer:
         submitter = viewer  # the signed-in account is authoritative
-    citb_on = (citb or "").strip().lower() in ("on", "true", "1") and _setting_on(settings, "citb_enabled")
+    citb_on = False  # CITB disabled: it belongs to the streamer's external bot; flag kept dormant
 
     if not processing.submissions_open_now(settings):
         return render(
@@ -320,9 +320,16 @@ def submit(
     data: Optional[bytes] = None
     filename = ""
     source = "upload"
-    if submitted_url:
+    # The form's Upload / Paste-a-link choice (intake_method) decides which
+    # input is used; clients that post no method keep the old URL-first
+    # precedence.
+    _method = (intake_method or "").strip().lower()
+    _want_url = _method == "url" or (_method != "upload" and bool(submitted_url))
+    if _want_url:
         if not modules["intake_url_enabled"]:
             return render(request, "submit.html", err="Link submissions are not enabled on this site — please upload the file instead.", **_submit_context(request))
+        if not submitted_url:
+            return render(request, "submit.html", err="Please paste a link to your sound.", **_submit_context(request))
         source = "url"
         try:
             filename, data = intake.download_url(submitted_url, settings, max_bytes=max_bytes)
@@ -541,7 +548,7 @@ async def bot_submit(
     except ValueError:
         max_mb = 5.0
     data, _too_big = _read_capped(file.file, int(max_mb * 1024 * 1024))
-    citb_on = (citb or "").strip().lower() in ("on", "true", "1") and _setting_on(settings, "citb_enabled")
+    citb_on = False  # CITB disabled: it belongs to the streamer's external bot; flag kept dormant
     row = processing.process_submission(
         name=name,
         submitter=twitch_username,
@@ -754,7 +761,7 @@ async def remote_create_job(request: Request):
     too_long = _field_too_long(field("name"), submitter, field("description"))
     if too_long:
         return JSONResponse({"error": too_long}, status_code=400)
-    citb_on = field("citb").strip().lower() in ("on", "true", "1", "yes") and _setting_on(settings, "citb_enabled")
+    citb_on = False  # CITB disabled (external bot feature); flag kept dormant
     row = processing.process_submission(
         name=field("name"),
         submitter=submitter,
@@ -1033,7 +1040,13 @@ def admin_download_original(request: Request, submission_id: int):
 def admin_settings_form(request: Request, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
-    return render(request, "admin_settings.html", settings=get_all())
+    _known_exts = ["mp3", "wav", "m4a", "aac", "ogg", "flac", "opus",
+                   "webm", "wma", "aiff", "m4b"]
+    _current_exts = [e.strip().lower() for e in get_all().get("allowed_extensions", "").split(",") if e.strip()]
+    return render(request, "admin_settings.html", settings=get_all(),
+                  known_extensions=_known_exts,
+                  selected_extensions=_current_exts,
+                  extension_other=",".join(e for e in _current_exts if e not in _known_exts))
 
 
 @app.post("/admin/settings")
@@ -1067,6 +1080,15 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
                 updates[key] = str(int(updates[key]))
             except ValueError:
                 return RedirectResponse(url="/admin/settings?err=Invalid+numeric+value.", status_code=303)
+    # Allowed-file-types picker (checkboxes + Other) assembles the canonical
+    # comma-separated value; direct posts of allowed_extensions still work.
+    if "allowed_extensions_form" in form:
+        _picks = [str(v).strip().lower().lstrip(".") for v in form.getlist("allowed_extensions_pick")]
+        _other = [t.strip().lower().lstrip(".") for t in str(form.get("allowed_extensions_other") or "").replace(";", ",").split(",") if t.strip()]
+        _exts = [e for e in dict.fromkeys(_picks + _other) if e]
+        if not _exts:
+            return RedirectResponse(url="/admin/settings?err=Select+at+least+one+allowed+file+type.", status_code=303)
+        updates["allowed_extensions"] = ",".join(_exts)
     # Deployment profile preset wins over the individual toggles submitted
     # with it; choosing "custom" (auto-selected when a toggle changes in the
     # browser) keeps the individual values as-is.
@@ -1139,6 +1161,75 @@ def admin_password_change(request: Request, new_password: str = Form(...), csrf:
     if admin_row is not None:
         auth.destroy_other_sessions(admin_row["id"], request.cookies.get(auth.SESSION_COOKIE))
     return RedirectResponse(url="/admin/settings?msg=Password+changed.+Other+sessions+were+signed+out.", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Admin: live recording spreadsheet (own page, separate from the big
+# settings form so backend/column changes save independently)
+# ---------------------------------------------------------------------------
+_SPREADSHEET_KEYS = ("spreadsheet_backend", "csv_path", "xlsx_path", "gsheet_id",
+                     "gsheet_sa_path", "spreadsheet_columns")
+
+
+@app.get("/admin/spreadsheet", response_class=HTMLResponse)
+def admin_spreadsheet_page(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    settings = get_all()
+    if not effective_modules(settings)["module_spreadsheet"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The spreadsheet module is disabled in deployment settings."), status_code=303)
+    return render(
+        request, "admin_spreadsheet.html",
+        settings=settings,
+        fields=exports.FIELDS,
+        columns=spreadsheet.parse_columns(settings),
+        status=spreadsheet.backend_status(settings),
+        sync_error=processing.last_sync_errors()[0],
+    )
+
+
+@app.post("/admin/spreadsheet")
+async def admin_spreadsheet_save(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/spreadsheet?err=Invalid+request.", status_code=303)
+    settings = get_all()
+    if not effective_modules(settings)["module_spreadsheet"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The spreadsheet module is disabled in deployment settings."), status_code=303)
+    updates = {k: str(form[k]).strip() for k in _SPREADSHEET_KEYS if k in form}
+    # The column picker posts checked fields in list order; assemble the
+    # canonical comma-separated value the rest of the app reads.
+    if "spreadsheet_columns_form" in form:
+        picks = [str(v).strip() for v in form.getlist("spreadsheet_columns_pick") if str(v).strip()]
+        updates["spreadsheet_columns"] = ",".join(picks)
+    from .config import set_settings, validate_settings
+
+    problem = validate_settings(updates, settings)
+    if problem:
+        return RedirectResponse(url="/admin/spreadsheet?err=" + _quote(problem), status_code=303)
+    set_settings(updates)
+    sp_err, _idx_err = processing.sync_recording()
+    if sp_err:
+        return RedirectResponse(url="/admin/spreadsheet?err=" + _quote(f"Saved, but spreadsheet sync failed: {sp_err}"), status_code=303)
+    return RedirectResponse(url="/admin/spreadsheet?msg=Spreadsheet+settings+saved+and+regenerated.", status_code=303)
+
+
+@app.post("/admin/spreadsheet/regenerate")
+async def admin_spreadsheet_regenerate(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/spreadsheet?err=Invalid+request.", status_code=303)
+    settings = get_all()
+    if not effective_modules(settings)["module_spreadsheet"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The spreadsheet module is disabled in deployment settings."), status_code=303)
+    sp_err, _idx_err = processing.sync_recording()
+    if sp_err:
+        return RedirectResponse(url="/admin/spreadsheet?err=" + _quote(f"Sync failed: {sp_err}"), status_code=303)
+    return RedirectResponse(url="/admin/spreadsheet?msg=Spreadsheet+regenerated.", status_code=303)
 
 
 @app.get("/admin/refresh", include_in_schema=False)

@@ -34,17 +34,18 @@ clip by clip.
 ## Contents
 
 1. [Quick start](#quick-start)
-2. [What happens to a clip](#what-happens-to-a-clip)
-3. [Three ways to run it](#three-ways-to-run-it)
-4. [Configuration](#configuration)
-5. [Exports and recording](#exports-and-recording)
-6. [Discord bot (optional)](#discord-bot-optional)
-7. [Remote backend mode](#remote-backend-mode)
-8. [URL intake](#url-intake)
-9. [Standalone pipeline CLI](#standalone-pipeline-cli)
-10. [Security](#security)
-11. [Development](#development)
-12. [Project layout](#project-layout)
+2. [Server requirements & free hosting](#server-requirements--free-hosting)
+3. [What happens to a clip](#what-happens-to-a-clip)
+4. [Three ways to run it](#three-ways-to-run-it)
+5. [Configuration](#configuration)
+6. [Exports and recording](#exports-and-recording)
+7. [Discord bot (optional)](#discord-bot-optional)
+8. [Remote backend mode](#remote-backend-mode)
+9. [URL intake](#url-intake)
+10. [Standalone pipeline CLI](#standalone-pipeline-cli)
+11. [Security](#security)
+12. [Development](#development)
+13. [Project layout](#project-layout)
 
 ---
 
@@ -83,6 +84,45 @@ docker run -p 8000:8000 -e SOUNDTST_ADMIN_PASSWORD='Your-Strong-Password-123!' \
 The image includes ffmpeg and the pipeline package; `/app/data` is a volume —
 mount it somewhere permanent.
 
+### Server requirements & free hosting
+
+The workload is bursty rather than heavy: one background worker runs ffmpeg
+loudness normalization per submitted clip (short clips, seconds of CPU each),
+SQLite serves the database, and disk use grows with the stored sound library
+(a 10-second clip is roughly 250 KB as mp3).
+
+| Resource | Minimum | Recommended |
+|---|---|---|
+| CPU | 1 vCPU (burstable/shared cores are fine) | 2 vCPU |
+| RAM | 1 GB | 2 GB |
+| Disk | 20 GB | 40 GB+ (SSD) |
+| OS / runtime | 64-bit Linux (x86-64 or ARM), Python 3.10+, ffmpeg | same |
+
+Submissions typically only open for short windows (24–48 hours, once or twice
+a year), and free tiers are an easy fit for that pattern:
+
+- **[Oracle Cloud Always Free](https://www.oracle.com/cloud/free/)** — the
+  best fit: an ARM instance up to 2 OCPU / 12 GB RAM with 200 GB of storage,
+  comfortably above the recommended spec, free indefinitely. A credit/debit
+  card is required at signup for identity verification only — it is not
+  charged while you stay within the Always Free limits (prepaid/virtual
+  cards are rejected). Caveats: signup capacity is sometimes exhausted
+  ("out of host capacity" — retry later or pick another region), and Oracle
+  may reclaim instances it deems idle.
+- **[Google Cloud Free Tier](https://cloud.google.com/free/docs/free-cloud-features)**
+  — one always-free `e2-micro` VM (1 GB RAM, 30 GB disk) in three US regions:
+  meets the minimum, though its sustained CPU share is small, so processing
+  runs slower. The $300 / 90-day trial credit covers short windows trivially.
+  Note a public IPv4 address costs roughly $3.65/month (IPv6 is free).
+- **[AWS Free Tier](https://aws.amazon.com/free/)** — no always-free VM, but
+  new accounts receive credits (up to ~$100 for up to six months) that cover
+  a small EC2 instance for the occasional 24–48 hour window many times over.
+
+Truly card-free free tiers exist on PaaS hosts (e.g. Railway, Render), but
+they currently cap RAM at ~512 MB — below the minimum above — and lack
+persistent disk, which this app needs (SQLite database and stored sounds).
+For a submission window, prefer one of the three hosts above.
+
 ## What happens to a clip
 
 Every submission, however it arrives, runs the same automated pipeline:
@@ -119,9 +159,8 @@ loudness normalization always last, so edits never fight the loudness target —
 on either storage backend. (Rejection reasons are shown back to the submitter.)
 
 Viewers suggest a name and a `!`/`#` visibility; the admin's word is final.
-The web form also offers an optional **CITB** checkbox (when enabled in
-settings) and a **Twitch sign-in** requirement (when enabled) — see
-[Configuration](#configuration).
+The web form also offers a **Twitch sign-in** requirement (when enabled) —
+see [Configuration](#configuration).
 
 **Seasonal windows:** submissions typically open only once or twice a year, so
 intake has a master switch plus optional scheduled open/close datetimes
@@ -181,7 +220,7 @@ stored in the database, applied immediately — no redeploys, no config files):
 | **File storage** | Local directory or S3-compatible bucket (bucket, endpoint, region, keys, public base URL). Switching is non-destructive: reads fall back to the other backend, so old files stay reachable |
 | **Spreadsheet** | Backend: CSV, XLSX, Google Sheets, or web table — plus paths/IDs and which columns appear, in which order (`spreadsheet_columns`) |
 | **Bot index** | Output path for the approved-sounds JSON index (on/off is the Deployment module toggle) |
-| **Submissions & limits** | Seasonal open/close switch and **UTC** datetimes, CITB toggle, Twitch sign-in requirement and OAuth credentials, public site base URL for generated links |
+| **Submissions & limits** | Seasonal open/close switch and **UTC** datetimes, Twitch sign-in requirement and OAuth credentials, public site base URL for generated links |
 | **Discord bot** | Bot API on/off, tokens, per-user cooldown and pending caps, admin-command toggle and allowlist |
 | **Deployment profile & modules** | Profile preset plus 10 individual module toggles (below) |
 | **Remote backend & identity** | Job API on/off, API token + which header it arrives in, webhook URL/secret + which events are sent, whether the partner must send a job id, finished-file delivery (fetch vs direct URL), identity mode (typed username / Twitch OAuth / trusted assertion) |
@@ -191,7 +230,7 @@ stored in the database, applied immediately — no redeploys, no config files):
 Defaults worth knowing: **-20 LUFS** target, **-1.5 dBFS** true peak, loudness
 range **11**, MP3 **192 kbps / 44.1 kHz / stereo**, max **10s** per clip,
 **5 MB** upload cap, spreadsheet = CSV, bot index **on**, submissions **open**,
-CITB **off**, Twitch sign-in **off**, URL intake **off** (allowlist default
+Twitch sign-in **off**, URL intake **off** (allowlist default
 `sndup.net`), remote API **off** (when on: either token header, both webhook
  events, partner job id optional, files fetched via the API), Discord bot **off**.
 
@@ -225,10 +264,15 @@ instead of failing the submission. (The one fixed
 schema is the bot-index JSON itself.) The shipped defaults are just a starting
 point:
 
-- **Spreadsheet** — `csv` (UTF-8 BOM, Excel-friendly), `xlsx` (playable
-  hyperlink column), `sheets` (Google Sheets via service account; needs the
-  optional `google-api-python-client`/`google-auth` packages from
-  `requirements.txt`), or `web` (on-site table only, always available)
+- **Spreadsheet** (admin → Spreadsheet, alongside Exports) — the *live*
+  recording, rewritten on every submission/status change: `csv` (UTF-8 BOM,
+  Excel-friendly), `xlsx` (playable hyperlink column), `sheets` (Google
+  Sheets via service account; needs the optional
+  `google-api-python-client`/`google-auth` packages from `requirements.txt`),
+  or `web` (on-site table only, always available). Its backend and column
+  list are configured on its own page — changing them does not affect export
+  layouts, and vice versa: exports are manual, filtered snapshots generated
+  on demand.
 - **Bot index** — approved sounds only, written to `bot_index/sounds.json`
   (under the data directory by default; path configurable) and served live at
   `/api/sounds.json`. The unauthenticated HTTP feed never contains server
@@ -241,7 +285,7 @@ point:
     "count": 1,
     "sounds": [
       { "name": "airhorn", "owner": "someviewer", "public": true,
-        "file_url": "…", "local_path": "…", "description": "…", "citb": false }
+        "file_url": "…", "local_path": "…", "description": "…" }
     ]
   }
   ```
@@ -333,7 +377,7 @@ webhooks are on (leave the secret blank to sign with the API token itself).
 | Part | Detail |
 |---|---|
 | Auth | The deployment's configured header: `Authorization: Bearer <token>`, `X-SpeedOfSound-API-Token`, or either (default) |
-| Create | `POST /api/jobs` — multipart: `name`, `twitch_username`, `description`, `visibility`, optional `citb`, `external_id` (your job id; a replay returns the existing job instead of re-processing — required only if the deployment sets *Require the partner's job id*), and either `file` or `audio_url` (each can be disabled in deployment toggles). Processing runs on a background worker, so a new job answers **202** with `status: "processing"` — poll *Track* (or wait for the webhook) for `pending`/`error` |
+| Create | `POST /api/jobs` — multipart: `name`, `twitch_username`, `description`, `visibility`, optional `external_id` (your job id; a replay returns the existing job instead of re-processing — required only if the deployment sets *Require the partner's job id*), and either `file` or `audio_url` (each can be disabled in deployment toggles). Processing runs on a background worker, so a new job answers **202** with `status: "processing"` — poll *Track* (or wait for the webhook) for `pending`/`error` |
 | Track | `GET /api/jobs/<job_id>` — your `external_id` or our numeric submission id |
 | Fetch | Default: `GET /api/jobs/<job_id>/file` — the finished sound, so your host keeps the permanent copy. With *Direct URL* delivery, job/status payloads (and webhooks) instead carry an absolute `file_url` (`file_delivery: "url"`) the partner can GET directly; the fetch endpoint still works |
 | Push (optional) | Signed webhook JSON to your callback URL for the selected events — `submission.processed`, `submission.reviewed`, both (default), or none/polling-only (jobs must carry an `external_id`), header `X-SpeedOfSound-Signature: sha256=<hex HMAC-SHA256 of the raw body>` (plus `X-SpeedOfSound-Event` / `-Job-ID` / `-Delivery`). Best-effort by design — polling stays available as the reliable path |
@@ -370,8 +414,21 @@ link is downloaded immediately and then processed like any upload:
 ## Standalone pipeline CLI
 
 The audio engine is a standalone stdlib+ffmpeg package (`soundpipeline/`) —
-the same code the website uses, with no website attached. Run it from the
-repository root:
+the same code the website uses, with no website attached. This is an
+**operator tool, not a submission path**: viewers never touch it (they use
+the website, the Discord bot, or a partner's page). It exists for jobs a web
+UI is the wrong shape for:
+
+- **Batch runs** — re-processing a whole folder of existing sounds at once
+  (e.g. after changing the loudness target), with no server or uploads.
+- **Automation** — scripts, cron jobs or CI steps that need deterministic
+  loudness normalization on a schedule.
+- **Debugging** — reproducing a processing failure outside the web process,
+  or checking a file against a spec before it ever reaches the site.
+- **As a library** — importing `process_file` into your own tooling
+  (hand-editing clips one by one in a terminal is *not* the intended use).
+
+Run it from the repository root:
 
 ```bash
 python -m soundpipeline clip.wav --preset twitch                       # → clip.processed.mp3

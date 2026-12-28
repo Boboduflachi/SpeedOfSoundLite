@@ -115,41 +115,10 @@
     </div>
   </fieldset>
 
-  <fieldset class="card">
-    <legend id="spreadsheet-settings">Spreadsheet</legend>
-    <div class="field">
-      <label for="spreadsheet_backend">Spreadsheet backend</label>
-      <select id="spreadsheet_backend" name="spreadsheet_backend">
-        <option value="csv" {% if settings.spreadsheet_backend == 'csv' %}selected{% endif %}>CSV file</option>
-        <option value="xlsx" {% if settings.spreadsheet_backend == 'xlsx' %}selected{% endif %}>Excel (.xlsx) file</option>
-        <option value="sheets" {% if settings.spreadsheet_backend == 'sheets' %}selected{% endif %}>Google Sheets</option>
-        <option value="web" {% if settings.spreadsheet_backend == 'web' %}selected{% endif %}>On-site table only</option>
-      </select>
-    </div>
-    <div class="grid-2">
-      <div class="field">
-        <label for="csv_path">CSV file path</label>
-        <input type="text" id="csv_path" name="csv_path" value="{{ settings.csv_path }}">
-      </div>
-      <div class="field">
-        <label for="xlsx_path">Excel file path</label>
-        <input type="text" id="xlsx_path" name="xlsx_path" value="{{ settings.xlsx_path }}">
-      </div>
-      <div class="field">
-        <label for="gsheet_id">Google Sheet ID</label>
-        <input type="text" id="gsheet_id" name="gsheet_id" value="{{ settings.gsheet_id }}">
-      </div>
-      <div class="field">
-        <label for="gsheet_sa_path">Service-account JSON path</label>
-        <input type="text" id="gsheet_sa_path" name="gsheet_sa_path" value="{{ settings.gsheet_sa_path }}">
-      </div>
-      <div class="field span2">
-        <label for="spreadsheet_columns">Spreadsheet columns (comma-separated field keys, in order)</label>
-        <input type="text" id="spreadsheet_columns" name="spreadsheet_columns" value="{{ settings.spreadsheet_columns }}">
-        <small>Any of: id, name, command, original_name, submitter, description, visibility, citb, source, source_url, external_id, edits_json, status, error, review_note, file_url, duration_seconds, loudness_lufs, created_at, reviewed_at, reviewed_by. The Google Sheet is fully regenerated on every sync, so deleted or renamed submissions never linger.</small>
-      </div>
-    </div>
-    <p class="muted">Every submission is written to the spreadsheet with its status, error field and a playable link.</p>
+  <fieldset class="card span2">
+    <legend id="spreadsheet-settings">Live recording spreadsheet</legend>
+    <p class="section-sub" style="margin-bottom:12px;">The always-updated master recording of every submission (CSV, Excel file or Google Sheet) is configured on its own page, so backend and column changes save independently of the rest of settings.</p>
+    <a class="btn" href="/admin/spreadsheet">Open spreadsheet settings</a>
   </fieldset>
 
   <fieldset class="card span2">
@@ -198,18 +167,17 @@
         <input type="number" step="1" min="1" id="max_upload_mb" name="max_upload_mb" value="{{ settings.max_upload_mb }}">
         <small>Default 5 MB — a 10-second clip fits easily, and it stays within Discord's free attachment limits.</small>
       </div>
-      <div class="field">
-        <label for="allowed_extensions">Allowed input types</label>
-        <input type="text" id="allowed_extensions" name="allowed_extensions" value="{{ settings.allowed_extensions }}">
-        <small>Comma-separated extensions, e.g. mp3,wav,m4a,ogg. Listed on the FAQ automatically.</small>
-      </div>
-      <div class="field">
-        <label for="citb_enabled">CITB checkbox on submit form</label>
-        <select id="citb_enabled" name="citb_enabled">
-          <option value="false" {% if settings.citb_enabled != 'true' %}selected{% endif %}>Disabled (hidden)</option>
-          <option value="true" {% if settings.citb_enabled == 'true' %}selected{% endif %}>Enabled</option>
-        </select>
-        <small>Shows a &ldquo;CITB&rdquo; checkbox on the public submit page. Off by default.</small>
+      <div class="field span2">
+        <label>Allowed input types</label>
+        <div class="check-grid">
+          {% for ext in known_extensions %}
+          <label class="check"><input type="checkbox" name="allowed_extensions_pick" value="{{ ext }}" {% if ext in selected_extensions %}checked{% endif %}> .{{ ext }}</label>
+          {% endfor %}
+          <label class="check"><input type="checkbox" id="ext_other_toggle" {% if extension_other %}checked{% endif %}> Other…</label>
+        </div>
+        <input type="hidden" name="allowed_extensions_form" value="1">
+        <input type="text" id="allowed_extensions_other" name="allowed_extensions_other" value="{{ extension_other }}" placeholder="extra extensions, comma-separated (e.g. kaa, xyz)">
+        <small>Tick the file types uploads are allowed to use; use Other for anything not listed. Listed on the FAQ automatically.</small>
       </div>
       <div class="field">
         <label for="twitch_auth_required">Require Twitch sign-in to submit</label>
@@ -285,10 +253,15 @@
         </select>
         <small><strong>Risk:</strong> enabled, anyone with the admin bot token below *and* a listed Discord ID can approve/reject sounds from Discord DMs. Everything in this dashboard is already available here — only enable if you understand that trade-off, and rotate the admin token if in doubt.</small>
       </div>
-      <div class="field">
+      <div class="field span2">
         <label for="discord_admin_user_ids">Admin Discord user IDs</label>
-        <input type="text" id="discord_admin_user_ids" name="discord_admin_user_ids" value="{{ settings.discord_admin_user_ids }}" placeholder="e.g. 123456789012345678, 234567890123456789">
-        <small>Comma-separated. Only these accounts (and only when admin commands are enabled) may review via Discord.</small>
+        <div class="tag-editor" data-tag-editor="discord_admin_user_ids">
+          <div class="tag-list"></div>
+          <input type="text" class="tag-input" placeholder="paste a user ID and press Enter" autocomplete="off">
+        </div>
+        <noscript><input type="text" name="discord_admin_user_ids" value="{{ settings.discord_admin_user_ids }}"></noscript>
+        <input type="hidden" name="discord_admin_user_ids" id="discord_admin_user_ids" value="{{ settings.discord_admin_user_ids }}">
+        <small>Only these accounts (and only when admin commands are enabled) may review via Discord.</small>
       </div>
       <div class="field">
         <label for="discord_admin_api_token">Admin bot API token</label>
@@ -375,10 +348,15 @@
         </select>
         <small>Viewers can paste a link instead of uploading. Links are downloaded immediately, HTTPS-only, size-capped, and only from the hosts below.</small>
       </div>
-      <div class="field">
+      <div class="field span2">
         <label for="intake_url_hosts">Allowed link hosts</label>
-        <input type="text" id="intake_url_hosts" name="intake_url_hosts" value="{{ settings.intake_url_hosts }}" placeholder="sndup.net, .example.com">
-        <small>Comma-separated. An entry is an exact host (<code>sndup.net</code>) or a suffix starting with a dot (<code>.sndup.net</code> = any subdomain). Private/local addresses are always refused.</small>
+        <div class="tag-editor" data-tag-editor="intake_url_hosts">
+          <div class="tag-list"></div>
+          <input type="text" class="tag-input" placeholder="type a host and press Enter" autocomplete="off">
+        </div>
+        <noscript><input type="text" name="intake_url_hosts" value="{{ settings.intake_url_hosts }}"></noscript>
+        <input type="hidden" name="intake_url_hosts" id="intake_url_hosts" value="{{ settings.intake_url_hosts }}">
+        <small>An entry is an exact host (<code>sndup.net</code>) or a suffix starting with a dot (<code>.sndup.net</code> = any subdomain). Links are downloaded over HTTPS (an <code>http://</code> sndup link is upgraded automatically). Private/local addresses are always refused.</small>
       </div>
       <div class="field">
         <label for="edit_tools_enabled">Manual edit tools at approval</label>
@@ -583,5 +561,59 @@
       }).join("");
     });
   });
+</script>
+<script>
+(function () {
+  // Tag editors: chips over a hidden canonical comma-separated input.
+  document.querySelectorAll("[data-tag-editor]").forEach(function (editor) {
+    var key = editor.getAttribute("data-tag-editor");
+    var hidden = document.getElementById(key);
+    var list = editor.querySelector(".tag-list");
+    var input = editor.querySelector(".tag-input");
+    if (!hidden || !list || !input) return;
+    var tags = hidden.value.split(",").map(function (t) { return t.trim(); }).filter(Boolean);
+    function sync() { hidden.value = tags.join(","); }
+    function render() {
+      list.innerHTML = "";
+      tags.forEach(function (tag, i) {
+        var chip = document.createElement("span");
+        chip.className = "tag";
+        chip.textContent = tag;
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tag-x";
+        btn.textContent = "\u00d7";
+        btn.setAttribute("aria-label", "Remove " + tag);
+        btn.addEventListener("click", function () { tags.splice(i, 1); sync(); render(); });
+        chip.appendChild(btn);
+        list.appendChild(chip);
+      });
+    }
+    function add(raw) {
+      raw.split(",").forEach(function (t) {
+        t = t.trim();
+        if (t && tags.indexOf(t) === -1) tags.push(t);
+      });
+      input.value = "";
+      sync(); render();
+    }
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(input.value); }
+    });
+    input.addEventListener("blur", function () { if (input.value.trim()) add(input.value); });
+    sync(); render();
+  });
+  // Allowed-extensions "Other" text only active when its box is ticked.
+  var extToggle = document.getElementById("ext_other_toggle");
+  var extOther = document.getElementById("allowed_extensions_other");
+  if (extToggle && extOther) {
+    var applyExt = function () {
+      extOther.disabled = !extToggle.checked;
+      if (!extToggle.checked) extOther.value = "";
+    };
+    extToggle.addEventListener("change", applyExt);
+    applyExt();
+  }
+})();
 </script>
 {% endblock %}

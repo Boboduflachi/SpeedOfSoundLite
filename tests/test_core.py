@@ -345,7 +345,7 @@ def test_faq_reflects_admin_settings(data_dir):
     assert "12 MB" in page.text
 
 
-def test_citb_checkbox_gated_by_setting(data_dir):
+def test_citb_disabled_checkbox_gone_and_not_recorded(data_dir):
     from fastapi.testclient import TestClient
 
     from app.config import set_settings
@@ -354,13 +354,15 @@ def test_citb_checkbox_gated_by_setting(data_dir):
 
     with TestClient(app, follow_redirects=False) as client:
         assert 'name="citb"' not in client.get("/submit").text
+        # CITB is disabled (external bot feature): even with the legacy
+        # setting on, no checkbox is offered and a posted value is ignored.
         set_settings({"citb_enabled": "true"})
-        assert 'name="citb"' in client.get("/submit").text
+        assert 'name="citb"' not in client.get("/submit").text
         resp = _submit_sound(client, "citb-sound", extra={"citb": "on"})
         assert resp.status_code == 200
     with get_conn() as conn:
         row = conn.execute("SELECT citb FROM submissions WHERE name = 'citb-sound'").fetchone()
-    assert row is not None and row["citb"] == 1
+    assert row is not None and row["citb"] == 0
 
 
 def test_twitch_auth_gate(data_dir):

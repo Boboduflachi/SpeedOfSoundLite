@@ -239,6 +239,39 @@ def _filename_for(url: str, content_type: str = "") -> str:
     return f"{stem[:40]}{ext}"
 
 
+
+def _upgrade_sndup(url: str) -> str:
+    """sndup hands viewers http:// links; the same resource serves over
+    https, so upgrade sndup-hosted http links instead of rejecting them.
+    Only sndup.net (and subdomains — which only sndup can own) are
+    upgraded; every other http link keeps the https-only rejection in
+    _validate_hop. The upgraded URL still goes through full validation
+    (host allowlist, credential check, DNS pinning) afterwards."""
+    try:
+        parsed = urllib.parse.urlparse((url or "").strip())
+    except ValueError:
+        return url
+    if parsed.scheme.lower() != "http":
+        return url
+    host = (parsed.hostname or "").strip().lower()
+    if host != "sndup.net" and not host.endswith(".sndup.net"):
+        return url
+    netloc = ""
+    if parsed.username:
+        netloc += urllib.parse.quote(parsed.username, safe="")
+        if parsed.password:
+            netloc += ":" + urllib.parse.quote(parsed.password, safe="")
+        netloc += "@"
+    netloc += host
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    if port and port != 80:
+        netloc += f":{port}"
+    return urllib.parse.urlunparse(parsed._replace(scheme="https", netloc=netloc))
+
+
 def download_url(
     url: str,
     settings: dict,
@@ -260,6 +293,7 @@ def download_url(
             max_bytes = 5 * 1024 * 1024
     current = (url or "").strip()
     for _hop in range(_MAX_REDIRECTS + 1):
+        current = _upgrade_sndup(current)
         ok, err, ips, parsed = _validate_hop(current, settings, resolver=resolver)
         if not ok:
             raise IntakeError(err)

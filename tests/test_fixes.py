@@ -569,7 +569,7 @@ def test_account_wide_lockout_tier(data_dir):
 
 
 # ---------------------------------------------------------------------------
-# #11 CITB + length caps on bot/remote APIs
+# Length caps on bot/remote APIs (CITB disabled — external bot feature)
 # ---------------------------------------------------------------------------
 def _enable_remote(**extra):
     from app.config import set_settings
@@ -580,7 +580,7 @@ def _enable_remote(**extra):
     set_settings(base)
 
 
-def test_remote_citb_and_length_caps(data_dir):
+def test_remote_length_caps_citb_ignored(data_dir):
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -602,10 +602,10 @@ def test_remote_citb_and_length_caps(data_dir):
         done = poll_job(client, "citb-1", headers)
         assert done["status"] == "pending"
         row = wait_for_status(external_id="citb-1")
-        assert row["citb"] == 1
+        assert row["citb"] == 0  # CITB disabled: posted flag ignored
 
 
-def test_bot_citb_and_length_caps(data_dir):
+def test_bot_length_caps_citb_ignored(data_dir):
     from fastapi.testclient import TestClient
 
     from app.config import set_settings
@@ -627,7 +627,7 @@ def test_bot_citb_and_length_caps(data_dir):
         }, files={"file": ("b.mp3", tone_bytes(seconds=3), "audio/mpeg")}, headers=headers)
         assert resp.status_code == 200
         row = wait_for_status("bot-citb")
-        assert row["citb"] == 1
+        assert row["citb"] == 0  # CITB disabled: posted flag ignored
 
 
 # ---------------------------------------------------------------------------

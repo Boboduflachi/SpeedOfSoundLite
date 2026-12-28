@@ -8,6 +8,7 @@
   </div>
   <div class="page-actions">
     {% if modules.module_exports %}<a class="btn" href="/admin/exports">Exports</a>{% endif %}
+    {% if modules.module_spreadsheet %}<a class="btn" href="/admin/spreadsheet">Spreadsheet</a>{% endif %}
     <a class="btn" href="/admin/settings">Settings</a>
   </div>
 </div>
@@ -43,7 +44,7 @@
     <div class="review-head">
       <strong>{{ s.name }}</strong>
       <span class="badge {{ s.visibility }}">{{ s.visibility }}</span>
-      {% if s.citb %}<span class="badge pending">CITB</span>{% endif %}
+      
     </div>
     <div class="review-meta muted">
       <span>by <strong>{{ s.submitter }}</strong></span>
@@ -216,7 +217,7 @@
     <tbody>
       {% for s in recent %}
       <tr data-status="{{ s.status }}" data-search="{{ (s.name ~ ' ' ~ s.submitter ~ ' ' ~ (s.description or '')) | lower | e }}">
-        <td><strong>{{ s.name }}</strong>{% if s.citb %} <span class="badge pending">CITB</span>{% endif %}{% if s.description %}<br><span class="muted">{{ s.description[:50] }}{% if s.description|length > 50 %}…{% endif %}</span>{% endif %}{% if s.status == 'approved' %}<br><span class="cmd">{{ ('!' if s.visibility == 'public' else '#') ~ (s.command or s.name) }}</span>{% endif %}</td>
+        <td><strong>{{ s.name }}</strong>{% if s.description %}<br><span class="muted">{{ s.description[:50] }}{% if s.description|length > 50 %}…{% endif %}</span>{% endif %}{% if s.status == 'approved' %}<br><span class="cmd">{{ ('!' if s.visibility == 'public' else '#') ~ (s.command or s.name) }}</span>{% endif %}</td>
         <td>{{ s.submitter }}</td>
         <td>{{ s.visibility }}</td>
         <td><span class="badge {{ s.status }}">{{ s.status }}</span></td>

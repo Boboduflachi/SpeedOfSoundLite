@@ -70,7 +70,10 @@ def main() -> int:
                   "visibility": "private"},
             files={"file": ("bad.mp3", b"not audio at all" * 50, "audio/mpeg")},
         )
-        checks.append(("corrupt file flagged with error", resp.status_code == 200 and "error" in resp.text.lower()))
+        # Processing is asynchronous: the corrupt file is accepted for
+        # processing now and lands as an error row on the worker (polled
+        # below); the immediate response is the "being processed" flash.
+        checks.append(("corrupt file accepted for processing", resp.status_code == 200 and "being processed" in resp.text.lower()))
 
         # 3. database rows (background worker may still be finishing the
         # valid submission; the corrupt one lands as error synchronously

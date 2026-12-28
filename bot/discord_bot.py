@@ -92,7 +92,6 @@ def _format_submission(s: dict) -> str:
     file="Audio file (max 5 MB, up to 10 seconds is plenty)",
     visibility="public = anyone can trigger with !name · private = only you with #name",
     description="Describe the sound, and/or type out what is being said",
-    citb="Tick if this is a 'clip-it' style moment the streamer toggles (only if enabled on the site)",
 )
 async def submit_command(
     interaction: discord.Interaction,
@@ -101,7 +100,6 @@ async def submit_command(
     file: discord.Attachment,
     visibility: Visibility = "public",
     description: str = "",
-    citb: bool = False,
 ):
     await interaction.response.defer(ephemeral=True, thinking=True)
     if file.size > _max_bytes():
@@ -117,8 +115,6 @@ async def submit_command(
     form.add_field("description", description or "")
     form.add_field("visibility", visibility)
     form.add_field("discord_id", str(interaction.user.id))
-    if citb:
-        form.add_field("citb", "true")
     form.add_field(
         "file", data,
         filename=file.filename or "sound.mp3",
