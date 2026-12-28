@@ -75,6 +75,32 @@ DEFAULTS: Dict[str, str] = {
     "discord_admin_user_ids": "",      # comma-separated Discord user IDs allowed admin commands
     "discord_admin_api_token": "",     # separate secret for bot admin commands
 
+    # Deployment profile + module toggles (the full toolkit is modular:
+    # an admin enables only the functions their deployment needs).
+    "deployment_profile": "full",      # full | remote_backend | batch (preset shortcuts)
+    "module_public_form": "true",      # this site's own submit page form
+    "module_review": "true",           # admin review queue + web approve/reject
+    "module_exports": "true",          # exports page (DB files / ZIP bundles / layouts)
+    "module_spreadsheet": "true",      # spreadsheet recording sync
+    "module_bot_index": "true",        # Twitch bot index generation
+    "intake_upload_enabled": "true",   # direct file uploads
+    "intake_url_enabled": "false",     # pasted audio links (e.g. sndup.net)
+    "intake_url_hosts": "sndup.net",   # comma-separated allowed link hosts
+    "edit_tools_enabled": "true",      # manual trim/EQ/compression tools at approval
+
+    # Remote-backend mode: another site's submission page posts jobs here.
+    "remote_api_enabled": "false",
+    "remote_api_token": "",            # bearer token for /api/jobs/*
+    "remote_callback_url": "",         # their server receives signed webhooks here
+    "remote_callback_secret": "",      # HMAC secret for webhook signatures
+
+    # How submitter identity is established.
+    # typed = trust a typed Twitch username | twitch_oauth = this site's Twitch
+    # sign-in | trusted_assertion = their page already logged the user in with
+    # Twitch and signs an assertion we verify (remote jobs only).
+    "auth_mode": "typed",
+    "trusted_assertion_secret": "",
+
     # Security
     "session_ttl_days": "7",
     "login_max_attempts": "5",
@@ -83,6 +109,97 @@ DEFAULTS: Dict[str, str] = {
 
 # Keys the admin is allowed to edit from the settings form.
 EDITABLE_KEYS = set(DEFAULTS.keys())
+
+# ---------------------------------------------------------------------------
+# Deployment profiles: one-click presets over the module toggles above.
+# The full SpeedOfSound site is the default; `remote_backend` is the same
+# pipeline hosted separately from the streamer's own submission page;
+# `batch` trims the web UI down to processing + archiving. Choosing
+# "custom" keeps whatever the individual toggles say.
+# ---------------------------------------------------------------------------
+PROFILE_PRESETS: Dict[str, Dict[str, str]] = {
+    "full": {
+        "module_public_form": "true",
+        "module_review": "true",
+        "module_exports": "true",
+        "module_spreadsheet": "true",
+        "module_bot_index": "true",
+        "intake_upload_enabled": "true",
+        "intake_url_enabled": "false",
+        "edit_tools_enabled": "true",
+        "remote_api_enabled": "false",
+    },
+    "remote_backend": {
+        "module_public_form": "false",
+        "module_review": "true",
+        "module_exports": "true",
+        "module_spreadsheet": "false",
+        "module_bot_index": "false",
+        "intake_upload_enabled": "true",
+        "intake_url_enabled": "true",
+        "edit_tools_enabled": "true",
+        "remote_api_enabled": "true",
+    },
+    "batch": {
+        "module_public_form": "false",
+        "module_review": "false",
+        "module_exports": "true",
+        "module_spreadsheet": "false",
+        "module_bot_index": "false",
+        "intake_upload_enabled": "true",
+        "intake_url_enabled": "true",
+        "edit_tools_enabled": "true",
+        "remote_api_enabled": "true",
+    },
+}
+
+_MODULE_KEYS = (
+    "module_public_form",
+    "module_review",
+    "module_exports",
+    "module_spreadsheet",
+    "module_bot_index",
+    "intake_upload_enabled",
+    "intake_url_enabled",
+    "edit_tools_enabled",
+    "remote_api_enabled",
+    "discord_bot_enabled",
+)
+
+
+def setting_on(settings: dict, key: str, default: bool = False) -> bool:
+    """True when a settings dict/shorthand value is truthy ('1/true/yes/on')."""
+    if key not in settings:
+        return default
+    return str(settings.get(key, "")).strip().lower() in ("1", "true", "yes", "on")
+
+
+def apply_deployment_profile(settings: dict, profile: str) -> dict:
+    """Return a copy of `settings` with the profile preset applied.
+
+    Unknown/custom profiles return the dict unchanged (individual toggles
+    rule). The `deployment_profile` key itself is set to the chosen value.
+    """
+    merged = dict(settings)
+    preset = PROFILE_PRESETS.get((profile or "").strip().lower())
+    if preset:
+        merged.update(preset)
+        merged["deployment_profile"] = (profile or "").strip().lower()
+    return merged
+
+
+def effective_modules(settings: dict) -> Dict[str, bool]:
+    """Resolved on/off map for every toggleable module (defaults applied)."""
+    merged = dict(DEFAULTS)
+    merged.update(settings or {})
+    out: Dict[str, bool] = {}
+    for key in _MODULE_KEYS:
+        out[key] = setting_on(merged, key, DEFAULTS.get(key, "false") == "true")
+    # Back-compat: the bot-index module also respects its original switch.
+    out["module_bot_index"] = out["module_bot_index"] and setting_on(
+        merged, "bot_index_enabled", True
+    )
+    return out
 
 
 def data_dir() -> str:

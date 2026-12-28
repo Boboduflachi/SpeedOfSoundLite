@@ -37,7 +37,7 @@
   </a>
   <nav aria-label="Primary">
     <a class="nav-link{% if path == '/' %} current{% endif %}" href="/"{% if path == '/' %} aria-current="page"{% endif %}>Home</a>
-    <a class="btn primary btn-sm" href="/submit">Submit a sound</a>
+    {% if public_form_enabled %}<a class="btn primary btn-sm" href="/submit">Submit a sound</a>{% endif %}
     <a class="nav-link{% if path == '/faq' %} current{% endif %}" href="/faq"{% if path == '/faq' %} aria-current="page"{% endif %}>FAQ</a>
     {% if admin %}
       <a class="nav-link" href="/admin">Admin</a>
@@ -54,6 +54,7 @@
 {% if admin_area %}
 <div class="admin-shell">
   <aside class="admin-sidebar" aria-label="Admin workspace">
+    {% if modules.module_review %}
     <p class="side-title">Workflow</p>
     <a class="side-link{% if path == '/admin' %} active{% endif %}" href="/admin"{% if path == '/admin' %} aria-current="page"{% endif %}>
       <span class="side-ico" aria-hidden="true">
@@ -68,7 +69,9 @@
       </span>
       <span>All submissions<small>Search &amp; history</small></span>
     </a>
+    {% endif %}
 
+    {% if modules.module_exports %}
     <p class="side-title">Output</p>
     <a class="side-link{% if path == '/admin/exports' %} active{% endif %}" href="/admin/exports"{% if path == '/admin/exports' %} aria-current="page"{% endif %}>
       <span class="side-ico" aria-hidden="true">
@@ -82,6 +85,7 @@
       </span>
       <span>Generated files<small>Re-download past exports</small></span>
     </a>
+    {% endif %}
 
     <p class="side-title">Configure</p>
     <a class="side-link{% if path == '/admin/settings' %} active{% endif %}" href="/admin/settings"{% if path == '/admin/settings' %} aria-current="page"{% endif %}>
@@ -95,6 +99,8 @@
     <a class="side-link sub" href="/admin/settings#storage-settings">Storage</a>
     <a class="side-link sub" href="/admin/settings#spreadsheet-settings">Spreadsheet</a>
     <a class="side-link sub" href="/admin/settings#bot-settings">Twitch bot index</a>
+    <a class="side-link sub" href="/admin/settings#deployment-settings">Deployment &amp; modules</a>
+    <a class="side-link sub" href="/admin/settings#remote-settings">Remote backend</a>
     <a class="side-link sub" href="/admin/settings#discord-settings">Discord bot</a>
     <a class="side-link sub" href="/admin/settings#export-settings">Exports / ZIP</a>
     <a class="side-link sub" href="/admin/settings#security-settings">Security</a>
@@ -127,7 +133,7 @@
   <p><strong>SpeedOfSound</strong> — viewer-submitted sounds for the stream.</p>
   <nav aria-label="Footer">
     <a href="/">Home</a>
-    <a href="/submit">Submit a sound</a>
+    {% if public_form_enabled %}<a href="/submit">Submit a sound</a>{% endif %}
     <a href="/faq">FAQ</a>
     {% if admin %}
       <a href="/admin">Admin dashboard</a>

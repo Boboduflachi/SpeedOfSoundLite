@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Submit a sound</h1>
-    <p class="page-sub">Upload a clip up to {{ settings.max_duration_seconds }} seconds (max {{ settings.max_upload_mb }} MB). It will be checked, volume-matched and play-tested automatically, then reviewed before it goes live.</p>
+    <p class="page-sub">{% if intake_url_enabled %}Upload a clip or paste a link to one{% else %}Upload a clip{% endif %} up to {{ settings.max_duration_seconds }} seconds (max {{ settings.max_upload_mb }} MB). It will be checked, volume-matched and play-tested automatically, then reviewed before it goes live.</p>
   </div>
 </div>
 
@@ -41,6 +41,13 @@
     are tied to a real viewer identity. Signing in only asks Twitch who you are —
     nothing is posted on your behalf.</p>
     <a class="btn primary" href="/auth/twitch/login">Sign in with Twitch</a>
+  </section>
+  {% elif not public_form_enabled %}
+  <section class="card signin-card">
+    <h2>Submissions are handled elsewhere</h2>
+    <p class="muted">This deployment doesn't take submissions through its own page — sounds are
+    submitted on the partner site that runs the submission form, and this backend processes them from there.</p>
+    <a class="btn" href="/faq">Read the FAQ</a>
   </section>
   {% elif not submissions_open %}
   <section class="card signin-card">
@@ -87,12 +94,23 @@
       </label>
     </fieldset>
 
+    {% if intake_upload_enabled %}
     <div class="field">
-      <label for="file">Sound file <span class="req">*</span></label>
-      <input type="file" id="file" name="file" required
+      <label for="file">Sound file {% if not intake_url_enabled %}<span class="req">*</span>{% endif %}</label>
+      <input type="file" id="file" name="file" {% if not intake_url_enabled %}required{% endif %}
              accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm,.wma,.aiff">
       <small>Audio files only, up to the configured size limit. Clips longer than the limit are rejected with an error.</small>
     </div>
+    {% endif %}
+
+    {% if intake_url_enabled %}
+    <div class="field">
+      <label for="audio_url">…or paste a link to the sound</label>
+      <input type="url" id="audio_url" name="audio_url" maxlength="500"
+             placeholder="https://sndup.net/…">
+      <small>Already uploaded your clip somewhere (e.g. sndup.net) and have the link? Paste it here instead of uploading — we download it straight away and process it the same way. Only links from allowed hosts are accepted.</small>
+    </div>
+    {% endif %}
 
     {% if citb_enabled %}
     <label class="radio">

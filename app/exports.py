@@ -41,6 +41,10 @@ FIELDS: List[Tuple[str, str]] = [
     ("description", "Description"),
     ("visibility", "Visibility"),
     ("citb", "CITB"),
+    ("source", "Source"),
+    ("source_url", "Source URL"),
+    ("external_id", "External Job ID"),
+    ("edits_json", "Edits (JSON)"),
     ("status", "Status"),
     ("error", "Error"),
     ("review_note", "Review Note"),
@@ -69,7 +73,10 @@ FORMAT_MIME = {
 # Base columns shared by the default layout of every format.
 _BASE_COLUMNS = [
     c for c in FIELDS
-    if c[0] not in ("original_name", "file_key", "reviewed_by", "command", "citb")
+    if c[0] not in (
+        "original_name", "file_key", "reviewed_by", "command", "citb",
+        "source", "source_url", "external_id", "edits_json",
+    )
 ]
 DEFAULT_LAYOUTS: Dict[str, List[Tuple[str, str]]] = {
     fmt: list(_BASE_COLUMNS) for fmt in EXPORT_FORMATS

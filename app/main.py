@@ -12,10 +12,13 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, exports, processing, storage
+from . import auth, exports, intake, processing, storage
+from . import remote as remote_api
 from . import twitch as twitch_auth
 from .config import (
     EDITABLE_KEYS,
+    PROFILE_PRESETS,
+    effective_modules,
     ensure_defaults,
     get_all,
     resolve_path,
@@ -89,6 +92,15 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
     context.setdefault("request", request)
     context.setdefault("csrf", session["csrf_token"] if session else getattr(request.state, "csrf", ""))
     context.setdefault("admin", session)
+    try:
+        _settings = get_all()
+        _modules = effective_modules(_settings)
+        context.setdefault("modules", _modules)
+        context.setdefault("deployment_profile", _settings.get("deployment_profile", "full"))
+        context.setdefault("public_form_enabled", _modules["module_public_form"])
+    except Exception:  # noqa: BLE001 - nav flags are decorative if settings unavailable
+        context.setdefault("modules", {})
+        context.setdefault("public_form_enabled", True)
     if session:
         try:
             context.setdefault("admin_pending_count", processing.stats().get("pending", 0))
@@ -132,12 +144,20 @@ def _twitch_user(request: Request, settings: dict) -> Optional[str]:
 
 def _submit_context(request: Request) -> dict:
     settings = get_all()
+    modules = effective_modules(settings)
+    auth_mode = (settings.get("auth_mode") or "typed").strip().lower()
     return {
         "settings": settings,
-        "twitch_required": _setting_on(settings, "twitch_auth_required"),
+        "modules": modules,
+        "auth_mode": auth_mode,
+        "twitch_required": auth_mode == "twitch_oauth" or _setting_on(settings, "twitch_auth_required"),
         "twitch_user": _twitch_user(request, settings),
         "citb_enabled": _setting_on(settings, "citb_enabled"),
         "submissions_open": processing.submissions_open_now(settings),
+        "public_form_enabled": modules["module_public_form"],
+        "intake_upload_enabled": modules["intake_upload_enabled"],
+        "intake_url_enabled": modules["intake_url_enabled"],
+        "edit_tools_enabled": modules["edit_tools_enabled"],
     }
 
 
@@ -192,7 +212,8 @@ def submit(
     visibility: str = Form("public"),
     citb: Optional[str] = Form(None),
     csrf: str = Form(...),
-    file: UploadFile = File(...),
+    audio_url: str = Form(""),
+    file: Optional[UploadFile] = File(None),
 ):
     if not public_csrf_ok(request, csrf):
         return render(request, "submit.html", err="Your session expired — please try again.", **_submit_context(request))
@@ -217,16 +238,50 @@ def submit(
             **_submit_context(request),
         )
 
-    data = file.file.read(32 * 1024 * 1024)  # hard cap read; size validated below
+    modules = effective_modules(settings)
+    if not modules["module_public_form"]:
+        return render(
+            request, "submit.html",
+            err="This deployment takes submissions through the partner site's own submission page, not this form.",
+            **_submit_context(request),
+        )
+
+    try:
+        max_bytes = int(float(settings.get("max_upload_mb") or 5) * 1024 * 1024)
+    except ValueError:
+        max_bytes = 5 * 1024 * 1024
+    submitted_url = (audio_url or "").strip()
+    data: Optional[bytes] = None
+    filename = ""
+    source = "upload"
+    if submitted_url:
+        if not modules["intake_url_enabled"]:
+            return render(request, "submit.html", err="Link submissions are not enabled on this site — please upload the file instead.", **_submit_context(request))
+        source = "url"
+        try:
+            filename, data = intake.download_url(submitted_url, settings, max_bytes=max_bytes)
+        except intake.IntakeError as exc:
+            return render(request, "submit.html", err=str(exc), **_submit_context(request))
+    elif file is not None and (file.filename or ""):
+        if not modules["intake_upload_enabled"]:
+            return render(request, "submit.html", err="Direct uploads are not enabled on this site — please paste an audio link instead.", **_submit_context(request))
+        data = file.file.read(32 * 1024 * 1024)  # hard cap read; size validated below
+        filename = file.filename or "upload.bin"
+    else:
+        hint = "paste an audio link or choose a sound file" if modules["intake_url_enabled"] else "choose a sound file"
+        return render(request, "submit.html", err=f"Please {hint} to submit.", **_submit_context(request))
+
     row = processing.process_submission(
         name=name,
         submitter=submitter,
         description=description,
         visibility=visibility,
-        filename=file.filename or "upload.bin",
-        data=data,
+        filename=filename,
+        data=data or b"",
         settings=settings,
         citb=citb_on,
+        source=source,
+        source_url=submitted_url or None,
     )
 
     def _respond(response: HTMLResponse) -> HTMLResponse:
@@ -465,6 +520,7 @@ async def bot_admin_review(request: Request):
         gain_db = float(body.get("gain_db") or 0)
     except (TypeError, ValueError):
         return JSONResponse({"error": "gain_db must be a number."}, status_code=400)
+    edits = body.get("edits") if isinstance(body.get("edits"), dict) else None
     try:
         row = processing.review(
             int(submission_id),
@@ -474,10 +530,165 @@ async def bot_admin_review(request: Request):
             command=str(body["command"]) if body.get("command") else None,
             visibility=str(body["visibility"]) if body.get("visibility") else None,
             gain_db=gain_db,
+            edits=edits,
         )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse(_bot_summary(row))
+
+
+# ---------------------------------------------------------------------------
+# Remote-backend job API (another site's submission page -> this pipeline)
+# Server-to-server HTTPS + bearer token; signed webhook callbacks on
+# completion/review; polling by job_id; finished files fetched back over
+# the same authenticated API. See app/remote.py and the README.
+# ---------------------------------------------------------------------------
+def _remote_summary(row: dict) -> dict:
+    payload = remote_api.build_payload(row, "submission.status")
+    payload.pop("event", None)
+    return payload
+
+
+def _find_remote_job(job_id: str):
+    job_id = str(job_id or "").strip()
+    if not job_id:
+        return None
+    row = processing.get_by_external_id(job_id)
+    if row is not None:
+        return row
+    if job_id.isdigit():
+        with processing.get_conn() as conn:
+            found = conn.execute("SELECT * FROM submissions WHERE id = ?", (int(job_id),)).fetchone()
+        return dict(found) if found is not None else None
+    return None
+
+
+def _remote_guard(request: Request, settings: dict):
+    """Returns (error_payload, status_code) or (None, 200) when authorized."""
+    if not _setting_on(settings, "remote_api_enabled"):
+        return {"error": "The remote job API is disabled on this deployment."}, 403
+    if not _bot_token_ok(request, settings, "remote_api_token"):
+        return {"error": "Invalid remote API token."}, 401
+    return None, 200
+
+
+@app.post("/api/jobs")
+async def remote_create_job(request: Request):
+    settings = get_all()
+    error, status = _remote_guard(request, settings)
+    if error:
+        return JSONResponse(error, status_code=status)
+    if not processing.submissions_open_now(settings):
+        return JSONResponse(
+            {"error": "Submissions are currently closed. They only open during announced windows."},
+            status_code=403,
+        )
+    form = await request.form()
+
+    def field(*names, default=""):
+        for name in names:
+            value = form.get(name)
+            if value not in (None, ""):
+                return str(value)
+        return default
+
+    external_id = field("external_id", "job_id", "idempotency_key").strip() or None
+    modules = effective_modules(settings)
+
+    # Idempotent replay: same job id -> same job, no reprocessing.
+    if external_id:
+        existing = processing.get_by_external_id(external_id)
+        if existing is not None:
+            return JSONResponse(_remote_summary(existing))
+
+    auth_mode = (settings.get("auth_mode") or "typed").strip().lower()
+    submitter = field("twitch_username", "submitter").strip()
+    twitch_id = field("twitch_user_id").strip() or None
+    if auth_mode == "trusted_assertion":
+        ok, err = remote_api.verify_assertion(
+            settings.get("trusted_assertion_secret", ""),
+            field("twitch_login", "asserted_twitch_login"),
+            field("twitch_user_id"),
+            field("asserted_at", "assertion_timestamp", "timestamp"),
+            field("assertion_signature", "signature"),
+        )
+        if not ok:
+            return JSONResponse({"error": err}, status_code=401)
+        submitter = field("twitch_login", "asserted_twitch_login").strip().lower()
+
+    try:
+        max_bytes = int(float(settings.get("max_upload_mb") or 5) * 1024 * 1024)
+    except ValueError:
+        max_bytes = 5 * 1024 * 1024
+
+    submitted_url = field("audio_url", "url", "source_url").strip()
+    upload = form.get("file")
+    data = None
+    filename = ""
+    if submitted_url:
+        if not modules["intake_url_enabled"]:
+            return JSONResponse({"error": "URL intake is not enabled on this deployment."}, status_code=403)
+        try:
+            filename, data = intake.download_url(submitted_url, settings, max_bytes=max_bytes)
+        except intake.IntakeError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+    elif upload is not None and getattr(upload, "filename", ""):
+        if not modules["intake_upload_enabled"]:
+            return JSONResponse({"error": "Direct uploads are not enabled on this deployment."}, status_code=403)
+        data = upload.file.read(max_bytes + 1)
+        filename = upload.filename or "upload.bin"
+    else:
+        return JSONResponse({"error": "Provide either a file upload or an audio URL."}, status_code=400)
+
+    row = processing.process_submission(
+        name=field("name"),
+        submitter=submitter,
+        description=field("description"),
+        visibility=field("visibility", default="public"),
+        filename=filename,
+        data=data or b"",
+        settings=settings,
+        citb=False,
+        source="remote",
+        source_url=submitted_url or None,
+        external_id=external_id,
+        twitch_id=twitch_id,
+    )
+    return JSONResponse(_remote_summary(row))
+
+
+@app.get("/api/jobs/{job_id}")
+def remote_job_status(request: Request, job_id: str):
+    settings = get_all()
+    error, status = _remote_guard(request, settings)
+    if error:
+        return JSONResponse(error, status_code=status)
+    row = _find_remote_job(job_id)
+    if row is None:
+        return JSONResponse({"error": "Job not found."}, status_code=404)
+    return JSONResponse(_remote_summary(row))
+
+
+@app.get("/api/jobs/{job_id}/file")
+def remote_job_file(request: Request, job_id: str):
+    settings = get_all()
+    error, status = _remote_guard(request, settings)
+    if error:
+        return JSONResponse(error, status_code=status)
+    row = _find_remote_job(job_id)
+    if row is None or not row.get("file_key"):
+        return JSONResponse({"error": "No finished file for this job yet."}, status_code=404)
+    key = row["file_key"]
+    storer = storage.get_storage(settings)
+    if storer.is_local:
+        path = storer.local_path(key)
+        if path is None:
+            return JSONResponse({"error": "File not found."}, status_code=404)
+        ext = key.rsplit(".", 1)[-1].lower()
+        return FileResponse(path, media_type=_MEDIA_TYPES.get(ext, "audio/mpeg"), filename=key)
+    if row.get("file_url") and str(row["file_url"]).startswith("http"):
+        return RedirectResponse(url=row["file_url"], status_code=303)
+    return _serve_s3(key, settings)
 
 
 # ---------------------------------------------------------------------------
@@ -628,29 +839,31 @@ def admin_dashboard(request: Request, session=Depends(get_admin_session)):
 
 
 @app.post("/admin/review")
-def admin_review(
-    request: Request,
-    submission_id: int = Form(...),
-    action: str = Form(...),
-    note: str = Form(""),
-    command: str = Form(""),
-    command_visibility: str = Form(""),
-    gain_db: float = Form(0),
-    csrf: str = Form(...),
-):
+async def admin_review(request: Request):
     session, redirect = require_admin(request)
     if redirect:
         return redirect
-    if not auth.csrf_valid(session, csrf):
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
+    try:
+        submission_id = int(form.get("submission_id", "0") or 0)
+        gain_db = float(form.get("gain_db") or 0)
+    except (TypeError, ValueError):
+        return RedirectResponse(url="/admin?err=Invalid+review+values.", status_code=303)
     admin_row = auth.get_admin()
     admin_username = admin_row["username"] if admin_row else "admin"
     try:
+        edits = processing.edits_from_form(form) if _setting_on(get_all(), "edit_tools_enabled") else {}
         processing.review(
-            submission_id, action, note, admin_username,
-            command=command or None,
-            visibility=command_visibility or None,
+            submission_id,
+            str(form.get("action") or ""),
+            str(form.get("note") or ""),
+            admin_username,
+            command=str(form.get("command") or "") or None,
+            visibility=str(form.get("command_visibility") or "") or None,
             gain_db=gain_db,
+            edits=edits or None,
         )
     except ValueError as exc:
         return RedirectResponse(url=f"/admin?err={_quote(str(exc))}", status_code=303)
@@ -709,6 +922,20 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
                 updates[key] = str(int(updates[key]))
             except ValueError:
                 return RedirectResponse(url="/admin/settings?err=Invalid+numeric+value.", status_code=303)
+    # Deployment profile preset wins over the individual toggles submitted
+    # with it; choosing "custom" (auto-selected when a toggle changes in the
+    # browser) keeps the individual values as-is.
+    profile = str(updates.get("deployment_profile") or "custom").strip().lower()
+    if profile in PROFILE_PRESETS:
+        updates.update(PROFILE_PRESETS[profile])
+        updates["deployment_profile"] = profile
+    elif "deployment_profile" in updates:
+        updates["deployment_profile"] = "custom"
+    auth_mode = str(updates.get("auth_mode") or "typed").strip().lower()
+    if auth_mode not in ("typed", "twitch_oauth", "trusted_assertion"):
+        auth_mode = "typed"
+    if "auth_mode" in updates:
+        updates["auth_mode"] = auth_mode
     from .config import set_settings
     set_settings(updates)
     return RedirectResponse(url="/admin/settings?msg=Settings+saved.", status_code=303)

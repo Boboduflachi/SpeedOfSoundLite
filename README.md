@@ -182,11 +182,84 @@ Submissions & limits → *New submissions*, with optional auto open/close
 datetimes). When closed, the website form and the bot both refuse new
 submissions, while status checks keep working.
 
+## Modular pipeline & remote backend
+
+The audio engine is a standalone package (`soundpipeline/`) — stdlib +
+ffmpeg only — usable as a library or CLI inside this app or anywhere else:
+
+```bash
+python -m soundpipeline clip.wav --preset twitch                    # → clip.processed.mp3
+python -m soundpipeline clip.wav --preset twitch-loud --trim-end 8 \
+    --eq-high 2 --comp --limiter --fade-out-ms 300 --json            # full report as JSON
+```
+
+Presets: `twitch` (−20 LUFS/10s), `twitch-loud` (−16 LUFS), `youtube`
+(−14 LUFS/60s), `podcast` (−16 LUFS/mono/3600s). Spec flags override any
+preset value; edit flags (trim, silence trim, 3-band EQ, compression,
+limiter, gain, fades) are the same ones the review screen uses.
+
+**Deployment profiles & module toggles** (Settings → Deployment profile &
+modules): the full SpeedOfSound site is one preset; *Pipeline backend*
+and *Batch processor* presets trim it down, and every function — public
+form, review queue, exports, spreadsheet sync, bot index, file/URL
+intake, edit tools, Discord bot, Twitch sign-in, CITB, seasonal windows —
+can be switched individually. Disabled modules leave the admin navigation
+and stop running. Nothing is removed; it's configured per deployment.
+
+**Approval-time edit tools**: each review card has an *Edit tools*
+expander (trim, silence trim, EQ low/mid/high, compression
+threshold/ratio/attack/release, peak limiter, fades). Edits are
+non-destructive — the original upload is preserved, approval renders
+original + edits with the loudness normalization always as the final
+pass, and the browser preview covers gain/EQ/compression live.
+
+**URL intake**: enable pasted links (Settings → Deployment profile &
+modules → *Intake: pasted audio links*). Viewers who already hosted a
+clip on sndup.net etc. paste the link instead of uploading; it's
+downloaded immediately, HTTPS-only, from an admin allowlist of hosts
+(`intake_url_hosts`, e.g. `sndup.net` or `.sndup.net` for subdomains),
+streamed under the normal upload size cap, with every redirect
+re-validated and private/local network addresses refused (SSRF guard).
+
+**Remote backend mode** — for when the submission page lives on your
+existing site host and this pipeline runs elsewhere (e.g. a temporary
+VPS that only exists during submission windows):
+
+1. Settings → Deployment profile: choose **Pipeline backend**, generate a
+   **Remote API token**, and set the partner page's webhook URL + signing
+   secret under *Remote backend & identity*.
+2. The partner server (server-to-server HTTPS, `Authorization: Bearer
+   <token>`) posts jobs:
+   `POST /api/jobs` — multipart `name`, `twitch_username`, `description`,
+   `visibility`, optional `external_id` (your job id; replays are
+   idempotent), and either `file` or `audio_url`.
+3. Track completion by polling `GET /api/jobs/<job_id>` (your
+   `external_id` or our submission id), or receive signed webhooks:
+   `POST` JSON to your callback URL with header
+   `X-SpeedOfSound-Signature: sha256=<hex HMAC-SHA256 of the raw body>`
+   (events `submission.processed`, `submission.reviewed`). Polling stays
+   available as the reliable path; webhooks are best-effort.
+4. Fetch each finished file back with `GET /api/jobs/<job_id>/file` so
+   your host keeps the permanent copy. Before tearing the backend down,
+   take the end-of-window archive from **Exports & ZIP** (DB file +
+   sounds bundle) — the backend is disposable by design.
+5. **Identity**: if your page already logs viewers in with Twitch, pick
+   *Trusted assertion* instead of redoing OAuth. Your server signs
+   `twitch_login`, `twitch_user_id`, `asserted_at` (unix seconds) as hex
+   HMAC-SHA256 of `"login\nuser_id\ntimestamp"` under the shared
+   `trusted_assertion_secret` and sends those fields plus
+   `assertion_signature` with the job. We verify signature and a
+   5-minute freshness window; the asserted login becomes the submitter.
+
+The seasonal submission window, upload limits and loudness settings
+apply to remote jobs exactly as they do to the website and Discord bot.
+
 ## Development
 
 ```bash
-python -m pytest tests/ -q        # 24 tests: pipeline, auth, storage, spreadsheet, exports/ZIP, e2e, bot
-python scripts/smoke_test.py      # end-to-end smoke test (generates real audio)
+python -m pytest tests/ -q        # pipeline/engine, edits, intake, remote API, auth, storage, exports/ZIP, e2e, bot
+python soundpipeline/   standalone pipeline engine (library + CLI, see above)
+scripts/smoke_test.py      # end-to-end smoke test (generates real audio)
 ```
 
 ## Project layout
@@ -195,7 +268,9 @@ python scripts/smoke_test.py      # end-to-end smoke test (generates real audio)
 app/
   main.py          FastAPI routes (public site + admin + exports)
   processing.py    submission orchestration (validate → process → store → record)
-  audio.py         ffmpeg pipeline (probe, decode test, loudnorm, verify)
+  audio.py         shim re-exporting the standalone pipeline engine
+  intake.py        pasted-link intake (allowlist, SSRF guard, size caps)
+  remote.py        remote-job webhooks + trusted Twitch assertions
   storage.py       local / S3 storage backends
   spreadsheet.py   CSV / XLSX / Google Sheets / web-table backends
   exports.py       export formats, custom layouts, filters, ZIP bundles
@@ -208,6 +283,7 @@ app/
 bot/
   twitch_bot.py    optional standalone Twitch bot (!name / #name)
   discord_bot.py   optional DM-first Discord bot (submit / status)
+soundpipeline/   standalone pipeline engine (library + CLI, see above)
 scripts/smoke_test.py
 tests/
 data/              runtime data (gitignored): DB, staging, processed files,

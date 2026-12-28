@@ -25,6 +25,12 @@ CREATE TABLE IF NOT EXISTS submissions (
     citb INTEGER NOT NULL DEFAULT 0,    -- CITB checkbox on the submit form
     applied_gain_db REAL,               -- admin fine-tune gain applied on approve
     discord_id TEXT,                    -- Discord user ID when submitted via the bot
+    source TEXT NOT NULL DEFAULT 'upload',  -- upload | url | remote
+    source_url TEXT,                    -- original link when intake was by URL
+    external_id TEXT,                   -- job id assigned by the remote partner site
+    twitch_id TEXT,                     -- Twitch user id from a trusted assertion
+    original_key TEXT,                  -- storage key of the preserved raw upload
+    edits_json TEXT,                    -- admin edit settings applied at approval (JSON)
     created_at TEXT NOT NULL,
     reviewed_at TEXT,
     reviewed_by TEXT
@@ -97,6 +103,12 @@ _SUBMISSION_COLUMNS = {
     "citb": "INTEGER NOT NULL DEFAULT 0",
     "applied_gain_db": "REAL",
     "discord_id": "TEXT",
+    "source": "TEXT NOT NULL DEFAULT 'upload'",
+    "source_url": "TEXT",
+    "external_id": "TEXT",
+    "twitch_id": "TEXT",
+    "original_key": "TEXT",
+    "edits_json": "TEXT",
 }
 
 
@@ -111,6 +123,13 @@ def init_db() -> None:
         for column, definition in _SUBMISSION_COLUMNS.items():
             if column not in existing:
                 conn.execute(f"ALTER TABLE submissions ADD COLUMN {column} {definition}")
+        # Partial index for remote job ids — created after migration so
+        # upgrading an older database works (the column may not exist yet
+        # when the schema script above runs).
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_submissions_external "
+            "ON submissions(external_id) WHERE external_id IS NOT NULL AND external_id != ''"
+        )
 
 
 def now_iso() -> str:
