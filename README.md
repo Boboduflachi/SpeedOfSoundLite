@@ -2,16 +2,18 @@
 
 **Viewer clips go in. Stream-ready, level-matched sounds come out.**
 
-Nobody opens each file in an editor. Nobody retypes a spreadsheet at midnight.
-SpeedOfSound checks, fixes, records, and packages every submission
-automatically — a human only listens and clicks approve.
+Submissions can keep arriving through your existing site. SpeedOfSound takes
+over the work after submission: checking, processing, testing, recording, and
+packaging each clip automatically — work that was previously done by hand,
+clip by clip.
 
-| The old way | With SpeedOfSound |
-|---|---|
-| Clips arrive scattered in DMs and chat | Upload, pasted link, Discord DM, or API job — straight into one queue |
-| Open every clip, trim, normalize by ear, re-export | Two-pass loudness normalization (default **-20 LUFS**) and repair, verified before anyone hears it |
-| Broken files discovered live on stream | Full decode test up front; failures are flagged with the exact error |
-| Manual spreadsheet rows, renames, and zipping | Spreadsheet syncs itself; bot index and ZIP bundles generate themselves |
+- **Automated:** duration and decode checks, repair of broken encodings,
+  two-pass loudness normalization (default **-20 LUFS**), verification of the
+  output, and spreadsheet/index/export generation. Problems are recorded with
+  the exact error for the reviewer.
+- **Still human:** the admin listens in the review queue, assigns the final
+  `!`/`#` trigger, applies edits when needed, and approves or rejects —
+  exactly as before, just without the hand-processing in between.
 
 | | |
 |---|---|
