@@ -12,22 +12,7 @@
 {% set admin_area = admin and path in ['/admin', '/admin/exports', '/admin/settings'] %}
 <a class="skip-link" href="#main">Skip to content</a>
 
-{% if admin_area %}
-<header class="topbar">
-  <a class="brand" href="/admin">
-    <span class="brand-mark" aria-hidden="true">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="9" width="3.4" height="6" rx="1.7"/><rect x="10.3" y="4" width="3.4" height="16" rx="1.7"/><rect x="17.6" y="7" width="3.4" height="10" rx="1.7"/></svg>
-    </span>
-    <span>SpeedOfSound Admin<small>Review workspace</small></span>
-  </a>
-  <nav aria-label="Admin">
-    <a class="nav-link" href="/">View site</a>
-    <form method="post" action="/admin/logout" class="inline">
-      <button class="btn btn-sm" type="submit">Log out</button>
-    </form>
-  </nav>
-</header>
-{% else %}
+{% if not admin_area %}
 <header class="topbar">
   <a class="brand" href="/">
     <span class="brand-mark" aria-hidden="true">
@@ -54,6 +39,14 @@
 {% if admin_area %}
 <div class="admin-shell">
   <aside class="admin-sidebar" aria-label="Admin workspace">
+    <div class="side-brand">
+      <a class="brand-lockup" href="/admin">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="9" width="3.4" height="6" rx="1.7"/><rect x="10.3" y="4" width="3.4" height="16" rx="1.7"/><rect x="17.6" y="7" width="3.4" height="10" rx="1.7"/></svg>
+        </span>
+        <span class="side-brand-text">SpeedOfSound<small>Admin console</small></span>
+      </a>
+    </div>
     {% if modules.module_review %}
     <p class="side-title">Workflow</p>
     <a class="side-link{% if path == '/admin' %} active{% endif %}" href="/admin"{% if path == '/admin' %} aria-current="page"{% endif %}>
@@ -94,23 +87,25 @@
       </span>
       <span>Settings<small>Everything, grouped below</small></span>
     </a>
-    <a class="side-link sub" href="/admin/settings#audio-settings">Audio &amp; loudness</a>
-    <a class="side-link sub" href="/admin/settings#submission-settings">Submissions &amp; limits</a>
-    <a class="side-link sub" href="/admin/settings#storage-settings">Storage</a>
-    <a class="side-link sub" href="/admin/settings#spreadsheet-settings">Spreadsheet</a>
-    <a class="side-link sub" href="/admin/settings#bot-settings">Twitch bot index</a>
-    <a class="side-link sub" href="/admin/settings#deployment-settings">Deployment &amp; modules</a>
-    <a class="side-link sub" href="/admin/settings#remote-settings">Remote backend</a>
-    <a class="side-link sub" href="/admin/settings#discord-settings">Discord bot</a>
-    <a class="side-link sub" href="/admin/settings#export-settings">Exports / ZIP</a>
-    <a class="side-link sub" href="/admin/settings#security-settings">Security</a>
-    <div class="side-tip">
-      <strong>Workflow tip</strong>
-      Approve clips in the review queue, then generate a fresh export so the bot index and your database stay in sync.
+    <a class="side-link sub" href="/admin/settings#audio-settings"><span class="side-num">01</span>Audio pipeline</a>
+    <a class="side-link sub" href="/admin/settings#storage-settings"><span class="side-num">02</span>File storage</a>
+    <a class="side-link sub" href="/admin/settings#spreadsheet-settings"><span class="side-num">03</span>Spreadsheet</a>
+    <a class="side-link sub" href="/admin/settings#bot-settings"><span class="side-num">04</span>Bot index</a>
+    <a class="side-link sub" href="/admin/settings#submission-settings"><span class="side-num">05</span>Submissions &amp; limits</a>
+    <a class="side-link sub" href="/admin/settings#discord-settings"><span class="side-num">06</span>Discord bot</a>
+    <a class="side-link sub" href="/admin/settings#deployment-settings"><span class="side-num">07</span>Deployment profile &amp; modules</a>
+    <a class="side-link sub" href="/admin/settings#remote-settings"><span class="side-num">08</span>Remote backend &amp; identity</a>
+    <a class="side-link sub" href="/admin/settings#export-settings"><span class="side-num">09</span>Exports / ZIP</a>
+    <a class="side-link sub" href="/admin/settings#security-settings"><span class="side-num">10</span>Security</a>
+    <div class="side-foot">
+      {% if admin_username %}<p class="side-user">Signed in as <strong>{{ admin_username }}</strong></p>{% endif %}
+      <div class="side-actions">
+        <a class="btn btn-sm" href="/">View site</a>
+        <form method="post" action="/admin/logout" class="side-logout-form">
+          <button class="btn btn-sm" type="submit">Log out</button>
+        </form>
+      </div>
     </div>
-    <form method="post" action="/admin/logout" class="side-logout">
-      <button class="btn btn-block" type="submit">Log out</button>
-    </form>
   </aside>
 {% endif %}
 
@@ -125,7 +120,7 @@
 {% endif %}
 
 {% if admin_area %}
-<footer class="footer">
+<footer class="footer admin-foot">
   <p><strong>SpeedOfSound Admin</strong> — review queue, exports and settings.</p>
 </footer>
 {% else %}
@@ -142,6 +137,35 @@
     {% endif %}
   </nav>
 </footer>
+{% endif %}
+
+{% if admin_area %}
+<script>
+  (function () {
+    var links = {};
+    document.querySelectorAll(".admin-sidebar .side-link.sub").forEach(function (a) {
+      var id = (a.getAttribute("href") || "").split("#")[1];
+      if (id) links[id] = a;
+    });
+    var sections = Object.keys(links)
+      .map(function (id) { return document.getElementById(id); })
+      .filter(Boolean)
+      .map(function (el) { return el.closest("fieldset, section") || el; });
+    if (!sections.length || !("IntersectionObserver" in window)) return;
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        var legend = entry.target.querySelector("legend[id]");
+        var section = entry.target.querySelector("[id]");
+        var id = (legend && legend.id) || (section && section.id);
+        if (!id || !links[id]) return;
+        Object.values(links).forEach(function (a) { a.classList.remove("active"); });
+        links[id].classList.add("active");
+      });
+    }, { rootMargin: "-15% 0px -70% 0px" });
+    sections.forEach(function (s) { observer.observe(s); });
+  })();
+</script>
 {% endif %}
 
 {% if rejection_notice %}

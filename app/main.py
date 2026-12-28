@@ -103,6 +103,11 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
         context.setdefault("public_form_enabled", True)
     if session:
         try:
+            _admin_row = auth.get_admin()
+            context.setdefault("admin_username", _admin_row["username"] if _admin_row else "")
+        except Exception:  # noqa: BLE001 - sidebar label is decorative
+            context.setdefault("admin_username", "")
+        try:
             context.setdefault("admin_pending_count", processing.stats().get("pending", 0))
         except Exception:  # noqa: BLE001 - badge is decorative
             context.setdefault("admin_pending_count", 0)

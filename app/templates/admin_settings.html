@@ -12,10 +12,10 @@
   </div>
 </div>
 
-<form method="post" action="/admin/settings" class="form">
+<form method="post" action="/admin/settings" class="form settings-form">
   <input type="hidden" name="csrf" value="{{ csrf }}">
 
-  <fieldset class="card">
+  <fieldset class="card span2">
     <legend id="audio-settings">Audio pipeline</legend>
     <div class="grid-2">
       <div class="field">
@@ -136,7 +136,7 @@
     <p class="muted">Every submission is written to the spreadsheet with its status, error field and a playable link.</p>
   </fieldset>
 
-  <fieldset class="card">
+  <fieldset class="card span2">
     <legend id="bot-settings">Bot index</legend>
     <div class="grid-2">
       <div class="field">
@@ -154,7 +154,7 @@
     </div>
   </fieldset>
 
-  <fieldset class="card">
+  <fieldset class="card span2">
     <legend id="submission-settings">Submissions & limits</legend>
     <div class="grid-2">
       <div class="field">
@@ -224,7 +224,7 @@
     </div>
   </fieldset>
 
-  <fieldset class="card">
+  <fieldset class="card span2">
     <legend id="discord-settings">Discord bot</legend>
     <p class="section-sub" style="margin-bottom:16px;">
       The optional Discord bot (`bot/discord_bot.py`) is a stateless DM assistant: viewers submit sounds and check
@@ -283,7 +283,7 @@
     </div>
   </fieldset>
 
-  <fieldset class="card">
+  <fieldset class="card span2">
     <legend id="deployment-settings">Deployment profile &amp; modules</legend>
     <p class="section-sub" style="margin-bottom:16px;">
       SpeedOfSound is modular: pick a <strong>profile</strong> for one-click presets, then flip individual
@@ -373,7 +373,7 @@
     </div>
   </fieldset>
 
-  <fieldset class="card">
+  <fieldset class="card span2">
     <legend id="remote-settings">Remote backend &amp; identity</legend>
     <p class="section-sub" style="margin-bottom:16px;">
       For split hosting: the submission page lives on your existing site host (which already requires Twitch login),
