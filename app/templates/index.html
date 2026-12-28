@@ -16,6 +16,10 @@
   </div>
 </section>
 
+{% if not submissions_open %}
+<div class="notice-bar" style="margin-top:26px;"><strong>Submissions are currently closed.</strong> They only open during announced windows — usually once or twice a year. Status checks for already-submitted sounds still work in Discord DMs.</div>
+{% endif %}
+
 <section class="how">
   <h2>How it works</h2>
   <div class="steps-grid steps-grid-3">

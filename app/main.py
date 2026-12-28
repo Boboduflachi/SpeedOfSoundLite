@@ -1,6 +1,7 @@
 """FastAPI application: public submission site + admin review panel."""
 from __future__ import annotations
 
+import datetime
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -88,6 +89,11 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
     context.setdefault("request", request)
     context.setdefault("csrf", session["csrf_token"] if session else getattr(request.state, "csrf", ""))
     context.setdefault("admin", session)
+    if session:
+        try:
+            context.setdefault("admin_pending_count", processing.stats().get("pending", 0))
+        except Exception:  # noqa: BLE001 - badge is decorative
+            context.setdefault("admin_pending_count", 0)
     # Popup notice: if this visitor's latest submission was rejected and they
     # haven't been shown that rejection yet, attach it to the page once.
     notice_id = None
@@ -131,6 +137,7 @@ def _submit_context(request: Request) -> dict:
         "twitch_required": _setting_on(settings, "twitch_auth_required"),
         "twitch_user": _twitch_user(request, settings),
         "citb_enabled": _setting_on(settings, "citb_enabled"),
+        "submissions_open": processing.submissions_open_now(settings),
     }
 
 
@@ -167,7 +174,8 @@ def public_csrf_ok(request: Request, token: str) -> bool:
 # ---------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
-    return render(request, "index.html", settings=get_all())
+    settings = get_all()
+    return render(request, "index.html", settings=settings, submissions_open=processing.submissions_open_now(settings))
 
 
 @app.get("/submit", response_class=HTMLResponse)
@@ -201,6 +209,13 @@ def submit(
     if viewer:
         submitter = viewer  # the signed-in account is authoritative
     citb_on = (citb or "").strip().lower() in ("on", "true", "1") and _setting_on(settings, "citb_enabled")
+
+    if not processing.submissions_open_now(settings):
+        return render(
+            request, "submit.html",
+            err="Submissions are currently closed. They only open during announced windows — please check back on stream or in Discord.",
+            **_submit_context(request),
+        )
 
     data = file.file.read(32 * 1024 * 1024)  # hard cap read; size validated below
     row = processing.process_submission(
@@ -284,6 +299,185 @@ def twitch_logout(request: Request):
     response = RedirectResponse(url="/submit", status_code=303)
     response.delete_cookie(TWITCH_COOKIE, path="/")
     return response
+
+
+# ---------------------------------------------------------------------------
+# Discord bot API (scoped tokens; viewer endpoints + opt-in admin review)
+# The bot is a thin, stateless client — see bot/discord_bot.py.
+# ---------------------------------------------------------------------------
+def _bot_token_ok(request: Request, settings: dict, key: str = "discord_api_token") -> bool:
+    expected = (settings.get(key) or "").strip()
+    if not expected:
+        return False
+    supplied = (request.headers.get("X-SpeedOfSound-API-Token") or "").strip()
+    if not supplied:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            supplied = auth_header[7:].strip()
+    return bool(supplied) and secrets.compare_digest(supplied, expected)
+
+
+def _discord_rate_state(settings: dict, discord_id: str) -> str:
+    """Return a rate-limit error message for a Discord user, or '' if OK."""
+    rows = [
+        s for s in processing.get_submissions()
+        if str(s.get("discord_id") or "") == str(discord_id)
+    ]
+    try:
+        max_pending = int(settings.get("discord_max_pending") or 3)
+    except ValueError:
+        max_pending = 3
+    pending = sum(1 for s in rows if s.get("status") == "pending")
+    if max_pending > 0 and pending >= max_pending:
+        return "You already have the maximum number of sounds waiting for review. Please wait for those to be reviewed first."
+    try:
+        cooldown = int(settings.get("discord_cooldown_seconds") or 60)
+    except ValueError:
+        cooldown = 60
+    if cooldown > 0 and rows:
+        try:
+            last = datetime.datetime.fromisoformat(
+                str(rows[0].get("created_at") or "").replace("Z", "+00:00")
+            )
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=datetime.timezone.utc)
+            elapsed = (datetime.datetime.now(datetime.timezone.utc) - last).total_seconds()
+            if elapsed < cooldown:
+                return f"Please wait {int(cooldown - elapsed) + 1}s before submitting another sound."
+        except ValueError:
+            pass
+    return ""
+
+
+def _bot_summary(s: dict) -> dict:
+    command = s.get("command") or s.get("name") or ""
+    trigger = None
+    if s.get("status") == "approved":
+        trigger = ("!" if s.get("visibility") == "public" else "#") + command
+    return {
+        "id": s.get("id"),
+        "name": s.get("name"),
+        "command": command,
+        "trigger": trigger,
+        "visibility": s.get("visibility"),
+        "status": s.get("status"),
+        "review_note": s.get("review_note") if s.get("status") == "rejected" else None,
+        "error": s.get("error") or None,
+        "created_at": s.get("created_at"),
+    }
+
+
+@app.post("/api/bot/submit")
+async def bot_submit(
+    request: Request,
+    name: str = Form(...),
+    twitch_username: str = Form(...),
+    description: str = Form(""),
+    visibility: str = Form("public"),
+    discord_id: str = Form(...),
+    file: UploadFile = File(...),
+):
+    settings = get_all()
+    if not _setting_on(settings, "discord_bot_enabled"):
+        return JSONResponse({"error": "Discord submissions are disabled."}, status_code=403)
+    if not _bot_token_ok(request, settings):
+        return JSONResponse({"error": "Invalid bot token."}, status_code=401)
+    if not processing.submissions_open_now(settings):
+        return JSONResponse(
+            {"error": "Submissions are currently closed. They only open during announced windows."},
+            status_code=403,
+        )
+    rate_error = _discord_rate_state(settings, discord_id)
+    if rate_error:
+        return JSONResponse({"error": rate_error}, status_code=429)
+    try:
+        max_mb = float(settings.get("max_upload_mb") or 5)
+    except ValueError:
+        max_mb = 5.0
+    data = file.file.read(int(max_mb * 1024 * 1024) + 1)
+    row = processing.process_submission(
+        name=name,
+        submitter=twitch_username,
+        description=description,
+        visibility=visibility,
+        filename=file.filename or "upload.bin",
+        data=data,
+        settings=settings,
+        citb=False,
+        discord_id=str(discord_id),
+    )
+    return JSONResponse(_bot_summary(row))
+
+
+@app.get("/api/bot/status")
+def bot_status(request: Request, discord_id: str = "", name: str = "", twitch_username: str = ""):
+    settings = get_all()
+    if not _setting_on(settings, "discord_bot_enabled"):
+        return JSONResponse({"error": "Discord bot features are disabled."}, status_code=403)
+    if not _bot_token_ok(request, settings):
+        return JSONResponse({"error": "Invalid bot token."}, status_code=401)
+    rows = processing.get_submissions()
+    if discord_id:
+        rows = [s for s in rows if str(s.get("discord_id") or "") == str(discord_id)]
+    if twitch_username:
+        wanted = twitch_username.strip().lower()
+        rows = [s for s in rows if (s.get("submitter") or "").strip().lower() == wanted]
+    if name:
+        needle = name.strip().lower()
+        rows = [
+            s for s in rows
+            if needle in (s.get("name") or "").lower()
+            or needle in (s.get("command") or "").lower()
+        ]
+    return JSONResponse({"submissions": [_bot_summary(s) for s in rows[:10]]})
+
+
+@app.post("/api/bot/admin/review")
+async def bot_admin_review(request: Request):
+    settings = get_all()
+    if not _setting_on(settings, "discord_admin_commands_enabled"):
+        return JSONResponse({"error": "Discord admin commands are disabled."}, status_code=403)
+    if not _bot_token_ok(request, settings, "discord_admin_api_token"):
+        return JSONResponse({"error": "Invalid admin bot token."}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": "Expected a JSON body."}, status_code=400)
+    allowed_ids = {
+        x.strip() for x in str(settings.get("discord_admin_user_ids") or "").split(",") if x.strip()
+    }
+    admin_discord_id = str(body.get("discord_admin_id") or "")
+    if admin_discord_id not in allowed_ids:
+        return JSONResponse({"error": "This Discord account is not an approved admin."}, status_code=403)
+    submission_id = body.get("submission_id")
+    if not submission_id and body.get("name"):
+        wanted = processing.slugify(str(body["name"]))
+        for s in processing.get_submissions(status="pending"):
+            if s.get("name") == wanted or (s.get("command") or "") == wanted:
+                submission_id = s["id"]
+                break
+    if not submission_id:
+        return JSONResponse({"error": "No pending submission found."}, status_code=404)
+    action = str(body.get("action") or "")
+    if action not in ("approve", "reject"):
+        return JSONResponse({"error": "Action must be approve or reject."}, status_code=400)
+    try:
+        gain_db = float(body.get("gain_db") or 0)
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "gain_db must be a number."}, status_code=400)
+    try:
+        row = processing.review(
+            int(submission_id),
+            action,
+            str(body.get("note") or ""),
+            f"discord:{admin_discord_id}",
+            command=str(body["command"]) if body.get("command") else None,
+            visibility=str(body["visibility"]) if body.get("visibility") else None,
+            gain_db=gain_db,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse(_bot_summary(row))
 
 
 # ---------------------------------------------------------------------------
@@ -420,6 +614,7 @@ def _quote(text: str) -> str:
 def admin_dashboard(request: Request, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
+    settings = get_all()
     return render(
         request,
         "admin_dashboard.html",
@@ -427,6 +622,8 @@ def admin_dashboard(request: Request, session=Depends(get_admin_session)):
         errored=processing.get_submissions(status="error"),
         recent=processing.get_submissions(),
         stats=processing.stats(),
+        settings=settings,
+        submissions_open=processing.submissions_open_now(settings),
     )
 
 
@@ -505,7 +702,8 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
                     updates[key] = str(val)
             except ValueError:
                 return RedirectResponse(url="/admin/settings?err=Invalid+numeric+value.", status_code=303)
-    for key in ("session_ttl_days", "login_max_attempts", "login_lockout_minutes"):
+    for key in ("session_ttl_days", "login_max_attempts", "login_lockout_minutes",
+                "discord_cooldown_seconds", "discord_max_pending"):
         if key in updates:
             try:
                 updates[key] = str(int(updates[key]))

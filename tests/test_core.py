@@ -448,3 +448,147 @@ def test_approve_assigns_trigger_and_gain(data_dir):
         entry = next(s for s in client.get("/api/sounds.json").json()["sounds"] if s["name"] == "horn")
         assert entry["public"] is False
         assert entry["owner"] == "fan1"
+
+
+# ---------------------------------------------------------------------------
+# Seasonal submissions, 5 MB default, Discord bot API + admin gate
+# ---------------------------------------------------------------------------
+def test_default_upload_limit_is_5mb():
+    from app.config import DEFAULTS
+
+    assert DEFAULTS["max_upload_mb"] == "5"
+    assert DEFAULTS["discord_bot_enabled"] == "false"
+    assert DEFAULTS["discord_admin_commands_enabled"] == "false"
+    assert DEFAULTS["submissions_open"] == "true"
+
+
+def test_submissions_window_schedule():
+    from app.processing import submissions_open_now
+
+    assert submissions_open_now({"submissions_open": "true"}) is True
+    assert submissions_open_now({"submissions_open": "false"}) is False
+    assert submissions_open_now({
+        "submissions_open": "true", "submissions_opens_at": "2999-01-01T00:00",
+    }) is False
+    assert submissions_open_now({
+        "submissions_open": "true", "submissions_closes_at": "2000-01-01T00:00",
+    }) is False
+
+
+def test_submissions_closed_gate(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.config import set_settings
+    from app.database import get_conn
+    from app.main import app
+
+    set_settings({"submissions_open": "false"})
+    with TestClient(app, follow_redirects=False) as client:
+        page = client.get("/submit")
+        assert "Submissions are closed" in page.text
+        resp = _submit_sound(client, "closed-sound")
+        assert "closed" in resp.text.lower()
+        # FAQ / status surfaces stay available while closed.
+        assert client.get("/faq").status_code == 200
+    with get_conn() as conn:
+        assert conn.execute("SELECT 1 FROM submissions WHERE name = 'closed-sound'").fetchone() is None
+
+
+def _bot_submit(client, token="test-token-123", discord_id="777", name="bot-sound"):
+    return client.post(
+        "/api/bot/submit",
+        data={"name": name, "twitch_username": "fanx", "description": "d",
+              "visibility": "public", "discord_id": discord_id},
+        files={"file": ("b.mp3", tone_bytes(seconds=3), "audio/mpeg")},
+        headers={"X-SpeedOfSound-API-Token": token},
+    )
+
+
+def test_bot_api_submit_and_status(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.config import set_settings
+    from app.database import get_conn
+    from app.main import app
+
+    set_settings({
+        "discord_bot_enabled": "true",
+        "discord_api_token": "test-token-123",
+        "discord_cooldown_seconds": "0",
+        "discord_max_pending": "3",
+    })
+    with TestClient(app, follow_redirects=False) as client:
+        resp = _bot_submit(client, token="wrong-token")
+        assert resp.status_code == 401
+
+        resp = _bot_submit(client)
+        assert resp.status_code == 200
+        payload = resp.json()
+        assert payload["status"] == "pending"
+        assert payload["name"] == "bot-sound"
+
+        with get_conn() as conn:
+            row = conn.execute("SELECT discord_id FROM submissions WHERE name = 'bot-sound'").fetchone()
+        assert row["discord_id"] == "777"
+
+        resp = client.get(
+            "/api/bot/status", params={"discord_id": "777"},
+            headers={"X-SpeedOfSound-API-Token": "test-token-123"},
+        )
+        assert resp.status_code == 200
+        subs = resp.json()["submissions"]
+        assert len(subs) == 1 and subs[0]["name"] == "bot-sound"
+
+        # Closed intake blocks the bot too.
+        set_settings({"submissions_open": "false"})
+        assert _bot_submit(client, name="late-sound").status_code == 403
+        set_settings({"submissions_open": "true"})
+
+        # Pending cap blocks further submissions from the same Discord user.
+        set_settings({"discord_max_pending": "1"})
+        assert _bot_submit(client, name="extra-sound").status_code == 429
+
+
+def test_bot_admin_commands_gate(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.config import set_settings
+    from app.main import app
+
+    set_settings({
+        "discord_bot_enabled": "true",
+        "discord_api_token": "test-token-123",
+        "discord_cooldown_seconds": "0",
+        "discord_admin_api_token": "admin-token-123",
+        "discord_admin_user_ids": "999",
+    })
+    with TestClient(app, follow_redirects=False) as client:
+        resp = _bot_submit(client)
+        assert resp.status_code == 200
+        submission_id = resp.json()["id"]
+        headers = {"X-SpeedOfSound-API-Token": "admin-token-123"}
+
+        # Disabled by default -> 403 even with the right token.
+        resp = client.post(
+            "/api/bot/admin/review", headers=headers,
+            json={"action": "approve", "submission_id": submission_id, "discord_admin_id": "999"},
+        )
+        assert resp.status_code == 403
+
+        set_settings({"discord_admin_commands_enabled": "true"})
+        # Not on the approved admin list -> 403.
+        resp = client.post(
+            "/api/bot/admin/review", headers=headers,
+            json={"action": "approve", "submission_id": submission_id, "discord_admin_id": "111"},
+        )
+        assert resp.status_code == 403
+
+        # Approved admin + token -> works, trigger defaults to the sound name.
+        resp = client.post(
+            "/api/bot/admin/review", headers=headers,
+            json={"action": "approve", "submission_id": submission_id, "discord_admin_id": "999"},
+        )
+        assert resp.status_code == 200
+        payload = resp.json()
+        assert payload["status"] == "approved"
+        assert payload["trigger"] == "!bot-sound"

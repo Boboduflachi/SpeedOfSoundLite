@@ -42,6 +42,14 @@
     nothing is posted on your behalf.</p>
     <a class="btn primary" href="/auth/twitch/login">Sign in with Twitch</a>
   </section>
+  {% elif not submissions_open %}
+  <section class="card signin-card">
+    <h2>Submissions are closed</h2>
+    <p class="muted">Sound submissions only open during announced windows, usually once or twice a year.
+    When the next window opens it'll be announced on stream and in Discord.
+    Status checks for sounds you already submitted stay available in Discord DMs any time.</p>
+    <a class="btn" href="/faq">Read the FAQ</a>
+  </section>
   {% else %}
   <form class="card form" method="post" action="/submit" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">

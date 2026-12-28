@@ -16,7 +16,7 @@
   <input type="hidden" name="csrf" value="{{ csrf }}">
 
   <fieldset class="card">
-    <legend>Audio pipeline</legend>
+    <legend id="audio-settings">Audio pipeline</legend>
     <div class="grid-2">
       <div class="field">
         <label for="loudness_lufs" title="How loud every sound is made overall, measured the way ears hear it (LUFS). More negative = quieter. Drag the slider or type a value.">Target loudness (LUFS)</label>
@@ -59,24 +59,11 @@
           <option value="1" {% if settings.channels == '1' %}selected{% endif %}>Mono</option>
         </select>
       </div>
-      <div class="field">
-        <label for="max_duration_seconds">Max clip length (seconds)</label>
-        <input type="number" step="1" min="1" id="max_duration_seconds" name="max_duration_seconds" value="{{ settings.max_duration_seconds }}">
-      </div>
-      <div class="field">
-        <label for="max_upload_mb">Max upload size (MB)</label>
-        <input type="number" step="1" min="1" id="max_upload_mb" name="max_upload_mb" value="{{ settings.max_upload_mb }}">
-      </div>
-      <div class="field">
-        <label for="allowed_extensions">Allowed input types</label>
-        <input type="text" id="allowed_extensions" name="allowed_extensions" value="{{ settings.allowed_extensions }}">
-        <small>Comma-separated extensions, e.g. mp3,wav,m4a,ogg</small>
-      </div>
     </div>
   </fieldset>
 
   <fieldset class="card">
-    <legend>File storage</legend>
+    <legend id="storage-settings">File storage</legend>
     <div class="field">
       <label for="storage_backend">Storage backend</label>
       <select id="storage_backend" name="storage_backend">
@@ -118,7 +105,7 @@
   </fieldset>
 
   <fieldset class="card">
-    <legend>Spreadsheet</legend>
+    <legend id="spreadsheet-settings">Spreadsheet</legend>
     <div class="field">
       <label for="spreadsheet_backend">Spreadsheet backend</label>
       <select id="spreadsheet_backend" name="spreadsheet_backend">
@@ -150,7 +137,7 @@
   </fieldset>
 
   <fieldset class="card">
-    <legend>Bot index</legend>
+    <legend id="bot-settings">Bot index</legend>
     <div class="grid-2">
       <div class="field">
         <label for="bot_index_enabled">Enable bot index</label>
@@ -168,8 +155,41 @@
   </fieldset>
 
   <fieldset class="card">
-    <legend>Submissions</legend>
+    <legend id="submission-settings">Submissions & limits</legend>
     <div class="grid-2">
+      <div class="field">
+        <label for="submissions_open">New submissions</label>
+        <select id="submissions_open" name="submissions_open">
+          <option value="true" {% if settings.submissions_open == 'true' %}selected{% endif %}>Open</option>
+          <option value="false" {% if settings.submissions_open != 'true' %}selected{% endif %}>Closed</option>
+        </select>
+        <small>Master switch for intake (website, Discord bot and API). Close it outside submission windows — status checks and rejection notices keep working.</small>
+      </div>
+      <div class="field">
+        <label for="submissions_opens_at">Automatically open at (optional)</label>
+        <input type="datetime-local" id="submissions_opens_at" name="submissions_opens_at" value="{{ settings.submissions_opens_at }}">
+        <small>Leave blank for manual control with the switch above.</small>
+      </div>
+      <div class="field">
+        <label for="submissions_closes_at">Automatically close at (optional)</label>
+        <input type="datetime-local" id="submissions_closes_at" name="submissions_closes_at" value="{{ settings.submissions_closes_at }}">
+        <small>Leave blank for manual control with the switch above.</small>
+      </div>
+      <div class="field">
+        <label for="max_duration_seconds">Max clip length (seconds)</label>
+        <input type="number" step="1" min="1" id="max_duration_seconds" name="max_duration_seconds" value="{{ settings.max_duration_seconds }}">
+        <small>Shown on the submit page and FAQ automatically. Default 10.</small>
+      </div>
+      <div class="field">
+        <label for="max_upload_mb">Max upload size (MB)</label>
+        <input type="number" step="1" min="1" id="max_upload_mb" name="max_upload_mb" value="{{ settings.max_upload_mb }}">
+        <small>Default 5 MB — a 10-second clip fits easily, and it stays within Discord's free attachment limits.</small>
+      </div>
+      <div class="field">
+        <label for="allowed_extensions">Allowed input types</label>
+        <input type="text" id="allowed_extensions" name="allowed_extensions" value="{{ settings.allowed_extensions }}">
+        <small>Comma-separated extensions, e.g. mp3,wav,m4a,ogg. Listed on the FAQ automatically.</small>
+      </div>
       <div class="field">
         <label for="citb_enabled">CITB checkbox on submit form</label>
         <select id="citb_enabled" name="citb_enabled">
@@ -205,7 +225,66 @@
   </fieldset>
 
   <fieldset class="card">
-    <legend>Exports / ZIP</legend>
+    <legend id="discord-settings">Discord bot</legend>
+    <p class="section-sub" style="margin-bottom:16px;">
+      The optional Discord bot (`bot/discord_bot.py`) is a stateless DM assistant: viewers submit sounds and check
+      statuses there instead of the website. It runs wherever you deploy it (same server as this site, a free bot
+      host, anywhere with HTTPS access to this site) and talks to this site through the token below. It stores
+      nothing locally. See the README for setup.
+    </p>
+    <div class="grid-2">
+      <div class="field">
+        <label for="discord_bot_enabled">Discord bot API</label>
+        <select id="discord_bot_enabled" name="discord_bot_enabled">
+          <option value="false" {% if settings.discord_bot_enabled != 'true' %}selected{% endif %}>Disabled</option>
+          <option value="true" {% if settings.discord_bot_enabled == 'true' %}selected{% endif %}>Enabled</option>
+        </select>
+        <small>Enables the bot-facing API on this site. The bot process itself is deployed separately by you.</small>
+      </div>
+      <div class="field">
+        <label for="discord_api_token">Bot API token</label>
+        <div class="token-row">
+          <input type="password" id="discord_api_token" name="discord_api_token" value="{{ settings.discord_api_token }}" autocomplete="off">
+          <button type="button" class="btn btn-sm" data-gen-token="discord_api_token">Generate</button>
+        </div>
+        <small>Copy this into the bot's <code>SPEEDOFSOUND_API_TOKEN</code> environment variable. Scoped to submit + status only.</small>
+      </div>
+      <div class="field">
+        <label for="discord_cooldown_seconds">Submit cooldown per user (seconds)</label>
+        <input type="number" min="0" step="1" id="discord_cooldown_seconds" name="discord_cooldown_seconds" value="{{ settings.discord_cooldown_seconds }}">
+        <small>Minimum seconds between submissions from the same Discord account. Default 60.</small>
+      </div>
+      <div class="field">
+        <label for="discord_max_pending">Max pending per Discord user</label>
+        <input type="number" min="0" step="1" id="discord_max_pending" name="discord_max_pending" value="{{ settings.discord_max_pending }}">
+        <small>How many unreviewed sounds one Discord user may have queued. Default 3 (0 = unlimited).</small>
+      </div>
+      <div class="field">
+        <label for="discord_admin_commands_enabled">Discord admin commands</label>
+        <select id="discord_admin_commands_enabled" name="discord_admin_commands_enabled">
+          <option value="false" {% if settings.discord_admin_commands_enabled != 'true' %}selected{% endif %}>Disabled (recommended)</option>
+          <option value="true" {% if settings.discord_admin_commands_enabled == 'true' %}selected{% endif %}>Enabled for listed admins</option>
+        </select>
+        <small><strong>Risk:</strong> enabled, anyone with the admin bot token below *and* a listed Discord ID can approve/reject sounds from Discord DMs. Everything in this dashboard is already available here — only enable if you understand that trade-off, and rotate the admin token if in doubt.</small>
+      </div>
+      <div class="field">
+        <label for="discord_admin_user_ids">Admin Discord user IDs</label>
+        <input type="text" id="discord_admin_user_ids" name="discord_admin_user_ids" value="{{ settings.discord_admin_user_ids }}" placeholder="e.g. 123456789012345678, 234567890123456789">
+        <small>Comma-separated. Only these accounts (and only when admin commands are enabled) may review via Discord.</small>
+      </div>
+      <div class="field">
+        <label for="discord_admin_api_token">Admin bot API token</label>
+        <div class="token-row">
+          <input type="password" id="discord_admin_api_token" name="discord_admin_api_token" value="{{ settings.discord_admin_api_token }}" autocomplete="off">
+          <button type="button" class="btn btn-sm" data-gen-token="discord_admin_api_token">Generate</button>
+        </div>
+        <small>Separate secret for bot admin commands — copy into the bot's <code>DISCORD_ADMIN_API_TOKEN</code>. Keep it different from the viewer token above.</small>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="card">
+    <legend id="export-settings">Exports / ZIP</legend>
     <div class="grid-2">
       <div class="field">
         <label for="zip_extract_dir">ZIP extract directory</label>
@@ -231,7 +310,7 @@
   </fieldset>
 
   <fieldset class="card">
-    <legend>Security</legend>
+    <legend id="security-settings">Security</legend>
     <div class="grid-3">
       <div class="field">
         <label for="session_ttl_days">Session lifetime (days)</label>
@@ -273,6 +352,21 @@
     if (!target) return;
     slider.addEventListener("input", function () { target.value = slider.value; });
     target.addEventListener("input", function () { slider.value = target.value; });
+  });
+  document.querySelectorAll("[data-gen-token]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var field = document.getElementById(btn.getAttribute("data-gen-token"));
+      if (!field) return;
+      var bytes = new Uint8Array(32);
+      if (window.crypto && crypto.getRandomValues) {
+        crypto.getRandomValues(bytes);
+      } else {
+        for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+      }
+      field.value = Array.prototype.map.call(bytes, function (b) {
+        return b.toString(16).padStart(2, "0");
+      }).join("");
+    });
   });
 </script>
 {% endblock %}

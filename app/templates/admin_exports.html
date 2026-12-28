@@ -18,7 +18,7 @@
   create custom layouts below so exports match your database's column setup.
 </p>
 
-<section class="card">
+<section class="card" id="export-database">
   <h2 class="section-title"><span class="step-badge">1</span> Export database</h2>
   <p class="section-sub">Pick a format and layout, optionally filter, and download a fresh DB file.</p>
   <form method="post" action="/admin/exports/generate" class="form">
@@ -75,7 +75,7 @@
   </form>
 </section>
 
-<section class="card">
+<section class="card" id="zip-bundle">
   <h2 class="section-title"><span class="step-badge">2</span> ZIP bundle (sounds + DB file)</h2>
   <p class="muted">
     The ZIP contains the generated DB file plus every matching sound file, laid
@@ -151,7 +151,7 @@
   </form>
 </section>
 
-<section class="card">
+<section class="card" id="layouts">
   <h2 class="section-title"><span class="step-badge">3</span> Layouts</h2>
   <p class="section-sub">Default layouts ship with every format. Create your own column sets — pick fields, reorder them, rename headers, and optionally make yours the default.</p>
   <table class="table">
@@ -208,7 +208,7 @@
   </form>
 </section>
 
-<section class="card">
+<section class="card" id="generated-files">
   <h2 class="section-title"><span class="step-badge">4</span> Generated files</h2>
   <p class="section-sub">Everything you've generated so far, ready to re-download any time.</p>
   {% if files %}

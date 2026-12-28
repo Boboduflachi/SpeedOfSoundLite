@@ -15,6 +15,7 @@ appears in the spreadsheet so the admin can see it.
 """
 from __future__ import annotations
 
+import datetime
 import os
 import re
 import uuid
@@ -110,6 +111,7 @@ def process_submission(
     data: bytes,
     settings: Optional[dict] = None,
     citb: bool = False,
+    discord_id: Optional[str] = None,
 ) -> dict:
     """Run the full automated pipeline. Returns the created submission row."""
     settings = settings or get_all()
@@ -126,6 +128,7 @@ def process_submission(
             status="error",
             error="; ".join(errors),
             citb=1 if citb else 0,
+            discord_id=discord_id,
         )
 
     with get_conn() as conn:
@@ -164,6 +167,7 @@ def process_submission(
             duration_seconds=result["duration_seconds"],
             loudness_lufs=result["loudness_lufs"],
             citb=1 if citb else 0,
+            discord_id=discord_id,
         )
     except Exception as exc:  # noqa: BLE001 - surface any failure to the admin
         return _insert_row(
@@ -176,6 +180,7 @@ def process_submission(
             status="error",
             error=f"Processing failed: {exc}",
             citb=1 if citb else 0,
+            discord_id=discord_id,
         )
     finally:
         for path in (staged, processed):
@@ -367,6 +372,34 @@ def get_submissions(status: Optional[str] = None, visibility: Optional[str] = No
             query += " WHERE " + " AND ".join(clauses)
         query += " ORDER BY id DESC"
         return [dict(r) for r in conn.execute(query, args).fetchall()]
+
+
+def submissions_open_now(settings: Optional[dict] = None) -> bool:
+    """Whether new submissions are currently accepted.
+
+    Controlled by the `submissions_open` master switch plus optional
+    `submissions_opens_at` / `submissions_closes_at` ISO datetimes. Status
+    checks and notifications are unaffected — only intake closes.
+    """
+    settings = settings or get_all()
+    if str(settings.get("submissions_open", "true")).strip().lower() not in ("1", "true", "yes", "on"):
+        return False
+    now = datetime.datetime.now(datetime.timezone.utc)
+    for key, is_open_bound in (("submissions_opens_at", True), ("submissions_closes_at", False)):
+        raw = (settings.get(key) or "").strip()
+        if not raw:
+            continue
+        try:
+            bound = datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if bound.tzinfo is None:
+            bound = bound.replace(tzinfo=datetime.timezone.utc)
+        if is_open_bound and now < bound:
+            return False
+        if not is_open_bound and now > bound:
+            return False
+    return True
 
 
 def stats() -> dict:

@@ -1,4 +1,4 @@
-# 🔊 SpeedOfSound
+# SpeedOfSound
 
 Automated Twitch sound submission site. Fans submit short sound clips through a
 web form; the app automatically checks, volume-equalizes, converts, and
@@ -149,6 +149,39 @@ password-change form.
   storage directory (path-traversal safe); only stored files are served.
 - Put the site behind HTTPS (e.g. a reverse proxy) for production.
 
+## Discord bot (optional)
+
+`bot/discord_bot.py` is a thin, stateless, DM-first assistant for viewers:
+`/submit` sends a sound into the same review queue from Discord DMs, and
+`/status` reports pending/approved (with the final `!`/`#` trigger word) or
+rejected-with-reason. It stores nothing itself — it forwards everything to
+this site's bot API — so it can run on any host you choose (the same VPS as
+the site, a free bot host like Kerit, or split/standby arrangements; only
+one running instance per bot token at a time).
+
+Setup:
+
+1. In the admin panel → **Settings → Discord bot**: enable the bot API and
+   **Generate** an API token. Copy it into the bot host's
+   `SPEEDOFSOUND_API_TOKEN` environment variable.
+2. Create a Discord application/bot at https://discord.com/developers/applications
+   and set `DISCORD_BOT_TOKEN` in the bot host's environment (never commit it).
+3. Set `SPEEDOFSOUND_API_URL` to this site's public base URL (or
+   `http://127.0.0.1:8080` when both run on the same host).
+4. Install and run: `pip install -r bot/requirements-discord.txt && python bot/discord_bot.py`
+
+Anti-spam (configurable in Settings → Discord bot): per-user submission
+cooldown and a cap on pending submissions per Discord user. Admin commands
+(`/approve`, `/reject`) are **disabled by default**; enabling them requires
+the separate admin toggle, an admin API token, *and* an allowlist of Discord
+user IDs in Settings — see the warning there. Everything admin needs is
+already in the web dashboard.
+
+**Submission windows:** intake can be closed seasonally (Settings →
+Submissions & limits → *New submissions*, with optional auto open/close
+datetimes). When closed, the website form and the bot both refuse new
+submissions, while status checks keep working.
+
 ## Development
 
 ```bash
@@ -174,6 +207,7 @@ app/
   static/          CSS
 bot/
   twitch_bot.py    optional standalone Twitch bot (!name / #name)
+  discord_bot.py   optional DM-first Discord bot (submit / status)
 scripts/smoke_test.py
 tests/
 data/              runtime data (gitignored): DB, staging, processed files,

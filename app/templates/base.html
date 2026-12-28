@@ -54,25 +54,50 @@
 {% if admin_area %}
 <div class="admin-shell">
   <aside class="admin-sidebar" aria-label="Admin workspace">
-    <p class="side-title">Admin workspace</p>
+    <p class="side-title">Workflow</p>
     <a class="side-link{% if path == '/admin' %} active{% endif %}" href="/admin"{% if path == '/admin' %} aria-current="page"{% endif %}>
       <span class="side-ico" aria-hidden="true">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
       </span>
-      <span>Dashboard<small>Review queue &amp; submissions</small></span>
+      <span>Review queue<small>Approve / reject submissions</small></span>
+      {% if admin_pending_count %}<span class="count-badge side-count">{{ admin_pending_count }}</span>{% endif %}
     </a>
+    <a class="side-link" href="/admin#all-submissions">
+      <span class="side-ico" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg>
+      </span>
+      <span>All submissions<small>Search &amp; history</small></span>
+    </a>
+
+    <p class="side-title">Output</p>
     <a class="side-link{% if path == '/admin/exports' %} active{% endif %}" href="/admin/exports"{% if path == '/admin/exports' %} aria-current="page"{% endif %}>
       <span class="side-ico" aria-hidden="true">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
       </span>
-      <span>Exports<small>Database files &amp; ZIP bundles</small></span>
+      <span>Exports &amp; layouts<small>DB files &amp; ZIP bundles</small></span>
     </a>
+    <a class="side-link" href="/admin/exports#generated-files">
+      <span class="side-ico" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      </span>
+      <span>Generated files<small>Re-download past exports</small></span>
+    </a>
+
+    <p class="side-title">Configure</p>
     <a class="side-link{% if path == '/admin/settings' %} active{% endif %}" href="/admin/settings"{% if path == '/admin/settings' %} aria-current="page"{% endif %}>
       <span class="side-ico" aria-hidden="true">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg>
       </span>
-      <span>Settings<small>Audio, storage &amp; security</small></span>
+      <span>Settings<small>Everything, grouped below</small></span>
     </a>
+    <a class="side-link sub" href="/admin/settings#audio-settings">Audio &amp; loudness</a>
+    <a class="side-link sub" href="/admin/settings#submission-settings">Submissions &amp; limits</a>
+    <a class="side-link sub" href="/admin/settings#storage-settings">Storage</a>
+    <a class="side-link sub" href="/admin/settings#spreadsheet-settings">Spreadsheet</a>
+    <a class="side-link sub" href="/admin/settings#bot-settings">Twitch bot index</a>
+    <a class="side-link sub" href="/admin/settings#discord-settings">Discord bot</a>
+    <a class="side-link sub" href="/admin/settings#export-settings">Exports / ZIP</a>
+    <a class="side-link sub" href="/admin/settings#security-settings">Security</a>
     <div class="side-tip">
       <strong>Workflow tip</strong>
       Approve clips in the review queue, then generate a fresh export so the bot index and your database stay in sync.

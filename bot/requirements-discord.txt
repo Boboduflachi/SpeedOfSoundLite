@@ -1,0 +1,5 @@
+# Discord bot only (bot/discord_bot.py) — the website does not need these.
+# Install on the bot host:  pip install -r bot/requirements-discord.txt
+discord.py>=2.3
+# aiohttp ships as a discord.py dependency; pinned here for clarity.
+aiohttp>=3.9

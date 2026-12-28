@@ -24,7 +24,7 @@ DEFAULTS: Dict[str, str] = {
     "channels": "2",               # output channels (1 = mono, 2 = stereo)
     "output_format": "mp3",        # mp3 | wav | m4a
     "max_duration_seconds": "10",  # max clip length
-    "max_upload_mb": "25",         # max raw upload size
+    "max_upload_mb": "5",          # max raw upload size (a 10s clip fits easily)
     "allowed_extensions": "mp3,wav,m4a,aac,ogg,flac,opus,webm,wma,aiff,m4b",
 
     # Storage backend: local | s3
@@ -60,6 +60,20 @@ DEFAULTS: Dict[str, str] = {
     "twitch_client_id": "",
     "twitch_client_secret": "",
     "twitch_redirect_uri": "",         # blank = this site's /auth/twitch/callback
+
+    # Submission windows (submissions typically open only once or twice a year)
+    "submissions_open": "true",        # master switch for new submissions
+    "submissions_opens_at": "",        # optional ISO datetime; closed before this
+    "submissions_closes_at": "",       # optional ISO datetime; closed after this
+
+    # Discord bot (optional, DM-first; see bot/discord_bot.py)
+    "discord_bot_enabled": "false",
+    "discord_api_token": "",           # shared secret the bot presents to /api/bot/*
+    "discord_cooldown_seconds": "60",  # min seconds between submissions per Discord user
+    "discord_max_pending": "3",        # max pending submissions per Discord user
+    "discord_admin_commands_enabled": "false",
+    "discord_admin_user_ids": "",      # comma-separated Discord user IDs allowed admin commands
+    "discord_admin_api_token": "",     # separate secret for bot admin commands
 
     # Security
     "session_ttl_days": "7",

@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS submissions (
     command TEXT,                       -- admin-assigned trigger word (set on approve)
     citb INTEGER NOT NULL DEFAULT 0,    -- CITB checkbox on the submit form
     applied_gain_db REAL,               -- admin fine-tune gain applied on approve
+    discord_id TEXT,                    -- Discord user ID when submitted via the bot
     created_at TEXT NOT NULL,
     reviewed_at TEXT,
     reviewed_by TEXT
@@ -95,6 +96,7 @@ _SUBMISSION_COLUMNS = {
     "command": "TEXT",
     "citb": "INTEGER NOT NULL DEFAULT 0",
     "applied_gain_db": "REAL",
+    "discord_id": "TEXT",
 }
 
 
