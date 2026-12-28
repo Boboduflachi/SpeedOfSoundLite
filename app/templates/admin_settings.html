@@ -71,6 +71,13 @@
         <option value="s3" {% if settings.storage_backend == 's3' %}selected{% endif %}>S3-compatible cloud storage</option>
       </select>
     </div>
+    <div class="notice-bar" role="note">
+      <strong>Manual edits require Local storage.</strong>
+      If you choose S3-compatible storage, automatic processing still works, but hand edits made at
+      approval (trim, EQ, compression, limiter, fades) <strong>cannot be baked into the stored file</strong> —
+      approving with edits will error and the clip stays pending, and the loudness slider becomes
+      preview-only. Choose <strong>Local server storage</strong> if admins need to hand-edit clips during review.
+    </div>
     <div class="grid-2">
       <div class="field">
         <label for="storage_local_path">Local storage directory</label>
@@ -368,7 +375,7 @@
           <option value="true" {% if settings.edit_tools_enabled == 'true' %}selected{% endif %}>Enabled</option>
           <option value="false" {% if settings.edit_tools_enabled != 'true' %}selected{% endif %}>Disabled</option>
         </select>
-        <small>Trim, silence trim, 3-band EQ, compression, limiter and fades on each review card — rendered from the preserved original with loudnorm last.</small>
+        <small>Trim, silence trim, 3-band EQ, compression, limiter and fades on each review card — rendered from the preserved original with loudnorm last. <strong>Requires Local storage</strong> (see File storage above); with S3 these edits cannot be saved into the approved file.</small>
       </div>
     </div>
   </fieldset>
@@ -378,9 +385,13 @@
     <p class="section-sub" style="margin-bottom:16px;">
       For split hosting: the submission page lives on your existing site host (which already requires Twitch login),
       and this pipeline runs anywhere else — e.g. a temporary VPS that only exists during submission windows.
-      The partner page posts each sound to <code>POST /api/jobs</code> with the token below; finished files are
-      fetched back from <code>GET /api/jobs/&lt;job_id&gt;/file</code>, status can be polled at
-      <code>GET /api/jobs/&lt;job_id&gt;</code>, and signed webhooks announce processing/review outcomes.
+      The default integration is the job API below (<code>POST /api/jobs</code>, poll
+      <code>GET /api/jobs/&lt;job_id&gt;</code>, fetch <code>GET /api/jobs/&lt;job_id&gt;/file</code>, signed webhooks) —
+      but it is <strong>not set in stone</strong>. Configure the parts that suit the partner page:
+      which token header it sends, which webhook events (if any) it receives, whether it must send its own
+      job id (<code>external_id</code>), whether finished files are fetched via the API or handed back as a
+      direct URL, which intake it uses (uploads and/or pasted links, in Deployment profile &amp; modules),
+      and how submitter identity is established (below). Polling stays available whatever you choose.
       Full integration notes are in the README.
     </p>
     <div class="grid-2">
@@ -397,12 +408,50 @@
           <input type="password" id="remote_api_token" name="remote_api_token" value="{{ settings.remote_api_token }}" autocomplete="off">
           <button type="button" class="btn btn-sm" data-gen-token="remote_api_token">Generate</button>
         </div>
-        <small>Bearer token the partner server sends as <code>Authorization: Bearer …</code>. Server-to-server only — never expose it in browser code.</small>
+        <small>Shared secret the partner server presents on job calls. Server-to-server only — never expose it in browser code.</small>
+      </div>
+      <div class="field">
+        <label for="remote_auth_header">Token header the partner sends</label>
+        <select id="remote_auth_header" name="remote_auth_header">
+          <option value="either" {% if settings.remote_auth_header in ('either', '', None) %}selected{% endif %}>Either header (default)</option>
+          <option value="bearer" {% if settings.remote_auth_header == 'bearer' %}selected{% endif %}>Authorization: Bearer … only</option>
+          <option value="x_token" {% if settings.remote_auth_header == 'x_token' %}selected{% endif %}>X-SpeedOfSound-API-Token only</option>
+        </select>
+        <small>Pick whichever header the partner's server already sends. “Either” accepts both (original behaviour).</small>
+      </div>
+      <div class="field">
+        <label for="remote_require_external_id">Require the partner’s job id</label>
+        <select id="remote_require_external_id" name="remote_require_external_id">
+          <option value="false" {% if settings.remote_require_external_id != 'true' %}selected{% endif %}>Optional (default)</option>
+          <option value="true" {% if settings.remote_require_external_id == 'true' %}selected{% endif %}>Required — reject jobs without external_id</option>
+        </select>
+        <small>When required, every job must send <code>external_id</code> (or <code>job_id</code>/<code>idempotency_key</code>), making retries safely idempotent.</small>
+      </div>
+      <div class="field">
+        <label for="remote_file_delivery">Finished-file delivery</label>
+        <select id="remote_file_delivery" name="remote_file_delivery">
+          <option value="fetch" {% if settings.remote_file_delivery != 'url' %}selected{% endif %}>Fetch via API (default)</option>
+          <option value="url" {% if settings.remote_file_delivery == 'url' %}selected{% endif %}>Direct URL in the job payload</option>
+        </select>
+        <small><strong>Fetch:</strong> partner downloads each file from <code>GET /api/jobs/&lt;job_id&gt;/file</code>.
+        <strong>Direct URL:</strong> job/status payloads carry an absolute <code>file_url</code> the partner can GET itself (the fetch endpoint still works).</small>
       </div>
       <div class="field">
         <label for="remote_callback_url">Callback URL (their webhook endpoint)</label>
         <input type="text" id="remote_callback_url" name="remote_callback_url" value="{{ settings.remote_callback_url }}" placeholder="https://partner.example/webhooks/speedofsound">
-        <small>POSTed JSON events: <code>submission.processed</code> and <code>submission.reviewed</code>, signed with the secret below (<code>X-SpeedOfSound-Signature: sha256=…</code> over the raw body).</small>
+        <small>Signed JSON is POSTed here for the events selected below. Leave blank for polling-only integration.</small>
+      </div>
+      <div class="field">
+        <label for="remote_callback_events">Webhook events to send</label>
+        <select id="remote_callback_events" name="remote_callback_events">
+          <option value="both" {% if settings.remote_callback_events in ('both', '', None) %}selected{% endif %}>Both — processed + reviewed (default)</option>
+          <option value="processed" {% if settings.remote_callback_events == 'processed' %}selected{% endif %}>Processed only</option>
+          <option value="reviewed" {% if settings.remote_callback_events == 'reviewed' %}selected{% endif %}>Reviewed only</option>
+          <option value="none" {% if settings.remote_callback_events == 'none' %}selected{% endif %}>None (polling only)</option>
+        </select>
+        <small>Events: <code>submission.processed</code> and <code>submission.reviewed</code>, signed with the secret below
+        (<code>X-SpeedOfSound-Signature: sha256=…</code> over the raw body; jobs must carry an <code>external_id</code>).
+        Polling <code>GET /api/jobs/&lt;job_id&gt;</code> works regardless of this setting.</small>
       </div>
       <div class="field">
         <label for="remote_callback_secret">Callback signing secret</label>

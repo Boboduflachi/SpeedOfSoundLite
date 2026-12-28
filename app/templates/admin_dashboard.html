@@ -16,6 +16,10 @@
 <div class="notice-bar"><strong>Submissions are closed.</strong> Intake is off on the website and Discord bot right now — status checks and reviews still work. <a href="/admin/settings#submission-settings">Submission settings</a></div>
 {% endif %}
 
+{% if settings.storage_backend == 's3' %}
+<div class="notice-bar" role="note"><strong>S3 storage is on — manual edits will not save.</strong> Trim/EQ/compression/limiter/fades at approval cannot be baked into files stored in S3 (approving with edits will error), and the loudness slider is preview-only. <a href="/admin/settings#storage-settings">Switch to Local storage</a> if you need to hand-edit clips during review.</div>
+{% endif %}
+
 <section class="stats" aria-label="Submission counts">
   <div class="stat stat-pending"><span class="num">{{ stats.get('pending', 0) }}</span><span class="lbl">Pending review</span></div>
   <div class="stat stat-approved"><span class="num">{{ stats.get('approved', 0) }}</span><span class="lbl">Approved</span></div>

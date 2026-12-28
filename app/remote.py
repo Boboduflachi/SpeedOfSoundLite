@@ -91,7 +91,28 @@ def sign_body(secret: str, body: bytes) -> str:
     return hmac.new((secret or "").encode("utf-8"), body, hashlib.sha256).hexdigest()
 
 
-def build_payload(row: dict, event: str) -> dict:
+def file_delivery_mode(settings) -> str:
+    """How the partner retrieves the finished file: 'fetch' or 'url'."""
+    mode = str((settings or {}).get("remote_file_delivery") or "fetch").strip().lower()
+    return "url" if mode == "url" else "fetch"
+
+
+def callback_event_enabled(settings, event: str) -> bool:
+    """Whether a webhook for this event is enabled (default: both events)."""
+    raw = str((settings or {}).get("remote_callback_events") or "both").strip().lower()
+    if raw in ("", "both", "all"):
+        return True
+    if raw == "none":
+        return False
+    parts = {part.strip() for part in raw.replace(";", ",").split(",") if part.strip()}
+    if event == "submission.processed":
+        return "processed" in parts or "submission.processed" in parts
+    if event == "submission.reviewed":
+        return "reviewed" in parts or "submission.reviewed" in parts
+    return event in parts
+
+
+def build_payload(row: dict, event: str, settings=None) -> dict:
     """JSON body delivered to the partner site for a finished job/review."""
     command = row.get("command") or row.get("name") or ""
     trigger = None
@@ -108,6 +129,7 @@ def build_payload(row: dict, event: str) -> dict:
         "status": row.get("status"),
         "submitter": row.get("submitter"),
         "file_url": row.get("file_url"),
+        "file_delivery": file_delivery_mode(settings),
         "duration_seconds": row.get("duration_seconds"),
         "loudness_lufs": row.get("loudness_lufs"),
         "source": row.get("source"),
@@ -134,7 +156,9 @@ def send_callback(
     url = (settings.get("remote_callback_url") or "").strip()
     if not url or not row.get("external_id"):
         return False
-    body = json.dumps(build_payload(row, event), sort_keys=True).encode("utf-8")
+    if not callback_event_enabled(settings, event):
+        return False
+    body = json.dumps(build_payload(row, event, settings), sort_keys=True).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
         "X-SpeedOfSound-Event": event,

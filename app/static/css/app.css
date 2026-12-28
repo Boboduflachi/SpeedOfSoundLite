@@ -89,13 +89,6 @@ code {
   color: var(--text);
 }
 .brand:hover { text-decoration: none; }
-.brand-mark {
-  width: 36px; height: 36px; flex: none;
-  border-radius: 4px;
-  background: var(--primary);
-  display: grid; place-items: center;
-  color: #1c1308;
-}
 .brand small {
   display: block;
   font-family: var(--mono);

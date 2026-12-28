@@ -23,7 +23,14 @@ clip by clip.
 | **Submission page** | Built in — **or switched off, with your own site's page in front** |
 | **Inputs** | File upload · pasted audio link · `POST /api/jobs` · CLI batch files · **optional** Discord DM |
 | **Outputs** | Bot JSON index · spreadsheet (CSV/XLSX/Sheets/web) · CSV/XLSX/JSON/TSV + ZIP · finished file back via API — **layouts, columns, and paths fully configurable to match your database** |
-| **Configuration** | **63 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
+| **Configuration** | **67 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
+
+> **Storage warning — pick Local storage if you hand-edit clips.** Manual edits
+> at approval (trim, EQ, compression, limiter, fades) are rendered into the
+> approved file **only with Local server storage**. With S3-compatible
+> storage, automatic processing still works, but approving with edits errors
+> out and the loudness slider is preview-only — the stored file keeps its
+> automatically processed audio. See [Configuration](#configuration).
 
 ## Contents
 
@@ -111,8 +118,11 @@ The original upload is preserved; approving renders *original + edits* with
 loudness normalization always last, so edits never fight the loudness target.
 (Rejection reasons are shown back to the submitter.)
 
-> Edit rendering needs **local storage**. On S3 the loudness slider still
-> previews, but manual edits cannot be baked into the approved file.
+> **Manual edit rendering requires Local storage.** On S3, approving a clip
+> with trim/EQ/compression/limiter/fade edits errors and leaves it pending,
+> and the loudness slider only previews — the stored file keeps its
+> automatically processed audio either way. Use Local storage if admins
+> hand-edit during review.
 
 Viewers suggest a name and a `!`/`#` visibility; the admin's word is final.
 The web form also offers an optional **CITB** checkbox (when enabled in
@@ -155,6 +165,10 @@ VIEWERS ──▶ YOUR SITE's page ──▶ POST /api/jobs ──▶ SpeedOfSou
   `external_id` (retries never duplicate a job)
 - *Trusted assertion* mode: your page already logged the viewer in with
   Twitch, so it asserts that identity with one HMAC — no second OAuth flow
+- This job API is the **default** integration, not the only one: the partner
+  deployment chooses token header, webhook events, job-id requirement,
+  file-delivery mode, intake types, and identity mode in
+  Settings → Remote backend & identity (polling always works)
 - Full integration steps, auth, and webhook format:
   [Remote backend mode](#remote-backend-mode)
 
@@ -164,19 +178,19 @@ additional way in if you want one — site/API submissions never depend on it.
 
 ## Configuration
 
-**63 settings, all runtime admin settings** (Settings → `/admin/settings`,
+**67 settings, all runtime admin settings** (Settings → `/admin/settings`,
 stored in the database, applied immediately — no redeploys, no config files):
 
 | Panel | What it controls |
 |---|---|
 | **Audio pipeline** | Loudness target, true-peak ceiling, loudness range, output format/bitrate/sample rate/channels, max clip length, upload size cap, allowed input types |
-| **File storage** | Local directory or S3-compatible bucket (bucket, endpoint, region, keys, public base URL) |
+| **File storage** | Local directory or S3-compatible bucket (bucket, endpoint, region, keys, public base URL) — **manual approval edits require Local** (see warning at the top) |
 | **Spreadsheet** | Backend: CSV, XLSX, Google Sheets, or web table — plus paths/IDs |
 | **Bot index** | On/off and output path for the approved-sounds JSON index |
 | **Submissions & limits** | Seasonal open/close switch and datetimes, CITB toggle, Twitch sign-in requirement and OAuth credentials |
 | **Discord bot** | Bot API on/off, tokens, per-user cooldown and pending caps, admin-command toggle and allowlist |
 | **Deployment profile & modules** | Profile preset plus 10 individual module toggles (below) |
-| **Remote backend & identity** | Job API on/off, API token, webhook callback URL + signing secret, identity mode (typed username / Twitch OAuth / trusted assertion) |
+| **Remote backend & identity** | Job API on/off, API token + which header it arrives in, webhook URL/secret + which events are sent, whether the partner must send a job id, finished-file delivery (fetch vs direct URL), identity mode (typed username / Twitch OAuth / trusted assertion) |
 | **Exports / ZIP** | ZIP extract directory, ZIP audio subdirectory, DB file name, export directory |
 | **Security** | Session lifetime, login attempt limits, lockout duration, password change |
 
@@ -184,7 +198,8 @@ Defaults worth knowing: **-20 LUFS** target, **-1.5 dBFS** true peak, loudness
 range **11**, MP3 **192 kbps / 44.1 kHz / stereo**, max **10s** per clip,
 **5 MB** upload cap, spreadsheet = CSV, bot index **on**, submissions **open**,
 CITB **off**, Twitch sign-in **off**, URL intake **off** (allowlist default
-`sndup.net`), remote API **off**, Discord bot **off**.
+`sndup.net`), remote API **off** (when on: either token header, both webhook
+ events, partner job id optional, files fetched via the API), Discord bot **off**.
 
 ### Deployment profiles and module toggles
 
@@ -296,19 +311,24 @@ window, torn down afterwards.
 
 **Setup (this app):** Settings → Deployment profile: choose **Pipeline
 backend** (which switches the built-in public form off), enable the remote
-API, generate a **Remote API token**, and set the partner's webhook callback
-URL + signing secret under *Remote backend & identity* (leave the secret
-blank to sign with the API token itself).
+API, and generate a **Remote API token**. Then configure the integration to
+suit the partner page under *Remote backend & identity*: which token header
+it sends, whether it must include a job id, whether finished files are
+fetched via the API or handed back as a direct URL, which webhook events it
+receives (or polling only), and how identity is established. Defaults match
+the original pipeline (either header, both events, job id optional, fetch
+delivery). Set the partner's webhook callback URL + signing secret if
+webhooks are on (leave the secret blank to sign with the API token itself).
 
 **Jobs (partner server, server-to-server HTTPS):**
 
 | Part | Detail |
 |---|---|
-| Auth | `Authorization: Bearer <token>` (or `X-SpeedOfSound-API-Token`) on every call |
-| Create | `POST /api/jobs` — multipart: `name`, `twitch_username`, `description`, `visibility`, optional `external_id` (your job id; a replay returns the existing job instead of re-processing), and either `file` or `audio_url` |
+| Auth | The deployment's configured header: `Authorization: Bearer <token>`, `X-SpeedOfSound-API-Token`, or either (default) |
+| Create | `POST /api/jobs` — multipart: `name`, `twitch_username`, `description`, `visibility`, `external_id` (your job id; a replay returns the existing job instead of re-processing — required only if the deployment sets *Require the partner's job id*), and either `file` or `audio_url` (each can be disabled in deployment toggles) |
 | Track | `GET /api/jobs/<job_id>` — your `external_id` or our numeric submission id |
-| Fetch | `GET /api/jobs/<job_id>/file` — the finished sound, so your host keeps the permanent copy |
-| Push (optional) | Signed webhook JSON to your callback URL on `submission.processed` and `submission.reviewed` (jobs posted with an `external_id`), header `X-SpeedOfSound-Signature: sha256=<hex HMAC-SHA256 of the raw body>` (plus `X-SpeedOfSound-Event` / `-Job-ID` / `-Delivery`). Best-effort by design — polling stays available as the reliable path |
+| Fetch | Default: `GET /api/jobs/<job_id>/file` — the finished sound, so your host keeps the permanent copy. With *Direct URL* delivery, job/status payloads (and webhooks) instead carry an absolute `file_url` (`file_delivery: "url"`) the partner can GET directly; the fetch endpoint still works |
+| Push (optional) | Signed webhook JSON to your callback URL for the selected events — `submission.processed`, `submission.reviewed`, both (default), or none/polling-only (jobs must carry an `external_id`), header `X-SpeedOfSound-Signature: sha256=<hex HMAC-SHA256 of the raw body>` (plus `X-SpeedOfSound-Event` / `-Job-ID` / `-Delivery`). Best-effort by design — polling stays available as the reliable path |
 
 **Identity:** if your page already logs viewers in with Twitch, choose
 *Trusted assertion* instead of redoing OAuth. Your server signs
@@ -399,7 +419,7 @@ app/
   exports.py       export formats, custom layouts, filters, ZIP bundles
   indexing.py      bot-ready JSON index generation
   auth.py          password hashing, sessions, CSRF, rate limiting
-  config.py        settings defaults (63) + deployment profiles/modules
+  config.py        settings defaults (67) + deployment profiles/modules
   database.py      SQLite schema and helpers
   templates/       Jinja2 UI
   static/          CSS

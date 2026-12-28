@@ -93,6 +93,11 @@ DEFAULTS: Dict[str, str] = {
     "remote_api_token": "",            # bearer token for /api/jobs/*
     "remote_callback_url": "",         # their server receives signed webhooks here
     "remote_callback_secret": "",      # HMAC secret for webhook signatures
+    # Partner-integration choices (defaults preserve the original pipeline):
+    "remote_auth_header": "either",    # either | bearer | x_token
+    "remote_callback_events": "both",  # both | processed | reviewed | none
+    "remote_require_external_id": "false",  # true = partner must send a job id
+    "remote_file_delivery": "fetch",   # fetch (GET .../file) | url (direct file_url in payload)
 
     # How submitter identity is established.
     # typed = trust a typed Twitch username | twitch_oauth = this site's Twitch

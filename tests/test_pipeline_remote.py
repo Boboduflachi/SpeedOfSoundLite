@@ -463,6 +463,84 @@ def test_webhook_signing_and_send():
     assert send_callback(row, {}, opener=opener) is False
 
 
+def test_remote_integration_options(data_dir):
+    """Partner choices: token header mode, required external_id, URL delivery."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    _remote_settings(
+        remote_auth_header="bearer",
+        remote_require_external_id="true",
+        remote_file_delivery="url",
+    )
+    with TestClient(app, follow_redirects=False) as client:
+        # Bearer-only mode rejects the X- token header.
+        resp = client.post(
+            "/api/jobs",
+            data={
+                "name": "opt-sound", "twitch_username": "fanx",
+                "description": "", "visibility": "public",
+                "external_id": "opt-xheader",
+            },
+            files={"file": ("r.mp3", tone_bytes(seconds=3), "audio/mpeg")},
+            headers={"X-SpeedOfSound-API-Token": "remote-token-123"},
+        )
+        assert resp.status_code == 401
+
+        # Required external_id: jobs without one are refused.
+        resp = _job_submit(client, external_id="")
+        assert resp.status_code == 400
+        assert "external_id" in resp.json()["error"]
+
+        # Bearer auth works; URL delivery returns an absolute file_url.
+        resp = _job_submit(client, external_id="opt-job-1")
+        assert resp.status_code == 200, resp.text
+        payload = resp.json()
+        assert payload["file_delivery"] == "url"
+        assert payload["file_url"].startswith("http://testserver/files/")
+
+        headers = {"Authorization": "Bearer remote-token-123"}
+        status = client.get("/api/jobs/opt-job-1", headers=headers)
+        assert status.status_code == 200
+        assert status.json()["file_delivery"] == "url"
+        assert status.json()["file_url"].startswith("http://testserver/files/")
+
+
+def test_remote_callback_event_selection():
+    """Webhook events are selectable; 'none' disables pushes (polling remains)."""
+    from app.remote import send_callback
+
+    row = {
+        "id": 7, "external_id": "job-9", "name": "horn", "command": "horn2",
+        "visibility": "public", "status": "approved", "submitter": "fan",
+        "file_url": "/files/horn.mp3", "duration_seconds": 3.0,
+        "loudness_lufs": -20.0, "source": "remote", "source_url": None,
+        "error": "", "review_note": None, "created_at": "now",
+        "reviewed_at": "later",
+    }
+    calls = []
+
+    def opener(request, timeout=0):
+        calls.append(request.full_url)
+        return _StreamResp(b"ok", status=200)
+
+    base = {
+        "remote_callback_url": "https://partner.example/hook",
+        "remote_callback_secret": "s3cret",
+        "remote_api_token": "tok",
+    }
+    reviewed_only = {**base, "remote_callback_events": "reviewed"}
+    assert send_callback(row, reviewed_only, event="submission.processed", opener=opener) is False
+    assert calls == []
+    assert send_callback(row, reviewed_only, event="submission.reviewed", opener=opener) is True
+    assert len(calls) == 1
+
+    none = {**base, "remote_callback_events": "none"}
+    assert send_callback(row, none, event="submission.reviewed", opener=opener) is False
+    assert len(calls) == 1
+
+
 # ---------------------------------------------------------------------------
 # Public form: URL intake + module gate; review edit tools render
 # ---------------------------------------------------------------------------

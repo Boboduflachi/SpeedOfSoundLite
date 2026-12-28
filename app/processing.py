@@ -176,6 +176,8 @@ def _notify_remote(row: dict, settings: dict, event: str) -> None:
         return
     if not (settings.get("remote_callback_url") or "").strip():
         return
+    if not remote.callback_event_enabled(settings, event):
+        return
     snapshot = dict(row)
 
     def _send():

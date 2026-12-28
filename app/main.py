@@ -365,16 +365,32 @@ def twitch_logout(request: Request):
 # Discord bot API (scoped tokens; viewer endpoints + opt-in admin review)
 # The bot is a thin, stateless client — see bot/discord_bot.py.
 # ---------------------------------------------------------------------------
-def _bot_token_ok(request: Request, settings: dict, key: str = "discord_api_token") -> bool:
-    expected = (settings.get(key) or "").strip()
+def _token_ok(request: Request, expected: str, header_mode: str = "either") -> bool:
+    """Check a shared-secret token presented in the configured header(s).
+
+    Modes: "either" (X-SpeedOfSound-API-Token or Authorization: Bearer,
+    the original behaviour), "bearer" only, or "x_token" only.
+    """
+    expected = (expected or "").strip()
     if not expected:
         return False
-    supplied = (request.headers.get("X-SpeedOfSound-API-Token") or "").strip()
-    if not supplied:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.lower().startswith("bearer "):
-            supplied = auth_header[7:].strip()
+    mode = str(header_mode or "either").strip().lower()
+    x_token = (request.headers.get("X-SpeedOfSound-API-Token") or "").strip()
+    bearer = ""
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        bearer = auth_header[7:].strip()
+    if mode in ("bearer", "authorization", "authorization_bearer"):
+        supplied = bearer
+    elif mode in ("x_token", "x-token", "x", "header"):
+        supplied = x_token
+    else:
+        supplied = x_token or bearer
     return bool(supplied) and secrets.compare_digest(supplied, expected)
+
+
+def _bot_token_ok(request: Request, settings: dict, key: str = "discord_api_token") -> bool:
+    return _token_ok(request, settings.get(key, ""), "either")
 
 
 def _discord_rate_state(settings: dict, discord_id: str) -> str:
@@ -548,9 +564,16 @@ async def bot_admin_review(request: Request):
 # completion/review; polling by job_id; finished files fetched back over
 # the same authenticated API. See app/remote.py and the README.
 # ---------------------------------------------------------------------------
-def _remote_summary(row: dict) -> dict:
-    payload = remote_api.build_payload(row, "submission.status")
+def _remote_summary(row: dict, request: Request = None) -> dict:
+    settings = get_all()
+    payload = remote_api.build_payload(row, "submission.status", settings)
     payload.pop("event", None)
+    # "url" delivery: hand back an absolute file_url the partner can GET
+    # directly, instead of expecting them to call /api/jobs/<id>/file.
+    if remote_api.file_delivery_mode(settings) == "url" and request is not None:
+        file_url = payload.get("file_url") or ""
+        if file_url.startswith("/"):
+            payload["file_url"] = str(request.base_url).rstrip("/") + file_url
     return payload
 
 
@@ -572,7 +595,11 @@ def _remote_guard(request: Request, settings: dict):
     """Returns (error_payload, status_code) or (None, 200) when authorized."""
     if not _setting_on(settings, "remote_api_enabled"):
         return {"error": "The remote job API is disabled on this deployment."}, 403
-    if not _bot_token_ok(request, settings, "remote_api_token"):
+    if not _token_ok(
+        request,
+        settings.get("remote_api_token", ""),
+        settings.get("remote_auth_header") or "either",
+    ):
         return {"error": "Invalid remote API token."}, 401
     return None, 200
 
@@ -598,13 +625,18 @@ async def remote_create_job(request: Request):
         return default
 
     external_id = field("external_id", "job_id", "idempotency_key").strip() or None
+    if _setting_on(settings, "remote_require_external_id") and not external_id:
+        return JSONResponse(
+            {"error": "external_id is required on this deployment (send your job id for idempotent retries)."},
+            status_code=400,
+        )
     modules = effective_modules(settings)
 
     # Idempotent replay: same job id -> same job, no reprocessing.
     if external_id:
         existing = processing.get_by_external_id(external_id)
         if existing is not None:
-            return JSONResponse(_remote_summary(existing))
+            return JSONResponse(_remote_summary(existing, request))
 
     auth_mode = (settings.get("auth_mode") or "typed").strip().lower()
     submitter = field("twitch_username", "submitter").strip()
@@ -659,7 +691,7 @@ async def remote_create_job(request: Request):
         external_id=external_id,
         twitch_id=twitch_id,
     )
-    return JSONResponse(_remote_summary(row))
+    return JSONResponse(_remote_summary(row, request))
 
 
 @app.get("/api/jobs/{job_id}")
@@ -671,7 +703,7 @@ def remote_job_status(request: Request, job_id: str):
     row = _find_remote_job(job_id)
     if row is None:
         return JSONResponse({"error": "Job not found."}, status_code=404)
-    return JSONResponse(_remote_summary(row))
+    return JSONResponse(_remote_summary(row, request))
 
 
 @app.get("/api/jobs/{job_id}/file")
@@ -941,6 +973,20 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
         auth_mode = "typed"
     if "auth_mode" in updates:
         updates["auth_mode"] = auth_mode
+    # Partner-integration enums: fall back to the original pipeline's choices.
+    _enum_defaults = {
+        "remote_auth_header": ("either", {"either", "bearer", "x_token"}),
+        "remote_callback_events": ("both", {"both", "processed", "reviewed", "none"}),
+        "remote_file_delivery": ("fetch", {"fetch", "url"}),
+    }
+    for _key, (_fallback, _allowed) in _enum_defaults.items():
+        if _key in updates:
+            _val = str(updates[_key] or "").strip().lower()
+            updates[_key] = _val if _val in _allowed else _fallback
+    if "remote_require_external_id" in updates:
+        updates["remote_require_external_id"] = (
+            "true" if _setting_on(updates, "remote_require_external_id") else "false"
+        )
     from .config import set_settings
     set_settings(updates)
     return RedirectResponse(url="/admin/settings?msg=Settings+saved.", status_code=303)
