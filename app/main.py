@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from typing import Optional, Tuple
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -35,6 +35,56 @@ SEEN_REJECTION_COOKIE = "soundtst_seen_rejection"  # last rejection id shown as 
 TWITCH_COOKIE = "soundtst_twitch_user"
 TWITCH_STATE_COOKIE = "soundtst_twitch_state"
 
+def _cookie_secure(request: Request) -> bool:
+    """Set the Secure flag on cookies whenever this request arrived over
+    HTTPS (directly or via a trusted X-Forwarded-Proto)."""
+    if request.url.scheme == "https":
+        return True
+    proto = (request.headers.get("x-forwarded-proto") or "").strip().lower()
+    return proto == "https"
+
+
+def _base_url(request: Request, settings: dict) -> str:
+    """Canonical public base URL for generated absolute URLs.
+
+    Uses the `site_base_url` setting when configured (the right answer
+    behind proxies); otherwise derives from the current request.
+    """
+    configured = (settings.get("site_base_url") or "").strip().rstrip("/")
+    if configured:
+        return configured
+    return str(request.base_url).rstrip("/")
+
+
+def _read_capped(stream, cap: int) -> tuple[bytes, bool]:
+    """Read at most cap+1 bytes from an upload stream in chunks.
+    Returns (data, exceeded_cap). Bounds memory on unauthenticated
+    uploads regardless of the configured limit."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = stream.read(min(64 * 1024, cap + 1 - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > cap:
+            return b"".join(chunks), True
+    return b"".join(chunks), False
+
+
+def _field_too_long(name: str, submitter: str, description: str) -> str:
+    """Length guard shared by bot/remote APIs (the web form's caps are
+    browser-enforced; APIs must enforce their own)."""
+    if len(name or "") > 128:
+        return "Sound name is too long (max 128 characters)."
+    if len((submitter or "").strip()) > 64:
+        return "Submitter name is too long (max 64 characters)."
+    if len(description or "") > 2000:
+        return "Description is too long (max 2000 characters)."
+    return ""
+
+
 _MEDIA_TYPES = {
     "mp3": "audio/mpeg", "wav": "audio/wav", "m4a": "audio/mp4",
     "ogg": "audio/ogg", "opus": "audio/ogg", "webm": "audio/webm",
@@ -50,6 +100,11 @@ async def lifespan(app: FastAPI):
     exports.ensure_default_layouts()
     for d in ("staging", "processed"):
         os.makedirs(resolve_path(d), exist_ok=True)
+    # Rows left in `processing` by a previous run finish now.
+    try:
+        processing.resume_processing()
+    except Exception as exc:  # noqa: BLE001 - never block startup on this
+        print(f"[soundtst] Could not resume processing queue: {exc}")
     admin = auth.get_admin()
     if admin is None:
         env_pw = os.environ.get("SOUNDTST_ADMIN_PASSWORD")
@@ -80,6 +135,7 @@ async def csrf_cookie_middleware(request: Request, call_next):
         response = await call_next(request)
         response.set_cookie(
             CSRF_COOKIE, token, httponly=True, samesite="lax",
+            secure=_cookie_secure(request),
             max_age=60 * 60 * 24 * 30,
         )
         return response
@@ -126,6 +182,7 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
         response.set_cookie(
             SEEN_REJECTION_COOKIE, str(notice_id),
             httponly=True, samesite="lax", path="/", max_age=60 * 60 * 24 * 180,
+            secure=_cookie_secure(request),
         )
     return response
 
@@ -138,7 +195,7 @@ def _twitch_redirect_uri(request: Request, settings: dict) -> str:
     configured = (settings.get("twitch_redirect_uri") or "").strip()
     if configured:
         return configured
-    return f"{request.base_url}auth/twitch/callback"
+    return f"{_base_url(request, settings)}/auth/twitch/callback"
 
 
 def _twitch_user(request: Request, settings: dict) -> Optional[str]:
@@ -270,7 +327,9 @@ def submit(
     elif file is not None and (file.filename or ""):
         if not modules["intake_upload_enabled"]:
             return render(request, "submit.html", err="Direct uploads are not enabled on this site — please paste an audio link instead.", **_submit_context(request))
-        data = file.file.read(32 * 1024 * 1024)  # hard cap read; size validated below
+        # Bounded read at the configured limit (+1 byte to detect overflow):
+        # validation below turns an oversized file into an error row.
+        data, _too_big = _read_capped(file.file, max_bytes)
         filename = file.filename or "upload.bin"
     else:
         hint = "paste an audio link or choose a sound file" if modules["intake_url_enabled"] else "choose a sound file"
@@ -293,12 +352,14 @@ def submit(
         # Remember who submitted so a future rejection can be shown to them.
         response.set_cookie(
             SUBMITTER_COOKIE, submitter, httponly=True, samesite="lax",
-            path="/", max_age=60 * 60 * 24 * 180,
+            path="/", max_age=60 * 60 * 24 * 180, secure=_cookie_secure(request),
         )
         return response
 
     if row["status"] == "error":
         return _respond(render(request, "submit.html", err=row["error"], result=row, **_submit_context(request)))
+    if row["status"] == "processing":
+        return _respond(render(request, "submit.html", msg="Submission received — it's being processed right now (usually a few seconds). It will appear in the review queue as soon as processing finishes.", result=row, **_submit_context(request)))
     return _respond(render(request, "submit.html", msg="Submission received and processed. It is now in the admin review queue.", result=row, **_submit_context(request)))
 
 
@@ -324,7 +385,7 @@ def twitch_login(request: Request):
     )
     response.set_cookie(
         TWITCH_STATE_COOKIE, state, httponly=True, samesite="lax",
-        path="/auth/twitch", max_age=600,
+        path="/auth/twitch", max_age=600, secure=_cookie_secure(request),
     )
     return response
 
@@ -349,6 +410,7 @@ def twitch_callback(request: Request, code: str = "", state: str = "", error: st
         TWITCH_COOKIE,
         twitch_auth.cookie_value(username, settings["twitch_client_secret"]),
         httponly=True, samesite="lax", path="/", max_age=60 * 60 * 24 * 30,
+        secure=_cookie_secure(request),
     )
     response.delete_cookie(TWITCH_STATE_COOKIE, path="/auth/twitch")
     return response
@@ -403,7 +465,7 @@ def _discord_rate_state(settings: dict, discord_id: str) -> str:
         max_pending = int(settings.get("discord_max_pending") or 3)
     except ValueError:
         max_pending = 3
-    pending = sum(1 for s in rows if s.get("status") == "pending")
+    pending = sum(1 for s in rows if s.get("status") in ("pending", "processing"))
     if max_pending > 0 and pending >= max_pending:
         return "You already have the maximum number of sounds waiting for review. Please wait for those to be reviewed first."
     try:
@@ -451,6 +513,7 @@ async def bot_submit(
     description: str = Form(""),
     visibility: str = Form("public"),
     discord_id: str = Form(...),
+    citb: str = Form(""),
     file: UploadFile = File(...),
 ):
     settings = get_all()
@@ -463,6 +526,9 @@ async def bot_submit(
             {"error": "Submissions are currently closed. They only open during announced windows."},
             status_code=403,
         )
+    too_long = _field_too_long(name, twitch_username, description)
+    if too_long:
+        return JSONResponse({"error": too_long}, status_code=400)
     rate_error = _discord_rate_state(settings, discord_id)
     if rate_error:
         return JSONResponse({"error": rate_error}, status_code=429)
@@ -470,7 +536,8 @@ async def bot_submit(
         max_mb = float(settings.get("max_upload_mb") or 5)
     except ValueError:
         max_mb = 5.0
-    data = file.file.read(int(max_mb * 1024 * 1024) + 1)
+    data, _too_big = _read_capped(file.file, int(max_mb * 1024 * 1024))
+    citb_on = (citb or "").strip().lower() in ("on", "true", "1") and _setting_on(settings, "citb_enabled")
     row = processing.process_submission(
         name=name,
         submitter=twitch_username,
@@ -479,7 +546,7 @@ async def bot_submit(
         filename=file.filename or "upload.bin",
         data=data,
         settings=settings,
-        citb=False,
+        citb=citb_on,
         discord_id=str(discord_id),
     )
     return JSONResponse(_bot_summary(row))
@@ -515,6 +582,8 @@ async def bot_admin_review(request: Request):
         return JSONResponse({"error": "Discord admin commands are disabled."}, status_code=403)
     if not _bot_token_ok(request, settings, "discord_admin_api_token"):
         return JSONResponse({"error": "Invalid admin bot token."}, status_code=401)
+    if not effective_modules(settings)["module_review"]:
+        return JSONResponse({"error": "The review module is disabled on this deployment."}, status_code=403)
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001
@@ -573,7 +642,7 @@ def _remote_summary(row: dict, request: Request = None) -> dict:
     if remote_api.file_delivery_mode(settings) == "url" and request is not None:
         file_url = payload.get("file_url") or ""
         if file_url.startswith("/"):
-            payload["file_url"] = str(request.base_url).rstrip("/") + file_url
+            payload["file_url"] = _base_url(request, settings) + file_url
     return payload
 
 
@@ -636,7 +705,8 @@ async def remote_create_job(request: Request):
     if external_id:
         existing = processing.get_by_external_id(external_id)
         if existing is not None:
-            return JSONResponse(_remote_summary(existing, request))
+            code = 202 if existing.get("status") == "processing" else 200
+            return JSONResponse(_remote_summary(existing, request), status_code=code)
 
     auth_mode = (settings.get("auth_mode") or "typed").strip().lower()
     submitter = field("twitch_username", "submitter").strip()
@@ -672,11 +742,15 @@ async def remote_create_job(request: Request):
     elif upload is not None and getattr(upload, "filename", ""):
         if not modules["intake_upload_enabled"]:
             return JSONResponse({"error": "Direct uploads are not enabled on this deployment."}, status_code=403)
-        data = upload.file.read(max_bytes + 1)
+        data, _too_big = _read_capped(upload.file, max_bytes)
         filename = upload.filename or "upload.bin"
     else:
         return JSONResponse({"error": "Provide either a file upload or an audio URL."}, status_code=400)
 
+    too_long = _field_too_long(field("name"), submitter, field("description"))
+    if too_long:
+        return JSONResponse({"error": too_long}, status_code=400)
+    citb_on = field("citb").strip().lower() in ("on", "true", "1", "yes") and _setting_on(settings, "citb_enabled")
     row = processing.process_submission(
         name=field("name"),
         submitter=submitter,
@@ -685,13 +759,16 @@ async def remote_create_job(request: Request):
         filename=filename,
         data=data or b"",
         settings=settings,
-        citb=False,
+        citb=citb_on,
         source="remote",
         source_url=submitted_url or None,
         external_id=external_id,
         twitch_id=twitch_id,
     )
-    return JSONResponse(_remote_summary(row, request))
+    # Processing runs on the worker thread: 202 + poll GET /api/jobs/<id>
+    # (or wait for the signed webhook) for the terminal state.
+    code = 202 if row.get("status") == "processing" else 200
+    return JSONResponse(_remote_summary(row, request), status_code=code)
 
 
 @app.get("/api/jobs/{job_id}")
@@ -725,7 +802,11 @@ def remote_job_file(request: Request, job_id: str):
         return FileResponse(path, media_type=_MEDIA_TYPES.get(ext, "audio/mpeg"), filename=key)
     if row.get("file_url") and str(row["file_url"]).startswith("http"):
         return RedirectResponse(url=row["file_url"], status_code=303)
-    return _serve_s3(key, settings)
+    data = storage.read_any(settings, key)
+    if data is None:
+        return JSONResponse({"error": "File not found."}, status_code=404)
+    ext = key.rsplit(".", 1)[-1].lower()
+    return Response(data, media_type=_MEDIA_TYPES.get(ext, "audio/mpeg"))
 
 
 # ---------------------------------------------------------------------------
@@ -733,42 +814,19 @@ def remote_job_file(request: Request, job_id: str):
 # ---------------------------------------------------------------------------
 @app.get("/files/{key}")
 def get_file(request: Request, key: str):
+    # Sound files are addressed by their (public) trigger-name keys — anyone
+    # who knows a sound's name can fetch its clip. That is by design for
+    # this app (clips are meant to be played); the preserved originals live
+    # under originals/ and are NOT reachable here (the key pattern has no
+    # slash, and they are only served through the admin download route).
     if not storage._KEY_RE.match(key):
         return HTMLResponse("Not found", status_code=404)
     settings = get_all()
-    if (settings.get("storage_backend") or "local").strip().lower() == "s3":
-        return _serve_s3(key, settings)
-    storer = storage.get_storage(settings)
-    if not storer.is_local:
-        return HTMLResponse("Not found", status_code=404)
-    path = storer.local_path(key)
-    if path is None:
+    data = storage.read_any(settings, key)
+    if data is None:
         return HTMLResponse("Not found", status_code=404)
     ext = key.rsplit(".", 1)[-1].lower()
-    return FileResponse(path, media_type=_MEDIA_TYPES.get(ext, "application/octet-stream"))
-
-
-def _serve_s3(key: str, settings: dict):
-    try:
-        import boto3
-    except ImportError:
-        return HTMLResponse("S3 proxying requires boto3", status_code=500)
-    kwargs = {}
-    if settings.get("s3_endpoint"):
-        kwargs["endpoint_url"] = settings["s3_endpoint"]
-    if settings.get("s3_access_key"):
-        kwargs["aws_access_key_id"] = settings["s3_access_key"]
-    if settings.get("s3_secret_key"):
-        kwargs["aws_secret_access_key"] = settings["s3_secret_key"]
-    if settings.get("s3_region"):
-        kwargs["region_name"] = settings["s3_region"]
-    client = boto3.client("s3", **kwargs)
-    obj = client.get_object(Bucket=settings["s3_bucket"], Key=key)
-    ext = key.rsplit(".", 1)[-1].lower()
-    return StreamingResponse(
-        obj["Body"].iter_chunks(1024 * 64),
-        media_type=_MEDIA_TYPES.get(ext, "audio/mpeg"),
-    )
+    return Response(data, media_type=_MEDIA_TYPES.get(ext, "application/octet-stream"))
 
 
 @app.get("/api/sounds.json")
@@ -777,11 +835,8 @@ def api_sounds():
     settings = get_all()
     with processing.get_conn() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM submissions ORDER BY id")]
-    storer = storage.get_storage(settings)
-    for r in rows:
-        if r.get("file_key") and storer.is_local:
-            r["_local_path"] = storer.local_path(r["file_key"]) or ""
-    index = processing.indexing.build_index(rows)
+    # Unauthenticated feed: no server paths, no private-sound URLs.
+    index = processing.indexing.build_index(rows, public_feed=True)
     return JSONResponse(index)
 
 
@@ -815,11 +870,13 @@ def admin_login(
     )
     if error:
         return RedirectResponse(url=f"/admin/login?err={_quote(error)}", status_code=303)
+    auth.purge_expired_sessions()
     token, _csrf = auth.create_session(admin["id"], ttl_days=ttl)
     response = RedirectResponse(url="/admin", status_code=303)
     response.set_cookie(
         auth.SESSION_COOKIE, token,
         httponly=True, samesite="lax", max_age=ttl * 24 * 3600,
+        secure=_cookie_secure(request),
     )
     return response
 
@@ -867,11 +924,13 @@ def admin_dashboard(request: Request, session=Depends(get_admin_session)):
         request,
         "admin_dashboard.html",
         pending=processing.get_submissions(status="pending"),
+        processing_rows=processing.get_submissions(status="processing"),
         errored=processing.get_submissions(status="error"),
         recent=processing.get_submissions(),
         stats=processing.stats(),
         settings=settings,
         submissions_open=processing.submissions_open_now(settings),
+        sync_errors=processing.last_sync_errors(),
     )
 
 
@@ -880,6 +939,8 @@ async def admin_review(request: Request):
     session, redirect = require_admin(request)
     if redirect:
         return redirect
+    if not effective_modules(get_all())["module_review"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
     form = await request.form()
     if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
@@ -916,6 +977,49 @@ def admin_delete(request: Request, submission_id: int = Form(...), csrf: str = F
         return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
     processing.delete_submission(submission_id, get_all())
     return RedirectResponse(url="/admin?msg=Submission+deleted.", status_code=303)
+
+
+@app.post("/admin/retry")
+def admin_retry(request: Request, submission_id: int = Form(...), csrf: str = Form(...)):
+    """Re-run processing for an errored submission from its preserved
+    original (background; the row returns to the queue as `processing`)."""
+    session, redirect = require_admin(request)
+    if redirect:
+        return redirect
+    if not effective_modules(get_all())["module_review"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
+    if not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
+    try:
+        processing.retry_submission(submission_id, get_all())
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin?err={_quote(str(exc))}", status_code=303)
+    return RedirectResponse(url="/admin?msg=Reprocessing+started.+It+will+reappear+below+when+finished.", status_code=303)
+
+
+@app.get("/admin/submissions/{submission_id}/original")
+def admin_download_original(request: Request, submission_id: int):
+    """Download the preserved original upload for a submission (admin only).
+    Works on either backend (dual-read), so errored rows can be inspected,
+    hand-fixed, and resubmitted."""
+    session, redirect = require_admin(request)
+    if redirect:
+        return redirect
+    row = processing.get_submission(submission_id)
+    if row is None:
+        return HTMLResponse("Not found", status_code=404)
+    settings = get_all()
+    key = row.get("original_key") or row.get("file_key") or ""
+    data = storage.read_any(settings, key) if key else None
+    if data is None:
+        return HTMLResponse("No stored audio for this submission.", status_code=404)
+    ext = key.rsplit(".", 1)[-1].lower() if "." in key else "mp3"
+    filename = f"{row.get('name') or 'sound'}-original.{ext}"
+    return Response(
+        data,
+        media_type=_MEDIA_TYPES.get(ext, "application/octet-stream"),
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -987,6 +1091,19 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
         updates["remote_require_external_id"] = (
             "true" if _setting_on(updates, "remote_require_external_id") else "false"
         )
+    # Seasonal windows are entered in UTC (labelled in the UI); store an
+    # explicit Z suffix so the basis is never ambiguous.
+    from .config import normalize_window_datetime, validate_settings
+    for _wk in ("submissions_opens_at", "submissions_closes_at"):
+        if _wk in updates:
+            updates[_wk] = normalize_window_datetime(updates[_wk])
+    problem = validate_settings(updates, get_all())
+    if problem:
+        return RedirectResponse(url=f"/admin/settings?err={_quote(problem)}", status_code=303)
+    # Keep the legacy bot-index switch in step with the module toggle (the
+    # settings form no longer shows bot_index_enabled separately).
+    if "module_bot_index" in updates and "bot_index_enabled" not in form:
+        updates["bot_index_enabled"] = updates["module_bot_index"]
     from .config import set_settings
     set_settings(updates)
     return RedirectResponse(url="/admin/settings?msg=Settings+saved.", status_code=303)
@@ -1003,7 +1120,12 @@ def admin_password_change(request: Request, new_password: str = Form(...), csrf:
         auth.set_admin_password(new_password)
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/settings?err={_quote(str(exc))}", status_code=303)
-    return RedirectResponse(url="/admin/settings?msg=Password+changed.", status_code=303)
+    # A password change kills every other session (a stolen cookie dies
+    # with the old password); the browser making the change stays signed in.
+    admin_row = auth.get_admin()
+    if admin_row is not None:
+        auth.destroy_other_sessions(admin_row["id"], request.cookies.get(auth.SESSION_COOKIE))
+    return RedirectResponse(url="/admin/settings?msg=Password+changed.+Other+sessions+were+signed+out.", status_code=303)
 
 
 @app.get("/admin/refresh", include_in_schema=False)
@@ -1031,6 +1153,8 @@ def admin_refresh(request: Request, session=Depends(get_admin_session)):
 def admin_exports_page(request: Request, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
+    if not effective_modules(get_all())["module_exports"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The exports module is disabled in deployment settings."), status_code=303)
     return render(
         request,
         "admin_exports.html",
@@ -1055,6 +1179,8 @@ def _export_layout(form, fmt: str) -> Tuple[list, str]:
 async def admin_exports_generate(request: Request, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
+    if not effective_modules(get_all())["module_exports"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The exports module is disabled in deployment settings."), status_code=303)
     form = await request.form()
     if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
@@ -1062,9 +1188,11 @@ async def admin_exports_generate(request: Request, session=Depends(get_admin_ses
     if fmt not in exports.EXPORT_FORMATS:
         return RedirectResponse(url="/admin/exports?err=Unknown+export+format.", status_code=303)
     layout, layout_name = _export_layout(form, fmt)
+    # No status field at all (e.g. an old bookmark) defaults to approved;
+    # an explicit choice — including "All" — is always honored.
     submissions = exports.filter_submissions(
         processing.get_submissions(),
-        status=str(form.get("status", "")).strip(),
+        status=str(form.get("status", "approved")).strip(),
         visibility=str(form.get("visibility", "")).strip(),
         query=str(form.get("q", "")).strip(),
     )
@@ -1078,6 +1206,8 @@ async def admin_exports_generate(request: Request, session=Depends(get_admin_ses
 async def admin_exports_zip(request: Request, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
+    if not effective_modules(get_all())["module_exports"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The exports module is disabled in deployment settings."), status_code=303)
     form = await request.form()
     if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
@@ -1087,7 +1217,7 @@ async def admin_exports_zip(request: Request, session=Depends(get_admin_session)
     layout, layout_name = _export_layout(form, fmt)
     submissions = exports.filter_submissions(
         processing.get_submissions(),
-        status=str(form.get("status", "")).strip(),
+        status=str(form.get("status", "approved")).strip(),
         visibility=str(form.get("visibility", "")).strip(),
         query=str(form.get("q", "")).strip(),
     )
@@ -1108,6 +1238,8 @@ async def admin_exports_zip(request: Request, session=Depends(get_admin_session)
 async def admin_exports_save_layout(request: Request, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
+    if not effective_modules(get_all())["module_exports"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The exports module is disabled in deployment settings."), status_code=303)
     form = await request.form()
     if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
@@ -1130,6 +1262,8 @@ async def admin_exports_save_layout(request: Request, session=Depends(get_admin_
 async def admin_exports_delete_layout(request: Request, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
+    if not effective_modules(get_all())["module_exports"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The exports module is disabled in deployment settings."), status_code=303)
     form = await request.form()
     if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
@@ -1144,6 +1278,8 @@ async def admin_exports_delete_layout(request: Request, session=Depends(get_admi
 async def admin_exports_set_default_layout(request: Request, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
+    if not effective_modules(get_all())["module_exports"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The exports module is disabled in deployment settings."), status_code=303)
     form = await request.form()
     if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
@@ -1158,6 +1294,8 @@ async def admin_exports_set_default_layout(request: Request, session=Depends(get
 def admin_exports_download(request: Request, name: str, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
+    if not effective_modules(get_all())["module_exports"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The exports module is disabled in deployment settings."), status_code=303)
     path = exports.export_file_path(name)
     if path is None:
         return HTMLResponse("File not found", status_code=404)

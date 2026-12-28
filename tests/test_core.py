@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from conftest import ffmpeg_bin, make_audio, tone_bytes
+from conftest import ffmpeg_bin, make_audio, tone_bytes, wait_for_status
 
 
 # ---------------------------------------------------------------------------
@@ -194,12 +194,10 @@ def test_end_to_end_flow(data_dir):
             files={"file": ("airhorn.mp3", audio_bytes, "audio/mpeg")},
         )
         assert resp.status_code == 200
-        assert "pending" in resp.text
+        assert "processing" in resp.text
 
         from app.database import get_conn
-        with get_conn() as conn:
-            row = conn.execute("SELECT * FROM submissions WHERE name = 'airhorn'").fetchone()
-        assert row is not None
+        row = wait_for_status("airhorn")
         assert row["status"] == "pending"
         assert row["error"] in (None, "")
         assert row["file_url"] and row["file_url"].startswith("/files/")
@@ -262,8 +260,7 @@ def test_end_to_end_flow(data_dir):
             files={"file": ("s.mp3", audio_bytes, "audio/mpeg")},
         )
         assert resp.status_code == 200
-        with get_conn() as conn:
-            row2 = conn.execute("SELECT * FROM submissions WHERE name = 'secret-sfx'").fetchone()
+        row2 = wait_for_status("secret-sfx")
         assert row2["status"] == "pending"
         dashboard = client.get("/admin")
         csrf = _csrf_from(dashboard.text)
@@ -421,8 +418,7 @@ def test_approve_assigns_trigger_and_gain(data_dir):
     with TestClient(app, follow_redirects=False) as client:
         resp = _submit_sound(client, "my-sound", submitter="fan1")
         assert resp.status_code == 200
-        with get_conn() as conn:
-            row = conn.execute("SELECT * FROM submissions WHERE name = 'my-sound'").fetchone()
+        row = wait_for_status("my-sound")
         assert row["status"] == "pending"
         loudness_before = row["loudness_lufs"]
         assert _admin_login(client).status_code == 303
@@ -524,8 +520,9 @@ def test_bot_api_submit_and_status(data_dir):
         resp = _bot_submit(client)
         assert resp.status_code == 200
         payload = resp.json()
-        assert payload["status"] == "pending"
+        assert payload["status"] in ("processing", "pending")
         assert payload["name"] == "bot-sound"
+        wait_for_status("bot-sound")
 
         with get_conn() as conn:
             row = conn.execute("SELECT discord_id FROM submissions WHERE name = 'bot-sound'").fetchone()
@@ -566,6 +563,7 @@ def test_bot_admin_commands_gate(data_dir):
         resp = _bot_submit(client)
         assert resp.status_code == 200
         submission_id = resp.json()["id"]
+        wait_for_status("bot-sound")
         headers = {"X-SpeedOfSound-API-Token": "admin-token-123"}
 
         # Disabled by default -> 403 even with the right token.

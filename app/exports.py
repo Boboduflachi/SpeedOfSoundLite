@@ -62,6 +62,27 @@ FIELD_LABELS = {f: h for f, h in FIELDS}
 
 EXPORT_FORMATS = ("csv", "xlsx", "json", "tsv")
 FORMAT_EXT = {"csv": "csv", "xlsx": "xlsx", "json": "json", "tsv": "tsv"}
+
+_PLAIN_NUMBER_RE = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
+
+
+def escape_formula_cell(value):
+    """Neutralize spreadsheet formula injection in a text cell.
+
+    Viewer-controlled text (names, submitters, descriptions) flows into
+    CSV/XLSX/Google Sheets files the admin opens; a value starting with
+    =, +, -, @ (or tab/CR) can be interpreted as a formula. Prefix such
+    values with a single quote so they stay inert text. Genuine numbers
+    (e.g. negative loudness like "-16.0") are left alone.
+    """
+    if not isinstance(value, str) or not value:
+        return value
+    if _PLAIN_NUMBER_RE.match(value.strip()):
+        return value
+    if value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
 FORMAT_MIME = {
     "csv": "text/csv",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -299,9 +320,13 @@ def build_rows(
 # ---------------------------------------------------------------------------
 def render_csv(rows: List[Dict[str, object]], delimiter: str = ",") -> bytes:
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=list(rows[0].keys()) if rows else [], delimiter=delimiter)
+    headers = [escape_formula_cell(h) for h in rows[0].keys()] if rows else []
+    writer = csv.DictWriter(buf, fieldnames=headers, delimiter=delimiter)
     writer.writeheader()
-    writer.writerows(rows)
+    for row in rows:
+        writer.writerow({
+            escape_formula_cell(str(k)): escape_formula_cell(v) for k, v in row.items()
+        })
     return buf.getvalue().encode("utf-8-sig")
 
 
@@ -313,11 +338,11 @@ def render_xlsx(rows: List[Dict[str, object]]) -> bytes:
     ws = wb.active
     ws.title = "Submissions"
     headers = list(rows[0].keys()) if rows else []
-    ws.append(headers)
+    ws.append([escape_formula_cell(h) for h in headers])
     for cell in ws[1]:
         cell.font = Font(bold=True)
     for row in rows:
-        ws.append([row[h] for h in headers])
+        ws.append([escape_formula_cell(row[h]) for h in headers])
     widths = [max(len(str(h)) for h in headers) + 3 if headers else 12]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
@@ -359,20 +384,14 @@ def export(
 # ---------------------------------------------------------------------------
 # ZIP bundles
 # ---------------------------------------------------------------------------
-def _read_stored_file(storer, file_key: str) -> Optional[bytes]:
-    try:
-        if storer.is_local:
-            path = storer.local_path(file_key)
-            if path is None:
-                return None
-            with open(path, "rb") as fh:
-                return fh.read()
-        # S3-compatible storage: fetch the object
-        import boto3
+def _read_stored_file(settings: dict, file_key: str) -> Optional[bytes]:
+    """Read a stored sound from whichever backend holds it (dual-read:
+    the configured backend first, then the other one)."""
+    from . import storage
 
-        obj = storer._s3.get_object(Bucket=storer.bucket, Key=file_key)
-        return obj["Body"].read()
-    except Exception:
+    try:
+        return storage.read_any(settings, file_key)
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -395,9 +414,6 @@ def build_zip(
     extract_dir = (extract_dir or "").strip("/")
     audio_subdir = (audio_subdir or "").strip("/") or "sounds"
 
-    from . import storage
-
-    storer = storage.get_storage(storage_settings)
     missing: List[str] = []
 
     buf = io.BytesIO()
@@ -408,7 +424,7 @@ def build_zip(
             file_key = sub.get("file_key")
             if not file_key:
                 continue  # error/rejected submissions with no processed file
-            data = _read_stored_file(storer, file_key)
+            data = _read_stored_file(storage_settings, file_key)
             if data is None:
                 missing.append(sub.get("name", file_key))
                 continue

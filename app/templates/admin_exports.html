@@ -51,9 +51,10 @@
       <div class="field">
         <label for="gen_status">Status filter</label>
         <select id="gen_status" name="status">
+          <option value="approved" selected>Approved only (default)</option>
           <option value="">All statuses</option>
+          <option value="processing">Processing</option>
           <option value="pending">Pending</option>
-          <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
           <option value="error">Error</option>
         </select>
@@ -71,6 +72,7 @@
         <input type="text" id="gen_q" name="q" placeholder="optional">
       </div>
     </div>
+    <p class="notice-bar" id="gen-status-warn" hidden>Heads up: this selection includes sounds that are <strong>not approved</strong> (pending, rejected, processing or errored). Their rows — and files, in a ZIP — will be included exactly as chosen.</p>
     <button class="btn primary" type="submit">Generate &amp; download</button>
   </form>
 </section>
@@ -125,9 +127,10 @@
       <div class="field">
         <label for="zip_status">Status filter</label>
         <select id="zip_status" name="status">
+          <option value="approved" selected>Approved only (default)</option>
           <option value="">All statuses</option>
+          <option value="processing">Processing</option>
           <option value="pending">Pending</option>
-          <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
           <option value="error">Error</option>
         </select>
@@ -147,6 +150,7 @@
         <input type="text" id="zip_q" name="q" placeholder="optional">
       </div>
     </div>
+    <p class="notice-bar" id="zip-status-warn" hidden>Heads up: this selection includes sounds that are <strong>not approved</strong> (pending, rejected, processing or errored). Their rows and files will be included exactly as chosen.</p>
     <button class="btn primary" type="submit">Create ZIP &amp; download</button>
   </form>
 </section>
@@ -229,6 +233,19 @@
   {% endif %}
 </section>
 
+<script>
+(function () {
+  var pairs = [["gen_status", "gen-status-warn"], ["zip_status", "zip-status-warn"]];
+  pairs.forEach(function (pair) {
+    var sel = document.getElementById(pair[0]);
+    var warn = document.getElementById(pair[1]);
+    if (!sel || !warn) return;
+    function update() { warn.hidden = (sel.value === "approved"); }
+    sel.addEventListener("change", update);
+    update();
+  });
+})();
+</script>
 <script>
 const FIELD_OPTIONS = [
   {% for f, label in fields %}

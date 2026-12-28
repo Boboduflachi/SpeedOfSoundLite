@@ -92,6 +92,7 @@ def _format_submission(s: dict) -> str:
     file="Audio file (max 5 MB, up to 10 seconds is plenty)",
     visibility="public = anyone can trigger with !name · private = only you with #name",
     description="Describe the sound, and/or type out what is being said",
+    citb="Tick if this is a 'clip-it' style moment the streamer toggles (only if enabled on the site)",
 )
 async def submit_command(
     interaction: discord.Interaction,
@@ -100,6 +101,7 @@ async def submit_command(
     file: discord.Attachment,
     visibility: Visibility = "public",
     description: str = "",
+    citb: bool = False,
 ):
     await interaction.response.defer(ephemeral=True, thinking=True)
     if file.size > _max_bytes():
@@ -115,6 +117,8 @@ async def submit_command(
     form.add_field("description", description or "")
     form.add_field("visibility", visibility)
     form.add_field("discord_id", str(interaction.user.id))
+    if citb:
+        form.add_field("citb", "true")
     form.add_field(
         "file", data,
         filename=file.filename or "sound.mp3",
@@ -135,6 +139,13 @@ async def submit_command(
     if payload.get("status") == "error":
         await interaction.followup.send(
             f"`{payload.get('name')}` didn't pass processing:\n{payload.get('error') or 'unknown error'}"
+        )
+        return
+    if payload.get("status") == "processing":
+        await interaction.followup.send(
+            "Received ✓ — it's being processed right now.\n"
+            f"Suggested name: **{payload.get('name')}** (the admin assigns the final trigger word on approval).\n"
+            "Use `/status` any time to check on it — it moves to the review queue as soon as processing finishes."
         )
         return
     await interaction.followup.send(
@@ -171,7 +182,7 @@ async def help_command(interaction: discord.Interaction):
     await interaction.response.send_message(
         "I'm the SpeedOfSound assistant. In DMs like this one I can:\n"
         "• `/submit` — send a sound for review (you suggest the name; the admin assigns the final trigger word)\n"
-        "• `/status` — check your submissions: pending, approved (with its `!`/`#` trigger), or rejected with the reason\n\n"
+        "• `/status` — check your submissions: processing, pending, approved (with its `!`/`#` trigger), or rejected with the reason\n\n"
         "Submissions only open during announced windows, a few times a year — when closed, I'll tell you. "
         "Status checks work any time. Approved doesn't mean live instantly: the admin still places "
         "approved sounds into the stream setup manually.",

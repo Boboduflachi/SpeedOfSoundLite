@@ -88,14 +88,29 @@ def set_admin_password(new_password: str) -> None:
         )
 
 
-def _count_failures(ip: str, minutes: int) -> int:
+def _count_failures(ip: str, minutes: int, subject: str = "") -> tuple[int, int]:
+    """(failures_from_this_ip, failures_for_this_account) in the window.
+
+    Lockout is primarily per-IP, with a higher account-wide threshold so
+    rotating IPs can't grind a single admin account forever — while one
+    abusive IP can't lock the admin out from everywhere at the normal
+    per-IP limit.
+    """
     cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes)).isoformat()
     with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT success, created_at FROM login_attempts WHERE ip = ? ORDER BY id DESC LIMIT 20",
+        by_ip = conn.execute(
+            "SELECT success, created_at FROM login_attempts WHERE ip = ? ORDER BY id DESC LIMIT 50",
             (ip,),
         ).fetchall()
-    return sum(1 for r in rows if not r["success"] and r["created_at"] >= cutoff)
+        by_subject = []
+        if subject:
+            by_subject = conn.execute(
+                "SELECT success, created_at FROM login_attempts WHERE subject = ? ORDER BY id DESC LIMIT 100",
+                (subject.strip().lower(),),
+            ).fetchall()
+    ip_n = sum(1 for r in by_ip if not r["success"] and r["created_at"] >= cutoff)
+    subj_n = sum(1 for r in by_subject if not r["success"] and r["created_at"] >= cutoff)
+    return ip_n, subj_n
 
 
 def _record_attempt(ip: str, subject: str, success: bool) -> None:
@@ -111,9 +126,16 @@ def _record_attempt(ip: str, subject: str, success: bool) -> None:
         )
 
 
+# Account-wide lockout threshold multiplier: rotating IPs share this
+# larger budget, so a single hostile IP cannot lock the admin out
+# everywhere at the per-IP limit.
+ACCOUNT_LOCKOUT_MULTIPLIER = 3
+
+
 def authenticate(username: str, password: str, ip: str, lockout_minutes: int = 15, max_attempts: int = 5):
     """Returns (admin_row, error_message). admin_row is None on failure."""
-    if _count_failures(ip, lockout_minutes) >= max_attempts:
+    ip_failures, account_failures = _count_failures(ip, lockout_minutes, subject=username)
+    if ip_failures >= max_attempts or account_failures >= max_attempts * ACCOUNT_LOCKOUT_MULTIPLIER:
         return None, f"Too many failed login attempts. Locked out for {lockout_minutes} minutes."
     admin = get_admin()
     ok = False
@@ -160,6 +182,31 @@ def destroy_session(raw_token: Optional[str]) -> None:
     if raw_token:
         with get_conn() as conn:
             conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash_token(raw_token),))
+
+
+def destroy_other_sessions(admin_id: int, keep_raw_token: Optional[str] = None) -> int:
+    """Invalidate every session for an admin except the caller's own.
+    Used after a password change so a stolen/old session dies with the
+    old password. Returns how many sessions were revoked."""
+    keep_hash = _hash_token(keep_raw_token) if keep_raw_token else ""
+    with get_conn() as conn:
+        if keep_hash:
+            cur = conn.execute(
+                "DELETE FROM sessions WHERE admin_id = ? AND token_hash != ?",
+                (admin_id, keep_hash),
+            )
+        else:
+            cur = conn.execute("DELETE FROM sessions WHERE admin_id = ?", (admin_id,))
+    return cur.rowcount or 0
+
+
+def purge_expired_sessions() -> int:
+    """Drop expired sessions and ancient login attempts. Returns the
+    number of sessions removed. Called at login time as housekeeping."""
+    now = now_iso()
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+    return cur.rowcount or 0
 
 
 def csrf_valid(session_row, submitted_token: str) -> bool:

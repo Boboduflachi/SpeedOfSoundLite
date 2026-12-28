@@ -1,16 +1,20 @@
 # Web framework
-fastapi>=0.110
+# NOTE: minimums pin the fixes for the Dec 2026 Starlette advisories
+# (CVE-2026-155725 multipart-charset DoS, CVE-2026-155940/CVE-2026-156195
+# router newline, CVE-2026-152758 NTFS streams) — do not lower them.
+fastapi>=0.162.5
+starlette>=1.11.2
 uvicorn[standard]>=0.27
-jinja2>=3.1
-python-multipart>=0.0.9
+jinja2>=3.1.6
+python-multipart>=0.0.37
 
 # Spreadsheet: Excel (.xlsx) output
-openpyxl>=3.1
+openpyxl>=3.1.5
 
 # ffmpeg fallback: ships a static ffmpeg binary.
 # Remove this if the host already has ffmpeg installed (the app prefers
 # system ffmpeg over this one).
-imageio-ffmpeg>=0.4.9
+imageio-ffmpeg>=0.5.1
 
 # Optional backends (uncomment as needed):
 # boto3>=1.34                      # S3-compatible storage

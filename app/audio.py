@@ -21,6 +21,8 @@ from soundpipeline.engine import (  # noqa: E402
     find_ffmpeg,
     measure_loudness,
     normalize,
+    OUTPUT_FORMATS,
     probe_duration,
     process_file,
+    resolve_output_format,
 )

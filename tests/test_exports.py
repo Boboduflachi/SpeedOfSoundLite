@@ -10,7 +10,7 @@ import zipfile
 
 import pytest
 
-from conftest import make_audio, tone_bytes
+from conftest import make_audio, poll_job, tone_bytes, wait_for_status
 
 
 # ---------------------------------------------------------------------------
@@ -228,7 +228,8 @@ def test_export_endpoints(data_dir):
         resp = client.post("/submit", data={"csrf": _csrf(page.text), "name": "export-me",
                                             "submitter": "fan", "visibility": "public"},
                            files={"file": ("e.mp3", tone_bytes(seconds=3), "audio/mpeg")})
-        assert resp.status_code == 200 and "pending" in resp.text
+        assert resp.status_code == 200 and "processing" in resp.text
+        wait_for_status("export-me")
         login_page = client.get("/admin/login")
         client.post("/admin/login", data={"csrf": _csrf(login_page.text),
                                           "username": "admin", "password": "Str0ng!Passw0rd"})

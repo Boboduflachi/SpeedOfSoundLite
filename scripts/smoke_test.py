@@ -60,7 +60,7 @@ def main() -> int:
                   "visibility": "public"},
             files={"file": ("smoke.mp3", tone(), "audio/mpeg")},
         )
-        checks.append(("submission processed", resp.status_code == 200 and "pending" in resp.text))
+        checks.append(("submission accepted for processing", resp.status_code == 200 and "processing" in resp.text))
 
         # 2. submit a bad file (garbage bytes) → error field
         resp = client.post(
@@ -72,10 +72,20 @@ def main() -> int:
         )
         checks.append(("corrupt file flagged with error", resp.status_code == 200 and "error" in resp.text.lower()))
 
-        # 3. database rows
+        # 3. database rows (background worker may still be finishing the
+        # valid submission; the corrupt one lands as error synchronously
+        # or via the worker — poll briefly for both to settle)
         from app.database import get_conn
-        with get_conn() as conn:
-            rows = {r["name"]: dict(r) for r in conn.execute("SELECT * FROM submissions")}
+        import time as _time
+        deadline = _time.time() + 60
+        rows = {}
+        while _time.time() < deadline:
+            with get_conn() as conn:
+                rows = {r["name"]: dict(r) for r in conn.execute("SELECT * FROM submissions")}
+            if (rows.get("smoke-test", {}).get("status") == "pending"
+                    and rows.get("smoke-bad", {}).get("status") == "error"):
+                break
+            _time.sleep(0.25)
         checks.append(("valid row stored", "smoke-test" in rows and rows["smoke-test"]["status"] == "pending"))
         checks.append(("error row stored", "smoke-bad" in rows and rows["smoke-bad"]["status"] == "error"
                        and bool(rows["smoke-bad"]["error"])))

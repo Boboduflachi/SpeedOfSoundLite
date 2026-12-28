@@ -69,16 +69,30 @@ def can_play(sound: dict, sender: str) -> tuple[bool, str]:
 
 
 def play(sound: dict) -> str:
-    target = sound.get("local_path") or sound.get("file_url")
-    if not target:
+    """Play a sound, preferring a local file that exists on this machine
+    and falling back to the file_url (the index may have been generated on
+    a different host whose absolute paths mean nothing here). Returns ''
+    on success, or a human-readable error."""
+    local_path = sound.get("local_path") or ""
+    file_url = sound.get("file_url") or ""
+    if local_path and os.path.exists(local_path):
+        target = local_path
+    elif file_url:
+        target = file_url
+    elif local_path:
+        return f"the file ({local_path}) does not exist on this machine and the index has no file_url to fall back to."
+    else:
         return "The sound has no playable file on this machine."
     cmd = shlex.split(PLAYER_CMD) + [target]
     try:
-        subprocess.run(cmd, check=False, timeout=60)
+        proc = subprocess.run(cmd, check=False, timeout=60,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except FileNotFoundError:
         return f"Player command not found: {PLAYER_CMD.split()[0]}"
     except subprocess.TimeoutExpired:
         return "Playback timed out."
+    if proc.returncode != 0:
+        return f"the player exited with code {proc.returncode}."
     return ""
 
 
@@ -94,8 +108,10 @@ def handle_message(sender: str, text: str) -> str | None:
         allowed, reason = can_play(sound, sender)
         if not allowed:
             return reason
-        play(sound)
-        return f"Playing '{sound['name']}'! 🔊"
+        err = play(sound)
+        if err:
+            return f"Could not play '{sound['name']}': {err}"
+        return f"Playing '{sound['name']}'!"
     if text.startswith("#"):
         name = text[1:].strip()
         sound = find_sound(name)
@@ -106,8 +122,10 @@ def handle_message(sender: str, text: str) -> str | None:
         allowed, reason = can_play(sound, sender)
         if not allowed:
             return reason
-        play(sound)
-        return f"Playing '{sound['name']}'! 🔊"
+        err = play(sound)
+        if err:
+            return f"Could not play '{sound['name']}': {err}"
+        return f"Playing '{sound['name']}'!"
     return None
 
 

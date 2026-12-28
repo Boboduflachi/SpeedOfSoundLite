@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from conftest import make_audio, tone_bytes
+from conftest import make_audio, poll_job, tone_bytes, wait_for_status
 
 
 def _csrf_from(html: str) -> str:
@@ -155,7 +155,7 @@ def test_module_spreadsheet_toggle(data_dir):
     set_settings({"module_spreadsheet": "false"})
     row = process_submission(
         name="nosheet", submitter="fan", description="d", visibility="public",
-        filename="n.mp3", data=tone_bytes(seconds=2),
+        filename="n.mp3", data=tone_bytes(seconds=2), background=False,
     )
     assert row["status"] == "pending"
     assert not os.path.exists(os.path.join(str(data_dir), "sounds.csv"))
@@ -174,7 +174,8 @@ def test_settings_profile_applies(data_dir):
         page = client.get("/admin/settings")
         resp = client.post(
             "/admin/settings",
-            data={"csrf": _csrf_from(page.text), "deployment_profile": "remote_backend"},
+            data={"csrf": _csrf_from(page.text), "deployment_profile": "remote_backend",
+                  "remote_api_token": "tok-123"},
         )
         assert resp.status_code == 303
     assert get_setting("deployment_profile") == "remote_backend"
@@ -336,19 +337,21 @@ def test_remote_jobs_flow_and_idempotency(data_dir):
         assert _job_submit(client, token="nope").status_code == 401
 
         resp = _job_submit(client)
-        assert resp.status_code == 200, resp.text
+        assert resp.status_code == 202, resp.text
         payload = resp.json()
         assert payload["job_id"] == "job-123"
-        assert payload["status"] == "pending"
-        assert payload["file_url"]
+        assert payload["status"] == "processing"
 
         # Replay with the same job id returns the same job, no duplicate row.
         replay = _job_submit(client, name="different-name")
-        assert replay.status_code == 200
+        assert replay.status_code == 202
         assert replay.json()["submission_id"] == payload["submission_id"]
         assert replay.json()["name"] == "remote-sound"
 
         headers = {"Authorization": "Bearer remote-token-123"}
+        done = poll_job(client, "job-123", headers)
+        assert done["status"] == "pending"
+        assert done["file_url"]
         status = client.get("/api/jobs/job-123", headers=headers)
         assert status.status_code == 200
         assert status.json()["status"] == "pending"
@@ -398,7 +401,7 @@ def test_remote_trusted_assertion(data_dir):
             assertion_signature=sig,
             twitch_username="someone-else",
         )
-        assert resp.status_code == 200, resp.text
+        assert resp.status_code == 202, resp.text
         assert resp.json()["submitter"] == "fanx"
 
         # Expired assertion -> 401.
@@ -411,6 +414,7 @@ def test_remote_trusted_assertion(data_dir):
         )
         assert resp.status_code == 401
 
+    wait_for_status(external_id="assert-good")
     with get_conn() as conn:
         row = conn.execute(
             "SELECT twitch_id, submitter FROM submissions WHERE external_id = 'assert-good'"
@@ -495,12 +499,13 @@ def test_remote_integration_options(data_dir):
 
         # Bearer auth works; URL delivery returns an absolute file_url.
         resp = _job_submit(client, external_id="opt-job-1")
-        assert resp.status_code == 200, resp.text
+        assert resp.status_code == 202, resp.text
         payload = resp.json()
         assert payload["file_delivery"] == "url"
-        assert payload["file_url"].startswith("http://testserver/files/")
 
         headers = {"Authorization": "Bearer remote-token-123"}
+        done = poll_job(client, "opt-job-1", headers)
+        assert done["file_url"].startswith("http://testserver/files/")
         status = client.get("/api/jobs/opt-job-1", headers=headers)
         assert status.status_code == 200
         assert status.json()["file_delivery"] == "url"
@@ -574,10 +579,10 @@ def test_public_url_intake_and_form_module_gate(data_dir, monkeypatch):
             },
         )
         assert resp.status_code == 200, resp.text
-        assert "pending" in resp.text
+        assert "processing" in resp.text
 
-        with get_conn() as conn:
-            row = conn.execute("SELECT source, source_url, status FROM submissions WHERE name = 'linked-sound'").fetchone()
+        row = wait_for_status("linked-sound")
+        conn = None
         assert row["source"] == "url"
         assert row["source_url"] == "https://sndup.net/xyz"
         assert row["status"] == "pending"
@@ -615,8 +620,7 @@ def test_review_edit_tools_render(data_dir):
             files={"file": ("e.mp3", tone_bytes(seconds=5), "audio/mpeg")},
         )
         assert resp.status_code == 200
-        with get_conn() as conn:
-            row = conn.execute("SELECT * FROM submissions WHERE name = 'edit-me'").fetchone()
+        row = wait_for_status("edit-me")
         assert row["status"] == "pending"
         assert row["original_key"] == "originals/edit-me.mp3"
 

@@ -8,28 +8,36 @@ module regenerates:
 
 The bot resolves `!<name>` (public sounds) and `#<name>` (owner-only sounds);
 `owner` is stored per submission so private playback can be enforced.
+
+The index *file* is for a bot running where the sound files are, so it
+carries server-local paths and direct file URLs. The HTTP feed
+(`/api/sounds.json`) is unauthenticated, so `public_feed=True` strips
+server paths entirely and withholds private sounds' file URLs.
 """
 from __future__ import annotations
 
 import json
 import os
 
-from .config import resolve_path
+from .config import effective_modules, resolve_path
 from .database import now_iso
 
 
-def build_index(submissions: list[dict]) -> dict:
+def build_index(submissions: list[dict], public_feed: bool = False) -> dict:
     sounds = []
     for s in submissions:
         if s.get("status") != "approved":
             continue
+        is_public = s["visibility"] == "public"
         sounds.append(
             {
                 "name": s.get("command") or s["name"],
                 "owner": s["submitter"],
-                "public": s["visibility"] == "public",
-                "file_url": s.get("file_url") or "",
-                "local_path": s.get("_local_path") or "",
+                "public": is_public,
+                # The public HTTP feed must not hand out server filesystem
+                # paths, nor URLs for private sounds.
+                "file_url": (s.get("file_url") or "") if (is_public or not public_feed) else "",
+                "local_path": "" if public_feed else (s.get("_local_path") or ""),
                 "description": s.get("description") or "",
                 "citb": bool(s.get("citb")),
             }
@@ -42,9 +50,11 @@ def build_index(submissions: list[dict]) -> dict:
 
 
 def update_index(settings: dict, submissions: list[dict]) -> str:
-    """Write the index file. Returns an error message, or '' on success."""
-    if not (settings.get("bot_index_enabled", "true").strip().lower()
-            in ("1", "true", "yes", "on")):
+    """Write the index file. Returns an error message, or '' on success.
+
+    Gated by the `module_bot_index` deployment toggle (the single switch in
+    the admin UI)."""
+    if not effective_modules(settings)["module_bot_index"]:
         return ""
     path = resolve_path(settings.get("bot_index_path", "bot_index/sounds.json"))
     index = build_index(submissions)

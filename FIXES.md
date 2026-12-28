@@ -1,5 +1,18 @@
 # Fix list
 
+> **Status: all 25 items fixed** (see *Resolution* at the bottom). Decisions
+> taken with the owner: storage switches are **dual-read** (no copying);
+> processing runs on a **background worker** with a real `processing` state
+> (remote `POST /api/jobs` answers **202**, poll for completion); exports
+> **default to Approved** but an explicit admin choice of All/pending/
+> rejected is always honored (with a warning in the UI). Sound files stay
+> fetchable by their trigger-name keys by design (clips are meant to be
+> played; the owner's call) — what changed is that the public index no
+> longer leaks server paths or private-sound URLs, and preserved *originals*
+> are never web-addressable. Over-length clips are **not** auto-trimmed
+> (silent shortening is worse than a clear error); the original is kept so
+> the admin can retry after raising the limit.
+
 Working list from a full-codebase review. Nothing here is fixed yet.
 Ordered roughly by impact. “Hole” means: a feature does not do what the
 UI, settings, or README imply under some configuration — usually silently.
@@ -337,7 +350,7 @@ points, and README claims.
 
 ## Reviewed, no hole found (for the record)
 
-- Every settings key (67) is both editable in the admin UI and wired
+- Every settings key (69) is both editable in the admin UI and wired
   into backend logic; no dead settings found.
 - ZIP bundle internals line up (`File Path` relative to the DB file)
   and unreadable stored files fail the bundle loudly instead of
@@ -347,3 +360,94 @@ points, and README claims.
 - Local-storage upload → process → approve/edit → export → bot-index
   path is covered end-to-end by the test suite (52 passing at last
   run).
+
+
+---
+
+## Resolution (all items)
+
+- **#1 S3 edits** — storage gained `read()`; approval renders from the
+  preserved original fetched from whichever backend holds it and saves back
+  on the current backend. Gain-only approvals re-render too. The admin
+  "Local storage only" warnings are gone; README/settings/dashboard updated.
+- **#2 output_format** — the engine really transcodes (mp3/wav/m4a/aac/ogg/
+  opus/flac codec args in `soundpipeline/engine.py`); verified by magic
+  bytes (RIFF/fLaC/ftyp) in tests.
+- **#3 storage switch** — dual-read everywhere (file serving, ZIP, edits,
+  bot index, remote file fetch, delete from both backends). Check passes
+  both directions.
+- **#4 sync failures** — `sync_recording` never raises (Google Sheets API
+  errors included), logs, and the dashboard shows a "Recording sync problem"
+  banner from `last_sync_errors()`.
+- **#5 private/index** — `/api/sounds.json` strips `local_path` always and
+  private `file_url`s; files stay fetchable by name by design (owner's
+  decision); originals are unreachable via `/files/`.
+- **#6 error dead ends** — originals preserved (size-capped by intake) for
+  validation, pipeline, and exception failures; admin can download the
+  original and **Retry processing**; engine attempts transcode-repair when
+  probing fails; no auto-trim for over-length (retry after raising max).
+- **#7 exports default** — forms default to Approved (server-side default
+  too when the field is absent); explicit All/pending/rejected honored with
+  an on-page warning.
+- **#8 settings validation** — `validate_settings` on save: enums, ranges,
+  companion-field rules (S3 bucket, Sheets ID, Twitch creds, tokens,
+  assertion secret, URL hosts), https callback rule, seasonal parse.
+- **#9 module gates** — review/retry/bot-admin refuse when `module_review`
+  is off; all exports routes refuse when `module_exports` is off; settings
+  text says so.
+- **#10 identity overlap** — documented per surface in settings/README;
+  `twitch_oauth` requires this site's sign-in for the web form (remote
+  jobs keep typed/assertion identity, now labelled as such); trusted
+  assertion remains remote-only by design and labelled.
+- **#11 CITB/caps** — remote + bot APIs accept `citb` (gated by the same
+  `citb_enabled` setting; Discord bot exposes it too); name/submitter/
+  description length caps enforced server-side (400s on APIs).
+- **#12 base URL** — new `site_base_url` setting used for Twitch redirect
+  and remote direct file URLs.
+- **#13 seasonal** — fields labelled UTC, validated on save, stored as
+  normalized naive-UTC (round-trips in `datetime-local`), invalid legacy
+  values fail closed at runtime.
+- **#14 spreadsheet schema** — `spreadsheet_columns` setting (any Exports
+  fields, custom order); Google Sheets fully regenerated per sync (no stale
+  rows) with quoted sheet titles and dynamic column range; README claim
+  scoped honestly (bot-index JSON is the one fixed schema).
+- **#15 Twitch bot** — existence-checked `local_path`, `file_url` fallback,
+  player exit codes reported honestly ("Could not play …").
+- **#16 background queue** — single worker thread, `processing` state,
+  crash-resume on startup, review refused while processing; dashboard
+  filter now matches.
+- **#17 bounded reads** — web/bot/remote uploads read capped at the
+  configured max (+1 overflow byte) in 64 KB chunks.
+- **#18 DNS pinning** — connections pinned to the validated IP with
+  SNI/cert verification against the original hostname; redirects followed
+  manually hop-by-hop (urllib auto-redirect disabled); socket-level test.
+- **#19 secrets** — S3 secret field masked like the others; README security
+  section documents the DB as credential-equivalent.
+- **#20 Secure cookies** — set whenever the request is HTTPS (direct or
+  X-Forwarded-Proto).
+- **#21 lockout/sessions** — per-IP lockout plus a 3× account-wide tier;
+  password change revokes all other sessions.
+- **#22 preview honesty** — browser preview now approximates limiter,
+  trims, and fades too; the note states silence-trim is render-only and the
+  preview is approximate.
+- **#23 preservation failures** — logged, warned on the row (`error` field)
+  and visible on the review card; background intake fails loudly instead
+  of enqueueing without source audio.
+- **#24 formula injection** — `escape_formula_cell` in spreadsheet +
+  CSV/XLSX exports (genuine numbers untouched).
+- **#25 papercuts** — duplicate bot-index switch removed (module toggle is
+  authoritative, legacy key kept in sync); Discord cap mismatch documented
+  (bot reads the file first; site enforces its own cap — bot message says
+  the site limit when rejected); assertion message canonicalized
+  (lowercase login, integer timestamp); webhook send retries once;
+  export-file retention left manual (generated files are listed on the
+  Exports page for download/delete-by-hand via filesystem) — not
+  auto-purged so an end-of-window archive can't vanish unexpectedly.
+
+Dependency security (checked Dec 2026): `requirements.txt`/`bot/
+requirements-discord.txt` now floor Starlette 1.11.2 (CVE-2026-155725
+multipart-charset DoS, CVE-2026-155940/156195 router newline,
+CVE-2026-152758 NTFS streams), python-multipart 0.0.37, Jinja2 3.1.6,
+aiohttp 3.14.4, discord.py 2.7.1. Bundled ffmpeg (imageio-ffmpeg ≥0.5.1)
+should be kept current; the Dec 2026 ffmpeg CVEs are in video filters this
+app never invokes.

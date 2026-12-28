@@ -23,14 +23,13 @@ clip by clip.
 | **Submission page** | Built in — **or switched off, with your own site's page in front** |
 | **Inputs** | File upload · pasted audio link · `POST /api/jobs` · CLI batch files · **optional** Discord DM |
 | **Outputs** | Bot JSON index · spreadsheet (CSV/XLSX/Sheets/web) · CSV/XLSX/JSON/TSV + ZIP · finished file back via API — **layouts, columns, and paths fully configurable to match your database** |
-| **Configuration** | **67 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
+| **Configuration** | **69 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
 
-> **Storage warning — pick Local storage if you hand-edit clips.** Manual edits
-> at approval (trim, EQ, compression, limiter, fades) are rendered into the
-> approved file **only with Local server storage**. With S3-compatible
-> storage, automatic processing still works, but approving with edits errors
-> out and the loudness slider is preview-only — the stored file keeps its
-> automatically processed audio. See [Configuration](#configuration).
+> **Switching storage backends is safe.** New files use the selected backend
+> (Local or S3-compatible), and files stored earlier stay reachable — every
+> read (file serving, ZIP exports, manual-edit renders, the bot index) checks
+> the selected backend first, then the other one. No copying or migration
+> step is needed, and manual edits at approval work on either backend.
 
 ## Contents
 
@@ -105,24 +104,19 @@ Every submission, however it arrives, runs the same automated pipeline:
 
 | Status | Meaning |
 |---|---|
+| `processing` | Recorded and queued — the automated pipeline is running on a background worker (usually a few seconds) |
 | `pending` | Passed the automated checks, waiting in the review queue |
 | `approved` | Approved — in exports, the spreadsheet, and the bot index |
 | `rejected` | Rejected, with the admin's reason stored |
-| `error` | Failed validation or processing — including files that could not be repaired; the error field says why |
+| `error` | Failed validation or processing — including files that could not be repaired; the error field says why. The original upload is kept, so the admin can download it or retry processing after fixing a setting |
 
 **Review is a listen-and-click job.** The admin plays the clip in the browser,
 assigns the final trigger word (`!name` public, `#name` owner-only), and can
 first fix it with non-destructive edit tools — trim, silence trim, 3-band EQ,
 compression, peak limiter, fades, loudness fine-tune with a live level meter.
 The original upload is preserved; approving renders *original + edits* with
-loudness normalization always last, so edits never fight the loudness target.
-(Rejection reasons are shown back to the submitter.)
-
-> **Manual edit rendering requires Local storage.** On S3, approving a clip
-> with trim/EQ/compression/limiter/fade edits errors and leaves it pending,
-> and the loudness slider only previews — the stored file keeps its
-> automatically processed audio either way. Use Local storage if admins
-> hand-edit during review.
+loudness normalization always last, so edits never fight the loudness target —
+on either storage backend. (Rejection reasons are shown back to the submitter.)
 
 Viewers suggest a name and a `!`/`#` visibility; the admin's word is final.
 The web form also offers an optional **CITB** checkbox (when enabled in
@@ -178,16 +172,16 @@ additional way in if you want one — site/API submissions never depend on it.
 
 ## Configuration
 
-**67 settings, all runtime admin settings** (Settings → `/admin/settings`,
+**69 settings, all runtime admin settings** (Settings → `/admin/settings`,
 stored in the database, applied immediately — no redeploys, no config files):
 
 | Panel | What it controls |
 |---|---|
 | **Audio pipeline** | Loudness target, true-peak ceiling, loudness range, output format/bitrate/sample rate/channels, max clip length, upload size cap, allowed input types |
-| **File storage** | Local directory or S3-compatible bucket (bucket, endpoint, region, keys, public base URL) — **manual approval edits require Local** (see warning at the top) |
-| **Spreadsheet** | Backend: CSV, XLSX, Google Sheets, or web table — plus paths/IDs |
-| **Bot index** | On/off and output path for the approved-sounds JSON index |
-| **Submissions & limits** | Seasonal open/close switch and datetimes, CITB toggle, Twitch sign-in requirement and OAuth credentials |
+| **File storage** | Local directory or S3-compatible bucket (bucket, endpoint, region, keys, public base URL). Switching is non-destructive: reads fall back to the other backend, so old files stay reachable |
+| **Spreadsheet** | Backend: CSV, XLSX, Google Sheets, or web table — plus paths/IDs and which columns appear, in which order (`spreadsheet_columns`) |
+| **Bot index** | Output path for the approved-sounds JSON index (on/off is the Deployment module toggle) |
+| **Submissions & limits** | Seasonal open/close switch and **UTC** datetimes, CITB toggle, Twitch sign-in requirement and OAuth credentials, public site base URL for generated links |
 | **Discord bot** | Bot API on/off, tokens, per-user cooldown and pending caps, admin-command toggle and allowlist |
 | **Deployment profile & modules** | Profile preset plus 10 individual module toggles (below) |
 | **Remote backend & identity** | Job API on/off, API token + which header it arrives in, webhook URL/secret + which events are sent, whether the partner must send a job id, finished-file delivery (fetch vs direct URL), identity mode (typed username / Twitch OAuth / trusted assertion) |
@@ -212,7 +206,7 @@ switches the profile to *Custom*:
 | **Pipeline backend** | Built-in page **off**; spreadsheet and bot index off; URL intake, remote job API, review, and exports on — the split-deployment backend |
 | **Batch** | No public form, no review queue, no spreadsheet/bot index; exports and the remote API stay for archiving and job intake |
 
-Toggles (disabled modules leave the admin navigation and stop running):
+Toggles (disabled modules leave the admin navigation; review/exports also refuse their endpoints when off):
 `public form` · `review` · `exports` · `spreadsheet` · `bot index` ·
 `upload intake` · `URL intake` · `edit tools` · `remote API` · `Discord bot`
 
@@ -222,9 +216,10 @@ Everything is recorded automatically on each submission, approval, rejection,
 or delete. The output files themselves are **fully configurable to line up
 with your downstream database**: export layouts choose the fields, their
 order, and their header names per format; ZIP extract/audio directories and
-the DB file name are settings; the spreadsheet backend and paths, bot-index
-path, storage location, and audio output specs (format/bitrate/sample
-rate/channels) are all settings too. The shipped defaults are just a starting
+the DB file name are settings; the spreadsheet backend, paths and column list, the
+bot-index path, storage location, and audio output specs
+(format/bitrate/sample rate/channels) are all settings too. (The one fixed
+schema is the bot-index JSON itself.) The shipped defaults are just a starting
 point:
 
 - **Spreadsheet** — `csv` (UTF-8 BOM, Excel-friendly), `xlsx` (playable
@@ -233,7 +228,9 @@ point:
   `requirements.txt`), or `web` (on-site table only, always available)
 - **Bot index** — approved sounds only, written to `bot_index/sounds.json`
   (under the data directory by default; path configurable) and served live at
-  `/api/sounds.json`:
+  `/api/sounds.json`. The unauthenticated HTTP feed never contains server
+  filesystem paths, and private sounds' `file_url` is withheld there — the
+  index *file* (for a bot running where the files are) keeps both:
 
   ```json
   {
@@ -249,7 +246,10 @@ point:
 - **Exports** (admin → Exports) — **CSV, XLSX, JSON, TSV**, each with a default
   layout. Create **custom layouts** (choose fields, reorder, rename headers),
   mark one per format as default, and filter by status/visibility/search.
-  Generated files can be re-downloaded from the Exports page.
+  The status filter defaults to **Approved only**; choosing *All* (or
+  pending/rejected) is always allowed but shows a warning, since unapproved
+  sounds and their files would be included. Generated files can be
+  re-downloaded from the Exports page.
 
 **ZIP bundles** package the DB file together with the matching sound files,
 laid out so the paths line up:
@@ -267,7 +267,10 @@ sound. Both directories and the DB base name are settings (defaults:
 
 Storage is **local disk** by default or **S3-compatible** (AWS S3, Backblaze
 B2, …; needs `boto3`, commented in `requirements.txt`) — switchable in
-settings, no restart required.
+settings, no restart required. A switch only changes where *new* files go:
+reads try the selected backend first and fall back to the other one, so files
+stored before the switch keep working everywhere (playback, ZIP exports,
+manual-edit renders, bot index) with no copying step.
 
 ## Discord bot (optional)
 
@@ -325,7 +328,7 @@ webhooks are on (leave the secret blank to sign with the API token itself).
 | Part | Detail |
 |---|---|
 | Auth | The deployment's configured header: `Authorization: Bearer <token>`, `X-SpeedOfSound-API-Token`, or either (default) |
-| Create | `POST /api/jobs` — multipart: `name`, `twitch_username`, `description`, `visibility`, `external_id` (your job id; a replay returns the existing job instead of re-processing — required only if the deployment sets *Require the partner's job id*), and either `file` or `audio_url` (each can be disabled in deployment toggles) |
+| Create | `POST /api/jobs` — multipart: `name`, `twitch_username`, `description`, `visibility`, optional `citb`, `external_id` (your job id; a replay returns the existing job instead of re-processing — required only if the deployment sets *Require the partner's job id*), and either `file` or `audio_url` (each can be disabled in deployment toggles). Processing runs on a background worker, so a new job answers **202** with `status: "processing"` — poll *Track* (or wait for the webhook) for `pending`/`error` |
 | Track | `GET /api/jobs/<job_id>` — your `external_id` or our numeric submission id |
 | Fetch | Default: `GET /api/jobs/<job_id>/file` — the finished sound, so your host keeps the permanent copy. With *Direct URL* delivery, job/status payloads (and webhooks) instead carry an absolute `file_url` (`file_delivery: "url"`) the partner can GET directly; the fetch endpoint still works |
 | Push (optional) | Signed webhook JSON to your callback URL for the selected events — `submission.processed`, `submission.reviewed`, both (default), or none/polling-only (jobs must carry an `external_id`), header `X-SpeedOfSound-Signature: sha256=<hex HMAC-SHA256 of the raw body>` (plus `X-SpeedOfSound-Event` / `-Job-ID` / `-Delivery`). Best-effort by design — polling stays available as the reliable path |
@@ -335,7 +338,10 @@ webhooks are on (leave the secret blank to sign with the API token itself).
 `twitch_login`, `twitch_user_id`, and `asserted_at` (unix seconds) as hex
 HMAC-SHA256 of `"login\nuser_id\ntimestamp"` under the shared
 `trusted_assertion_secret`, and sends those fields plus `assertion_signature`
-with the job. Signature and a 5-minute freshness window are verified; the
+with the job. The message is canonicalized before signing: login lowercased
+and trimmed, user id trimmed, timestamp as plain integer seconds (so
+`1700000000.0` and `1700000000` sign identically) — match that exactly if you
+build the message by hand. Signature and a 5-minute freshness window are verified; the
 asserted login becomes the submitter (it overrides any typed username).
 
 Seasonal windows, upload limits, and loudness settings apply to remote jobs
@@ -390,12 +396,34 @@ result = process_file("in.mp3", "out.mp3", {**PRESETS["twitch"], "edits": {...}}
 
 - Admin passwords: salted **PBKDF2-HMAC-SHA256** (1.2M iterations); sessions
   are opaque random tokens stored hashed server-side, in HttpOnly cookies
-- IP-based login rate-limiting with lockout (attempts and duration configurable)
+  (marked `Secure` whenever the request arrives over HTTPS); changing the
+  password signs out every other session
+- IP-based login rate-limiting with lockout (attempts and duration
+  configurable), plus a 3× account-wide tier so rotating IPs can't grind the
+  admin account indefinitely
+- Dependencies carry security-fix minimums (Starlette ≥1.11.2 for the Dec
+  2026 multipart/router advisories, aiohttp ≥3.14.4 in the bot requirements)
+  — keep them; don't lower the floors in `requirements.txt`
+- Treat the **database file as credential-equivalent**: API tokens and
+  storage keys are stored in it (the admin UI masks them, but they are
+  readable in the raw file). Restrict its permissions and back it up
+  carefully
+- Settings are validated on save (backend/mode companions, ranges, URL
+  schemes, seasonal datetimes in UTC) so a broken combination is refused
+  with the field named instead of failing later per-submission
 - CSRF protection on forms; upload size limits and file-type validation;
   storage keys confined to the storage directory (path-traversal safe); only
   stored files are served
 - Bot/remote APIs authenticate with scoped tokens (empty token = always
-  rejected); webhooks are HMAC-signed; URL intake is allowlist + SSRF-guarded
+  rejected); webhooks are HMAC-signed (with one retry); URL intake is
+  allowlist + SSRF-guarded, with each connection pinned to the validated IP
+  (no DNS-rebinding window) and redirects re-validated hop by hop
+- Spreadsheet/CSV/XLSX exports escape leading `=`, `+`, `-`, `@` in text
+  cells so viewer-controlled text can't become formulas
+- Sound files are served by their (guessed-from-the-name) keys on purpose —
+  clips are meant to be played. The preserved *originals* are not reachable
+  that way: they stay behind the admin download route. The unauthenticated
+  `/api/sounds.json` feed contains no server paths and no private-sound URLs
 - Put the site behind **HTTPS** (e.g. a reverse proxy) for production
 
 ## Development
@@ -419,7 +447,7 @@ app/
   exports.py       export formats, custom layouts, filters, ZIP bundles
   indexing.py      bot-ready JSON index generation
   auth.py          password hashing, sessions, CSRF, rate limiting
-  config.py        settings defaults (67) + deployment profiles/modules
+  config.py        settings defaults (69) + deployment profiles/modules
   database.py      SQLite schema and helpers
   templates/       Jinja2 UI
   static/          CSS

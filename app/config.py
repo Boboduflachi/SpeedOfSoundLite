@@ -6,6 +6,7 @@ defines the defaults and the load/save helpers.
 """
 from __future__ import annotations
 
+import datetime
 import os
 from typing import Dict
 
@@ -41,8 +42,17 @@ DEFAULTS: Dict[str, str] = {
     "spreadsheet_backend": "csv",
     "csv_path": "sounds.csv",
     "xlsx_path": "sounds.xlsx",
+    # Which submission fields the live spreadsheet contains, in order
+    # (comma-separated field keys; see the Exports field catalogue).
+    "spreadsheet_columns": "id,name,submitter,description,visibility,status,error,file_url,duration_seconds,loudness_lufs,created_at,reviewed_at",
     "gsheet_id": "",
     "gsheet_sa_path": "",          # service-account JSON path
+
+    # Canonical public base URL of this site (e.g. https://sounds.example.com).
+    # Used for generated absolute URLs (Twitch redirect, remote direct file
+    # URLs) instead of whatever Host the current request arrived on — set
+    # this when running behind a proxy. Blank = derive from the request.
+    "site_base_url": "",
 
     # Bot-ready index of approved sounds
     "bot_index_enabled": "true",
@@ -200,10 +210,9 @@ def effective_modules(settings: dict) -> Dict[str, bool]:
     out: Dict[str, bool] = {}
     for key in _MODULE_KEYS:
         out[key] = setting_on(merged, key, DEFAULTS.get(key, "false") == "true")
-    # Back-compat: the bot-index module also respects its original switch.
-    out["module_bot_index"] = out["module_bot_index"] and setting_on(
-        merged, "bot_index_enabled", True
-    )
+    # The module toggle is authoritative for the bot index. (The legacy
+    # `bot_index_enabled` key is kept in sync on settings save for older
+    # tooling, but no longer gates anything.)
     return out
 
 
@@ -285,3 +294,176 @@ def get_float(key: str, default: float) -> float:
 
 def get_bool(key: str, default: bool) -> bool:
     return get_setting(key, "true" if default else "false").strip().lower() in ("1", "true", "yes", "on")
+
+
+# ---------------------------------------------------------------------------
+# Save-time validation
+# ---------------------------------------------------------------------------
+def _parse_window_datetime(raw: str):
+    """Parse an ISO submissions-window datetime. Naive values are read as
+    UTC (the settings UI labels them UTC). Returns (datetime|None, error)."""
+    text = (raw or "").strip()
+    if not text:
+        return None, ""
+    try:
+        bound = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None, f"Not a valid date/time: {raw!r}. Use e.g. 2026-01-15T20:00 (UTC)."
+    if bound.tzinfo is None:
+        bound = bound.replace(tzinfo=datetime.timezone.utc)
+    return bound, ""
+
+
+def normalize_window_datetime(raw: str) -> str:
+    """Normalize a window datetime to a naive UTC `YYYY-MM-DDTHH:MM` string.
+
+    Stored naive (not `Z`-suffixed) so the admin form's `datetime-local`
+    inputs round-trip the value in every browser; the UI labels the fields
+    UTC and the runtime interprets naive values as UTC.
+    """
+    text = (raw or "").strip()
+    if not text:
+        return text
+    bound, err = _parse_window_datetime(text)
+    if err or bound is None:
+        return text
+    return bound.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M")
+
+
+def validate_settings(updates: Dict[str, str], current: Dict[str, str]) -> str:
+    """Validate a settings save. Returns '' when OK, else a human-readable
+    error naming the offending field.
+
+    Type/range checks apply to keys present in `updates`; cross-field rules
+    apply when any involved key is being saved (so unrelated legacy values
+    don't block unrelated edits).
+    """
+    merged = dict(DEFAULTS)
+    merged.update(current or {})
+    merged.update(updates or {})
+
+    def on(key: str) -> bool:
+        return str(merged.get(key, "")).strip().lower() in ("1", "true", "yes", "on")
+
+    def num_range(key: str, lo: float, hi: float, integer: bool = False):
+        if key not in updates:
+            return ""
+        raw = str(updates.get(key, "")).strip()
+        try:
+            value = float(raw)
+            if integer and not value.is_integer():
+                raise ValueError
+        except ValueError:
+            return f"{key} must be a number (got {raw!r})."
+        if not (lo <= value <= hi):
+            return f"{key} must be between {lo:g} and {hi:g} (got {value:g})."
+        return ""
+
+    def enum(key: str, allowed, label: str):
+        if key not in updates:
+            return ""
+        value = str(updates.get(key, "")).strip().lower()
+        if value not in allowed:
+            return f"{label} must be one of: {', '.join(sorted(allowed))}."
+        return ""
+
+    checks = [
+        enum("output_format", {"mp3", "wav", "m4a", "aac", "ogg", "opus", "flac"}, "Output format"),
+        enum("storage_backend", {"local", "s3"}, "Storage backend"),
+        enum("spreadsheet_backend", {"csv", "xlsx", "sheets", "web"}, "Spreadsheet backend"),
+        enum("deployment_profile", {"full", "remote_backend", "batch", "custom"}, "Deployment profile"),
+        num_range("loudness_lufs", -70, -5),
+        num_range("true_peak_db", -20, 0),
+        num_range("loudness_range", 1, 50),
+        num_range("bitrate_kbps", 8, 1024, integer=True),
+        num_range("sample_rate", 8000, 192000, integer=True),
+        num_range("channels", 1, 2, integer=True),
+        num_range("max_duration_seconds", 0.1, 3600),
+        num_range("max_upload_mb", 0.1, 1024),
+        num_range("session_ttl_days", 1, 365, integer=True),
+        num_range("login_max_attempts", 1, 100, integer=True),
+        num_range("login_lockout_minutes", 1, 1440, integer=True),
+        num_range("discord_cooldown_seconds", 0, 86400, integer=True),
+        num_range("discord_max_pending", 0, 1000, integer=True),
+    ]
+    for problem in checks:
+        if problem:
+            return problem
+
+    # Seasonal window datetimes must parse (naive = UTC, labelled in the UI).
+    bounds = {}
+    for key in ("submissions_opens_at", "submissions_closes_at"):
+        if key in updates and str(updates.get(key, "")).strip():
+            bound, err = _parse_window_datetime(str(updates.get(key, "")))
+            if err:
+                return f"{key}: {err}"
+            bounds[key] = bound
+    open_bound = bounds.get("submissions_opens_at")
+    close_bound = bounds.get("submissions_closes_at")
+    if open_bound is None and str(merged.get("submissions_opens_at", "")).strip():
+        open_bound, _ = _parse_window_datetime(str(merged.get("submissions_opens_at", "")))
+    if close_bound is None and str(merged.get("submissions_closes_at", "")).strip():
+        close_bound, _ = _parse_window_datetime(str(merged.get("submissions_closes_at", "")))
+    if open_bound and close_bound and open_bound >= close_bound:
+        return "submissions_opens_at must be earlier than submissions_closes_at."
+
+    # URL-shaped fields.
+    for key, label in (("site_base_url", "Site base URL"), ("s3_public_base_url", "S3 public base URL")):
+        if key in updates:
+            value = str(updates.get(key, "")).strip()
+            if value and not (value.startswith("https://") or value.startswith("http://")):
+                return f"{label} must start with https:// or http:// (got {value!r})."
+    if "remote_callback_url" in updates:
+        value = str(updates.get("remote_callback_url", "")).strip()
+        if value and not (
+            value.startswith("https://")
+            or value.startswith("http://localhost")
+            or value.startswith("http://127.0.0.1")
+        ):
+            return "Remote callback URL must be https:// (signed webhooks leave this server) — http:// is only allowed for localhost."
+
+    # Spreadsheet column list must use known fields.
+    if "spreadsheet_columns" in updates:
+        from .exports import FIELD_NAMES  # deferred: exports imports config
+
+        tokens = [t.strip() for t in str(updates.get("spreadsheet_columns", "")).split(",") if t.strip()]
+        if not tokens:
+            return "spreadsheet_columns needs at least one field."
+        unknown = [t for t in tokens if t not in FIELD_NAMES]
+        if unknown:
+            return f"spreadsheet_columns has unknown field(s): {', '.join(unknown)}."
+        if len(set(tokens)) != len(tokens):
+            return "spreadsheet_columns lists a field twice."
+
+    def relevant(*keys: str) -> bool:
+        return any(k in updates for k in keys)
+
+    # Cross-field rules (only when an involved key is being saved).
+    if relevant("storage_backend", "s3_bucket") and str(merged.get("storage_backend", "")).strip().lower() == "s3":
+        if not str(merged.get("s3_bucket", "")).strip():
+            return "S3 storage is selected but no S3 bucket is set (s3_bucket)."
+    if relevant("spreadsheet_backend", "gsheet_id") and str(merged.get("spreadsheet_backend", "")).strip().lower() == "sheets":
+        if not str(merged.get("gsheet_id", "")).strip():
+            return "Google Sheets is selected but no spreadsheet ID is set (gsheet_id)."
+    if relevant("twitch_auth_required", "auth_mode", "twitch_client_id", "twitch_client_secret"):
+        needs_twitch = on("twitch_auth_required") or str(merged.get("auth_mode", "")).strip().lower() == "twitch_oauth"
+        if needs_twitch and (
+            not str(merged.get("twitch_client_id", "")).strip()
+            or not str(merged.get("twitch_client_secret", "")).strip()
+        ):
+            return "Twitch sign-in is required but the Twitch client ID/secret are not both set — submissions would be blocked for everyone."
+    if relevant("auth_mode", "trusted_assertion_secret"):
+        if str(merged.get("auth_mode", "")).strip().lower() == "trusted_assertion" and not str(
+            merged.get("trusted_assertion_secret", "")
+        ).strip():
+            return "Trusted assertion mode is selected but no assertion secret is set (trusted_assertion_secret)."
+    if relevant("remote_api_enabled", "remote_api_token"):
+        if on("remote_api_enabled") and not str(merged.get("remote_api_token", "")).strip():
+            return "The remote job API is enabled but no remote API token is set — every job call would be rejected."
+    if relevant("discord_bot_enabled", "discord_api_token"):
+        if on("discord_bot_enabled") and not str(merged.get("discord_api_token", "")).strip():
+            return "The Discord bot is enabled but no Discord API token is set — the bot could not submit."
+    if relevant("intake_url_enabled", "intake_url_hosts"):
+        if on("intake_url_enabled") and not str(merged.get("intake_url_hosts", "")).strip():
+            return "URL intake is enabled but no allowed hosts are configured (intake_url_hosts)."
+    return ""

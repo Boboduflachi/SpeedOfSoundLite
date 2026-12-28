@@ -451,6 +451,7 @@ fieldset.card legend {
 .badge.public { color: var(--ok); }
 .badge.private { color: var(--warn); }
 .badge.pending { color: var(--primary-soft); }
+.badge.processing { color: var(--primary-soft); }
 .badge.approved { color: var(--ok); }
 .badge.rejected { color: var(--bad); }
 .badge.error { color: var(--bad); }

@@ -16,8 +16,15 @@
 <div class="notice-bar"><strong>Submissions are closed.</strong> Intake is off on the website and Discord bot right now — status checks and reviews still work. <a href="/admin/settings#submission-settings">Submission settings</a></div>
 {% endif %}
 
-{% if settings.storage_backend == 's3' %}
-<div class="notice-bar" role="note"><strong>S3 storage is on — manual edits will not save.</strong> Trim/EQ/compression/limiter/fades at approval cannot be baked into files stored in S3 (approving with edits will error), and the loudness slider is preview-only. <a href="/admin/settings#storage-settings">Switch to Local storage</a> if you need to hand-edit clips during review.</div>
+{% if sync_errors and (sync_errors[0] or sync_errors[1]) %}
+<div class="notice-bar" role="alert"><strong>Recording sync problem.</strong>
+  {% if sync_errors[0] %}Spreadsheet: {{ sync_errors[0] }} {% endif %}
+  {% if sync_errors[1] %}Bot index: {{ sync_errors[1] }} {% endif %}
+  Submissions are still recorded here; fix the setting in <a href="/admin/settings">Settings</a> (or re-check <a href="/admin/refresh">/admin/refresh</a>) and the next sync will rewrite both files.</div>
+{% endif %}
+
+{% if processing_rows %}
+<div class="notice-bar" role="note"><strong>{{ processing_rows|length }} submission(s) currently processing:</strong> {{ processing_rows|map(attribute='name')|join(', ') }}. They move to the review queue automatically when finished.</div>
 {% endif %}
 
 <section class="stats" aria-label="Submission counts">
@@ -69,7 +76,7 @@
       {% if settings.edit_tools_enabled == 'true' %}
       <details class="edit-tools">
         <summary>Edit tools — trim, EQ, compression, fades</summary>
-        <p class="edit-note">Applied at approval from the preserved original; final loudness normalization always runs last, so nothing here can make the clip blow out. The browser preview below covers loudness, EQ and compression — trims and fades apply to the rendered file.</p>
+        <p class="edit-note">Applied at approval from the preserved original; final loudness normalization always runs last, so nothing here can make the clip blow out. The browser preview is approximate: it covers loudness, EQ, compression, limiter, trims and fades, but <strong>silence trim is render-only</strong>, and the rendered file may differ slightly from what you hear.</p>
         <div class="edit-grid">
           <div class="field">
             <label for="trimstart-{{ s.id }}">Trim start (s)</label>
@@ -158,17 +165,28 @@
 <div class="card">
   <div class="table-wrap">
   <table class="table">
-    <thead><tr><th>Name</th><th>Submitter</th><th>Error</th></tr></thead>
+    <thead><tr><th>Name</th><th>Submitter</th><th>Error</th><th>Original audio</th><th></th></tr></thead>
     <tbody>
       {% for s in errored %}
       <tr>
-        <td><strong>{{ s.name }}</strong></td>
+        <td><strong>{{ s.name }}</strong>{% if s.source_url %}<br><span class="muted">from <a href="{{ s.source_url }}" rel="noopener" target="_blank">{{ s.source_url }}</a></span>{% endif %}</td>
         <td>{{ s.submitter }}</td>
         <td class="error-text">{{ s.error }}</td>
+        <td>{% if s.original_key %}<a href="/admin/submissions/{{ s.id }}/original">Download original</a>{% else %}<span class="muted">not stored</span>{% endif %}</td>
+        <td>
+          {% if modules.module_review and (s.original_key or s.file_key) %}
+          <form method="post" action="/admin/retry" style="display:inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="submission_id" value="{{ s.id }}">
+            <button class="btn btn-sm" type="submit">Retry processing</button>
+          </form>
+          {% endif %}
+        </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  <p class="muted">Retry re-runs processing from the preserved original — useful after fixing a setting (e.g. max length) or when a link-host file was repaired on re-download. Download the original to hand-repair and resubmit if the stored copy itself is broken.</p>
   </div>
 </div>
 {% endif %}
@@ -178,6 +196,7 @@
   <input type="text" id="submission-search" placeholder="Search by name, submitter or description…" aria-label="Search submissions">
   <select id="submission-status-filter" aria-label="Filter by status">
     <option value="">All statuses</option>
+    <option value="processing">Processing</option>
     <option value="pending">Pending</option>
     <option value="approved">Approved</option>
     <option value="rejected">Rejected</option>
@@ -233,7 +252,7 @@
     var gainVal = card.querySelector("[data-gain-val]");
     var initialReadout = readout ? readout.textContent : "";
     var gainNode = null, analyser = null, raf = null, graphReady = false;
-    var eqLow = null, eqMid = null, eqHigh = null, compNode = null;
+    var eqLow = null, eqMid = null, eqHigh = null, compNode = null, limiterNode = null;
 
     function sliderDb() {
       var v = slider ? parseFloat(slider.value) : 0;
@@ -264,6 +283,33 @@
           compNode.threshold.setTargetAtTime(0, sharedCtx.currentTime, 0.03);
         }
       }
+      if (limiterNode) {
+        if (editOn("limiter_enabled")) {
+          // Brickwall-style approximation of the render limiter.
+          limiterNode.threshold.setTargetAtTime(Math.max(-12, Math.min(0, editVal("limiter_ceiling", -1.5))), sharedCtx.currentTime, 0.03);
+          limiterNode.ratio.setTargetAtTime(20, sharedCtx.currentTime, 0.03);
+          limiterNode.attack.setTargetAtTime(0.002, sharedCtx.currentTime, 0.03);
+          limiterNode.release.setTargetAtTime(0.1, sharedCtx.currentTime, 0.03);
+        } else {
+          limiterNode.ratio.setTargetAtTime(1, sharedCtx.currentTime, 0.03);
+          limiterNode.threshold.setTargetAtTime(0, sharedCtx.currentTime, 0.03);
+        }
+      }
+    }
+    function trimStart() { return Math.max(0, editVal("trim_start", 0)); }
+    function trimEnd() {
+      var v = editVal("trim_end", NaN);
+      return (!isNaN(v) && v > 0) ? v : (audio.duration || 0);
+    }
+    function fadeFactor() {
+      var f = 1, now = audio.currentTime || 0;
+      var pos = now - trimStart();
+      var fi = editVal("fade_in_ms", 0) / 1000;
+      if (fi > 0 && pos < fi) f *= Math.max(0, Math.min(1, pos / fi));
+      var fo = editVal("fade_out_ms", 0) / 1000;
+      var remaining = trimEnd() - now;
+      if (fo > 0 && remaining < fo) f *= Math.max(0, Math.min(1, remaining / fo));
+      return f;
     }
     function ensureGraph() {
       if (graphReady) return true;
@@ -280,11 +326,13 @@
         eqMid = sharedCtx.createBiquadFilter(); eqMid.type = "peaking"; eqMid.frequency.value = 1000; eqMid.Q.value = 1;
         eqHigh = sharedCtx.createBiquadFilter(); eqHigh.type = "highshelf"; eqHigh.frequency.value = 8000;
         compNode = sharedCtx.createDynamicsCompressor();
+        limiterNode = sharedCtx.createDynamicsCompressor();
         source.connect(eqLow);
         eqLow.connect(eqMid);
         eqMid.connect(eqHigh);
         eqHigh.connect(compNode);
-        compNode.connect(gainNode);
+        compNode.connect(limiterNode);
+        limiterNode.connect(gainNode);
         gainNode.connect(analyser);
         analyser.connect(sharedCtx.destination);
         graphReady = true;
@@ -303,6 +351,11 @@
         var v = Math.abs(data[i] - 128) / 128;
         if (v > peak) peak = v;
       }
+      // Re-apply trims/fades/gain approximately while playing.
+      if (gainNode) {
+        gainNode.gain.setTargetAtTime(
+          Math.pow(10, sliderDb() / 20) * fadeFactor(), sharedCtx.currentTime, 0.03);
+      }
       var db = peak > 0 ? 20 * Math.log10(peak) : -60;
       var pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
       if (fill) fill.style.width = pct + "%";
@@ -315,7 +368,15 @@
       if (fill) fill.style.width = "0%";
       if (readout && initialReadout) readout.textContent = initialReadout;
     }
+    audio.addEventListener("timeupdate", function () {
+      var te = trimEnd();
+      if (te > 0 && audio.currentTime >= te) audio.pause();
+    });
     audio.addEventListener("play", function () {
+      var ts = trimStart();
+      if (ts > 0.05 && audio.currentTime < ts && audio.currentTime < ts - 0.05) {
+        try { audio.currentTime = ts; } catch (e) { /* metadata not ready yet */ }
+      }
       if (ensureGraph()) {
         if (sharedCtx.state === "suspended") sharedCtx.resume();
         applyEditPreview();

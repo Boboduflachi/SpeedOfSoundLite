@@ -230,6 +230,30 @@ __all__ = [
 ]
 
 
+#: Output container formats the encoder can produce, mapped to the ffmpeg
+#: audio codec arguments (the `{bitrate}` placeholder is filled per encode;
+#: lossless formats ignore the bitrate).
+OUTPUT_FORMATS: dict[str, list[str]] = {
+    "mp3": ["-codec:a", "libmp3lame", "-b:a", "{bitrate}k"],
+    "wav": ["-codec:a", "pcm_s16le"],
+    "m4a": ["-codec:a", "aac", "-b:a", "{bitrate}k", "-movflags", "+faststart"],
+    "aac": ["-codec:a", "aac", "-b:a", "{bitrate}k"],
+    "ogg": ["-codec:a", "libvorbis", "-b:a", "{bitrate}k"],
+    "opus": ["-codec:a", "libopus", "-b:a", "{bitrate}k"],
+    "flac": ["-codec:a", "flac"],
+}
+
+
+def resolve_output_format(spec_format: str | None, dst: str) -> str:
+    """Pick the encode format: explicit spec value, else the destination
+    file extension, else mp3. Unknown values fall back to mp3."""
+    fmt = (spec_format or "").strip().lower().lstrip(".")
+    if fmt not in OUTPUT_FORMATS:
+        ext = dst.rsplit(".", 1)[-1].lower() if "." in dst else ""
+        fmt = ext if ext in OUTPUT_FORMATS else "mp3"
+    return fmt
+
+
 def normalize(
     src: str,
     dst: str,
@@ -241,11 +265,14 @@ def normalize(
     channels: int,
     edits: dict | None = None,
     duration: float | None = None,
+    output_format: str | None = None,
 ) -> str:
     """Equalize loudness to the target and encode to the target spec.
 
     Two-pass loudnorm for accuracy; falls back to single-pass if the
     measurement pass fails. Returns an error message on failure, else ''.
+    The output is really transcoded to `output_format` (mp3/wav/m4a/flac/
+    ogg/opus/aac), inferred from the destination extension when omitted.
     """
     common = {
         "I": f"{lufs:g}",
@@ -267,7 +294,9 @@ def normalize(
         measured = None
 
     # --- pass 2: apply ------------------------------------------------------
-    encode = ["-ar", str(sample_rate), "-ac", str(channels), "-b:a", f"{bitrate_kbps}k"]
+    fmt = resolve_output_format(output_format, dst)
+    codec_args = [a.format(bitrate=bitrate_kbps) for a in OUTPUT_FORMATS[fmt]]
+    encode = ["-ar", str(sample_rate), "-ac", str(channels), *codec_args]
     if measured:
         args = [
             "-i", src,
@@ -329,22 +358,26 @@ def process_file(src: str, dst: str, spec: dict) -> dict:
     result["duration_seconds"] = duration
 
     max_duration = float(spec["max_duration"])
-    if duration is None:
-        result["error"] = "Could not read the audio file (unsupported format or corrupted)."
-        return result
     edits = spec.get("edits") or {}
-    _ts = max(0.0, _f(edits, "trim_start"))
-    _te = edits.get("trim_end")
-    try:
-        effective = (float(_te) if _te not in (None, "") else duration) - _ts
-    except (TypeError, ValueError):
-        effective = duration
-    effective = max(0.0, min(effective, duration))
-    if effective > max_duration:
-        result["error"] = (
-            f"Duration {effective:.1f}s exceeds the maximum of {max_duration:g}s."
-        )
-        return result
+    if duration is None:
+        # Repair attempt: some files don't probe (odd containers/headers)
+        # yet still decode. Transcode + normalize anyway — absolute trims
+        # still apply, and the output is probed/verified below like any
+        # other file (including the max-duration check on the result).
+        effective = None
+    else:
+        _ts = max(0.0, _f(edits, "trim_start"))
+        _te = edits.get("trim_end")
+        try:
+            effective = (float(_te) if _te not in (None, "") else duration) - _ts
+        except (TypeError, ValueError):
+            effective = duration
+        effective = max(0.0, min(effective, duration))
+        if effective > max_duration:
+            result["error"] = (
+                f"Duration {effective:.1f}s exceeds the maximum of {max_duration:g}s."
+            )
+            return result
 
     raw_ok, raw_err = decode_test(src)
     result["raw_decode_ok"] = raw_ok
@@ -365,6 +398,7 @@ def process_file(src: str, dst: str, spec: dict) -> dict:
         channels=int(spec["channels"]),
         edits=edits,
         duration=effective,
+        output_format=spec.get("output_format"),
     )
     if err:
         prefix = "The uploaded file has encoding problems and could not be repaired. " if not raw_ok else ""

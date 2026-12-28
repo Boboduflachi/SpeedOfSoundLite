@@ -18,8 +18,10 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import queue
 import re
 import threading
+import time
 import uuid
 from typing import Dict, Optional
 
@@ -181,12 +183,21 @@ def _notify_remote(row: dict, settings: dict, event: str) -> None:
     snapshot = dict(row)
 
     def _send():
-        remote.send_callback(snapshot, settings, event=event)
+        # One retry after a short pause: webhook threads are daemons, so a
+        # transient failure (or a shutdown racing the first attempt) would
+        # otherwise lose the callback silently. Polling remains the
+        # documented reliable path.
+        if not remote.send_callback(snapshot, settings, event=event):
+            time.sleep(2)
+            remote.send_callback(snapshot, settings, event=event)
 
     threading.Thread(target=_send, daemon=True, name="remote-callback").start()
 
 
 def _spec_from_settings(settings: dict) -> dict:
+    fmt = (settings.get("output_format") or "mp3").strip().lower()
+    if fmt not in audio.OUTPUT_FORMATS:
+        fmt = "mp3"
     return {
         "lufs": float(settings.get("loudness_lufs", "-20")),
         "tp": float(settings.get("true_peak_db", "-1.5")),
@@ -195,6 +206,7 @@ def _spec_from_settings(settings: dict) -> dict:
         "sample_rate": int(settings.get("sample_rate", "44100")),
         "channels": int(settings.get("channels", "2")),
         "max_duration": float(settings.get("max_duration_seconds", "10")),
+        "output_format": fmt,
     }
 
 
@@ -219,6 +231,10 @@ def validate_submission(
         )
     if not submitter or len(submitter.strip()) < 2:
         errors.append("A Twitch username is required.")
+    if submitter and len(submitter.strip()) > 64:
+        errors.append("Submitter name is too long (max 64 characters).")
+    if description and len(description) > 2000:
+        errors.append("Description is too long (max 2000 characters).")
     if visibility not in ("public", "private"):
         errors.append("Visibility must be public or private.")
     ext = (filename.rsplit(".", 1)[-1].lower() if "." in filename else "")
@@ -231,6 +247,58 @@ def validate_submission(
     if size_bytes > max_mb * 1024 * 1024:
         errors.append(f"File is too large (limit {max_mb:g} MB).")
     return errors
+
+
+def _preserve_original(storer, name: str, filename: str, data: bytes):
+    """Store the untouched upload under originals/ so approval-time edits
+    (and admin retries) always have the source audio. Returns
+    (original_key_or_None, error_message_or_None). Never raises: callers
+    decide how visible a failure must be — it is always logged, and the
+    review card shows submissions whose original is missing.
+    """
+    if not data:
+        return None, "no audio data"
+    in_ext = re.sub(
+        r"[^a-z0-9]", "",
+        (filename.rsplit(".", 1)[-1].lower() if "." in filename else "mp3"),
+    ) or "mp3"
+    key = f"originals/{name}.{in_ext}"
+    try:
+        storer.save(key, data)
+        return key, None
+    except Exception as exc:  # noqa: BLE001
+        print(f"[soundtst] WARNING: could not preserve original for '{name}': {exc}")
+        return None, str(exc)
+
+
+def _run_pipeline(filename: str, data: bytes, settings: dict) -> dict:
+    """Run the ffmpeg pipeline over in-memory audio bytes.
+
+    Returns {ok, error, duration_seconds, loudness_lufs, processed_bytes}.
+    """
+    spec = _spec_from_settings(settings)
+    staged = staged_path(filename)
+    processed = processed_path(f"{uuid.uuid4().hex}.{spec['output_format']}")
+    try:
+        with open(staged, "wb") as fh:
+            fh.write(data)
+        result = audio.process_file(staged, processed, spec)
+        processed_bytes = None
+        if result["ok"]:
+            with open(processed, "rb") as fh:
+                processed_bytes = fh.read()
+        return {
+            "ok": bool(result["ok"]),
+            "error": result["error"] or "",
+            "duration_seconds": result["duration_seconds"],
+            "loudness_lufs": result["loudness_lufs"],
+            "processed_bytes": processed_bytes,
+            "output_format": spec["output_format"],
+        }
+    finally:
+        for path in (staged, processed):
+            if os.path.exists(path):
+                os.remove(path)
 
 
 def process_submission(
@@ -247,8 +315,14 @@ def process_submission(
     source_url: Optional[str] = None,
     external_id: Optional[str] = None,
     twitch_id: Optional[str] = None,
+    background: bool = True,
 ) -> dict:
-    """Run the full automated pipeline. Returns the created submission row.
+    """Validate and process a submission. Returns the submission row.
+
+    With `background=True` (the default for web/bot/remote intake) the row
+    is recorded in `processing` state — original audio preserved — and the
+    ffmpeg pipeline runs on the worker thread so slow files never hold the
+    request open. Poll the row (or the admin queue) for `pending`/`error`.
 
     Remote jobs (partner site) pass `external_id`: replays of the same job
     id return the existing row untouched instead of processing twice, and a
@@ -265,6 +339,17 @@ def process_submission(
 
     errors = validate_submission(name, submitter, description, visibility, filename, len(data), settings)
     if errors:
+        # Keep the audio (size-capped by intake) so the admin can listen,
+        # download it, or retry after fixing whatever failed validation.
+        original_key = None
+        if data:
+            try:
+                storer = storage.get_storage(settings)
+                original_key, _err = _preserve_original(
+                    storer, slugify(name) or "unnamed", filename, data
+                )
+            except Exception:  # noqa: BLE001 - the error row matters most
+                original_key = None
         row = _insert_row(
             settings,
             name=slugify(name) if name else "",
@@ -280,6 +365,7 @@ def process_submission(
             source_url=source_url,
             external_id=external_id,
             twitch_id=str(twitch_id) if twitch_id else None,
+            original_key=original_key,
         )
         _notify_remote(row, settings, "submission.processed")
         return row
@@ -287,36 +373,62 @@ def process_submission(
     with get_conn() as conn:
         name = unique_name(conn, slugify(name))
 
-    staged = staged_path(filename)
-    processed = processed_path(f"{uuid.uuid4().hex}.mp3")
-    try:
-        with open(staged, "wb") as fh:
-            fh.write(data)
+    storer = storage.get_storage(settings)
 
-        result = audio.process_file(staged, processed, _spec_from_settings(settings))
-        original_key = None
+    if background:
+        original_key, preserve_err = _preserve_original(storer, name, filename, data)
+        if original_key is None:
+            row = _insert_row(
+                settings,
+                name=name,
+                original_name=filename,
+                submitter=submitter,
+                description=description,
+                visibility=visibility,
+                status="error",
+                error=f"The original audio could not be stored ({preserve_err}); the submission cannot be processed or retried. Ask the submitter to resend it.",
+                citb=1 if citb else 0,
+                discord_id=discord_id,
+                source=source,
+                source_url=source_url,
+                external_id=external_id,
+                twitch_id=str(twitch_id) if twitch_id else None,
+            )
+            _notify_remote(row, settings, "submission.processed")
+            return row
+        row = _insert_row(
+            settings,
+            name=name,
+            original_name=filename,
+            submitter=submitter,
+            description=description,
+            visibility=visibility,
+            status="processing",
+            citb=1 if citb else 0,
+            discord_id=discord_id,
+            source=source,
+            source_url=source_url,
+            external_id=external_id,
+            twitch_id=str(twitch_id) if twitch_id else None,
+            original_key=original_key,
+        )
+        enqueue_submission(row["id"])
+        return row
+
+    # Synchronous path (tests / scripts): process now, record the outcome.
+    try:
+        result = _run_pipeline(filename, data, settings)
+        original_key, preserve_err = _preserve_original(storer, name, filename, data)
         if result["ok"]:
-            ext = (settings.get("output_format") or "mp3").strip().lower()
-            key = storage.safe_key(name, ext)
-            storer = storage.get_storage(settings)
-            with open(processed, "rb") as fh:
-                storer.save(key, fh.read())
+            key = storage.safe_key(name, result["output_format"])
+            storer.save(key, result["processed_bytes"])
             file_url = storer.url_for(key)
             status, error = "pending", ""
-            # Preserve the untouched upload for non-destructive edit renders
-            # at approval. Under originals/ so it is never web-addressable
-            # through /files directly on local storage.
-            in_ext = re.sub(r"[^a-z0-9]", "", (filename.rsplit(".", 1)[-1].lower() if "." in filename else "mp3")) or "mp3"
-            candidate_key = f"originals/{name}.{in_ext}"
-            try:
-                storer.save(candidate_key, data)
-                original_key = candidate_key
-            except Exception:  # noqa: BLE001 - edits fall back to the processed file
-                original_key = None
+            if original_key is None:
+                error = f"Warning: the original audio could not be preserved ({preserve_err}); manual edits will render from the processed file."
         else:
             key, file_url = None, None
             status, error = "error", result["error"]
-
         row = _insert_row(
             settings,
             name=name,
@@ -325,7 +437,7 @@ def process_submission(
             description=description,
             visibility=visibility,
             status=status,
-            error=error,
+            error=error or None,
             file_key=key,
             file_url=file_url,
             duration_seconds=result["duration_seconds"],
@@ -341,6 +453,7 @@ def process_submission(
         _notify_remote(row, settings, "submission.processed")
         return row
     except Exception as exc:  # noqa: BLE001 - surface any failure to the admin
+        original_key, _err = _preserve_original(storer, name, filename, data)
         row = _insert_row(
             settings,
             name=name,
@@ -356,13 +469,175 @@ def process_submission(
             source_url=source_url,
             external_id=external_id,
             twitch_id=str(twitch_id) if twitch_id else None,
+            original_key=original_key,
         )
         _notify_remote(row, settings, "submission.processed")
         return row
-    finally:
-        for path in (staged, processed):
-            if os.path.exists(path):
-                os.remove(path)
+
+
+# ---------------------------------------------------------------------------
+# Background processing queue (single worker thread; clips are small)
+# ---------------------------------------------------------------------------
+_queue: "queue.Queue[int]" = queue.Queue()
+_worker_started = False
+_worker_lock = threading.Lock()
+
+
+def ensure_worker() -> None:
+    global _worker_started
+    with _worker_lock:
+        if _worker_started:
+            return
+        _worker_started = True
+    thread = threading.Thread(target=_worker_loop, daemon=True, name="soundtst-worker")
+    thread.start()
+
+
+def _worker_loop() -> None:
+    while True:
+        submission_id = _queue.get()
+        try:
+            _process_queued(submission_id)
+        except Exception as exc:  # noqa: BLE001 - a bad job must not kill the worker
+            print(f"[soundtst] Worker failed on submission {submission_id}: {exc}")
+        finally:
+            _queue.task_done()
+
+
+def enqueue_submission(submission_id: int) -> None:
+    ensure_worker()
+    _queue.put(int(submission_id))
+
+
+def wait_for_idle(timeout: float = 60.0) -> bool:
+    """Block until the queue drains (tests/scripts). Returns False on timeout."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if _queue.unfinished_tasks == 0:
+            return True
+        time.sleep(0.05)
+    return _queue.unfinished_tasks == 0
+
+
+def resume_processing() -> None:
+    """Re-enqueue rows left in `processing` by a previous run/crash."""
+    with get_conn() as conn:
+        ids = [r[0] for r in conn.execute(
+            "SELECT id FROM submissions WHERE status = 'processing' ORDER BY id"
+        ).fetchall()]
+    for submission_id in ids:
+        enqueue_submission(submission_id)
+
+
+def get_submission(submission_id: int) -> Optional[dict]:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM submissions WHERE id = ?", (submission_id,)
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def _process_queued(submission_id: int) -> None:
+    """Worker body: run the pipeline for one `processing` row."""
+    row = get_submission(submission_id)
+    if row is None or row.get("status") != "processing":
+        return
+    settings = get_all()
+    filename = row.get("original_name") or "upload.bin"
+    try:
+        data = storage.read_any(settings, row.get("original_key") or "")
+        if data is None:
+            raise ValueError(
+                "The preserved original audio is missing from storage, so this "
+                "submission cannot be processed. Ask the submitter to resend it."
+            )
+        result = _run_pipeline(filename, data, settings)
+        if not result["ok"]:
+            _finish_queued(submission_id, status="error", error=result["error"])
+            return
+        storer = storage.get_storage(settings)
+        key = storage.safe_key(row["name"], result["output_format"])
+        storer.save(key, result["processed_bytes"])
+        _finish_queued(
+            submission_id,
+            status="pending",
+            error=None,
+            file_key=key,
+            file_url=storer.url_for(key),
+            duration_seconds=result["duration_seconds"],
+            loudness_lufs=result["loudness_lufs"],
+        )
+    except Exception as exc:  # noqa: BLE001
+        _finish_queued(submission_id, status="error", error=f"Processing failed: {exc}")
+
+
+def _finish_queued(submission_id: int, **fields) -> None:
+    """Write the worker's outcome — only while the row is still `processing`
+    (an admin may have deleted it meanwhile). Then sync + notify."""
+    columns = ", ".join(f"{k} = ?" for k in fields)
+    with get_conn() as conn:
+        cur = conn.execute(
+            f"UPDATE submissions SET {columns} WHERE id = ? AND status = 'processing'",
+            [*fields.values(), submission_id],
+        )
+        updated = submission_id if cur.rowcount else None
+    if updated is None:
+        return
+    row = get_submission(submission_id)
+    sync_recording()
+    if row is not None:
+        _notify_remote(row, get_all(), "submission.processed")
+
+
+def retry_submission(submission_id: int, settings: Optional[dict] = None) -> dict:
+    """Re-run processing for an `error` row from its preserved original.
+
+    Raises ValueError with a human-readable reason when there is nothing to
+    retry from. The row goes back to `processing` and finishes on the
+    worker thread.
+    """
+    settings = settings or get_all()
+    row = get_submission(submission_id)
+    if row is None:
+        raise ValueError("Submission not found.")
+    if row.get("status") == "processing":
+        raise ValueError("This submission is already being processed.")
+    if row.get("status") not in ("error", "rejected"):
+        raise ValueError("Only errored submissions can be reprocessed.")
+    data = None
+    data_key = None
+    for key in (row.get("original_key"), row.get("file_key")):
+        if key:
+            data = storage.read_any(settings, key)
+            if data is not None:
+                data_key = key
+                break
+    if data is None:
+        raise ValueError(
+            "The original audio for this submission is no longer in storage, "
+            "so it cannot be reprocessed. Ask the submitter to resend it."
+        )
+    # The worker reads the preserved original; if the surviving bytes came
+    # from the processed file (original missing/not set), re-preserve them
+    # as the original so the retry has its source.
+    if data_key != row.get("original_key"):
+        storer = storage.get_storage(settings)
+        in_name = data_key.rsplit(".", 1)[-1] if "." in (data_key or "") else "mp3"
+        original_key = f"originals/{row['name']}.{in_name}"
+        storer.save(original_key, data)
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE submissions SET original_key = ? WHERE id = ?",
+                (original_key, submission_id),
+            )
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE submissions SET status = 'processing', error = NULL WHERE id = ?",
+            (submission_id,),
+        )
+    enqueue_submission(submission_id)
+    sync_recording(settings)
+    return get_submission(submission_id) or row
 
 
 def _insert_row(settings, **fields) -> dict:
@@ -380,20 +655,59 @@ def _insert_row(settings, **fields) -> dict:
     return dict(row)
 
 
+_LAST_SYNC_ERRORS: tuple[str, str] = ("", "")
+
+
+def last_sync_errors() -> tuple[str, str]:
+    """(spreadsheet_error, index_error) from the most recent sync_recording
+    call — surfaced on the admin dashboard so failures are visible."""
+    return _LAST_SYNC_ERRORS
+
+
 def sync_recording(settings: Optional[dict] = None) -> tuple[str, str]:
     """Regenerate the spreadsheet and bot index from the database.
-    Returns (spreadsheet_error, index_error)."""
+    Returns (spreadsheet_error, index_error).
+
+    Never raises: recording sync is best-effort bookkeeping and must not
+    turn a successfully recorded submission into a 500. Failures are
+    logged and remembered for the admin dashboard (`last_sync_errors`).
+    """
+    global _LAST_SYNC_ERRORS
     settings = settings or get_all()
-    with get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM submissions ORDER BY id")]
-        storer = storage.get_storage(settings)
-        for r in rows:
-            if r.get("file_key") and storer.is_local:
-                p = storer.local_path(r["file_key"])
-                r["_local_path"] = p or ""
-    modules = effective_modules(settings)
-    sp_err = spreadsheet.sync(settings, rows) if modules["module_spreadsheet"] else ""
-    idx_err = indexing.update_index(settings, rows) if modules["module_bot_index"] else ""
+    sp_err = ""
+    idx_err = ""
+    try:
+        with get_conn() as conn:
+            rows = [dict(r) for r in conn.execute("SELECT * FROM submissions ORDER BY id")]
+        try:
+            storer = storage.get_storage(settings)
+        except Exception:  # noqa: BLE001 - misconfigured backend must not break intake
+            storer = None
+        if storer is not None and storer.is_local:
+            for r in rows:
+                if r.get("file_key"):
+                    try:
+                        r["_local_path"] = storer.local_path(r["file_key"]) or ""
+                    except Exception:  # noqa: BLE001
+                        r["_local_path"] = ""
+        modules = effective_modules(settings)
+        if modules["module_spreadsheet"]:
+            try:
+                sp_err = spreadsheet.sync(settings, rows) or ""
+            except Exception as exc:  # noqa: BLE001 - Sheets API errors etc.
+                sp_err = f"Spreadsheet sync failed: {exc}"
+        if modules["module_bot_index"]:
+            try:
+                idx_err = indexing.update_index(settings, rows) or ""
+            except Exception as exc:  # noqa: BLE001
+                idx_err = f"Bot index sync failed: {exc}"
+    except Exception as exc:  # noqa: BLE001 - absolute last resort
+        sp_err = sp_err or f"Recording sync failed: {exc}"
+    _LAST_SYNC_ERRORS = (sp_err, idx_err)
+    if sp_err:
+        print(f"[soundtst] Spreadsheet sync error: {sp_err}")
+    if idx_err:
+        print(f"[soundtst] Bot index sync error: {idx_err}")
     return sp_err, idx_err
 
 
@@ -413,23 +727,6 @@ def _unique_command(conn, candidate: str, exclude_id: int) -> str:
         counter += 1
 
 
-def _local_source_path(row: dict, storer) -> Optional[str]:
-    """Path to render from: the preserved original when available, else the
-    currently stored processed file."""
-    if row.get("original_key"):
-        try:
-            original = storer.local_path(row["original_key"])
-        except Exception:  # noqa: BLE001
-            original = None
-        if original and os.path.exists(original):
-            return original
-    if row.get("file_key"):
-        path = storer.local_path(row["file_key"])
-        if path and os.path.exists(path):
-            return path
-    return None
-
-
 def _render_approved_file(row: dict, edits: dict, gain_db: float, settings: dict) -> dict:
     """Render the approved file from the preserved original + admin edits.
 
@@ -437,27 +734,33 @@ def _render_approved_file(row: dict, edits: dict, gain_db: float, settings: dict
     loudness normalization is always the final pass, so edits never fight
     the loudness target. `gain_db` (the review slider) offsets the target
     relative to the currently stored loudness, matching prior behaviour.
-    Returns updated loudness/duration (and the cleaned edits), or {} when
-    there is nothing to render / storage is non-local for a gain-only tweak.
+
+    Works on either storage backend: the source bytes are read from
+    whichever backend holds them (dual-read after a switch), rendered to a
+    temp file, and saved back under the same key on the *current* backend.
+    Returns updated loudness/duration/file_url (and the cleaned edits), or
+    {} when there is nothing to render.
     """
     clean = clean_edits(edits or {})
     want_edits = has_edits(clean)
     gain = float(gain_db or 0.0)
     if not want_edits and not gain:
         return {}
-    storer = storage.get_storage(settings)
-    if not storer.is_local:
-        if want_edits:
-            raise ValueError(
-                "Manual edit rendering needs local storage — this deployment stores files in S3, "
-                "so the edits could not be baked in. (The loudness slider preview still works.)"
-            )
-        return {}
     if not row.get("file_key"):
         raise ValueError("Stored audio file not found; the edits could not be applied.")
-    src = _local_source_path(row, storer)
-    if not src:
-        raise ValueError("Stored audio file not found; the edits could not be applied.")
+    data = None
+    src_key = row.get("file_key") or ""
+    for key in (row.get("original_key"), row.get("file_key")):
+        if key:
+            data = storage.read_any(settings, key)
+            if data is not None:
+                src_key = key
+                break
+    if data is None:
+        raise ValueError(
+            "Stored audio file not found; the edits could not be applied. "
+            "The file may have been removed from storage."
+        )
     spec = _spec_from_settings(settings)
     if gain:
         current = row.get("loudness_lufs")
@@ -465,22 +768,30 @@ def _render_approved_file(row: dict, edits: dict, gain_db: float, settings: dict
         spec["lufs"] = max(-40.0, min(-8.0, base + gain))
     if want_edits:
         spec["edits"] = clean
-    ext = row["file_key"].rsplit(".", 1)[-1] if "." in row["file_key"] else "mp3"
-    dst = processed_path(f"{uuid.uuid4().hex}.{ext}")
+    ext = row["file_key"].rsplit(".", 1)[-1] if "." in row["file_key"] else spec["output_format"]
+    src_ext = src_key.rsplit(".", 1)[-1] if "." in src_key else ext
+    spec["output_format"] = ext if ext in audio.OUTPUT_FORMATS else "mp3"
+    src = processed_path(f"{uuid.uuid4().hex}.{src_ext}")
+    dst = processed_path(f"{uuid.uuid4().hex}.{spec['output_format']}")
     try:
+        with open(src, "wb") as fh:
+            fh.write(data)
         result = audio.process_file(src, dst, spec)
         if not result["ok"]:
             raise ValueError(f"Could not apply the edits: {result['error']}")
+        storer = storage.get_storage(settings)
         with open(dst, "rb") as fh:
             storer.save(row["file_key"], fh.read())
         return {
             "loudness_lufs": result["loudness_lufs"],
             "duration_seconds": result["duration_seconds"],
             "edits": clean,
+            "file_url": storer.url_for(row["file_key"]),
         }
     finally:
-        if os.path.exists(dst):
-            os.remove(dst)
+        for path in (src, dst):
+            if os.path.exists(path):
+                os.remove(path)
 
 
 def _apply_gain(row: dict, gain_db: float, settings: dict) -> dict:
@@ -514,6 +825,8 @@ def review(
         if row is None:
             raise ValueError("Submission not found.")
         row = dict(row)
+    if row.get("status") == "processing":
+        raise ValueError("This submission is still being processed — try again in a moment.")
 
     settings = get_all()
     if action == "approve":
@@ -534,6 +847,7 @@ def review(
                 "edits_json = COALESCE(?, edits_json), "
                 "loudness_lufs = COALESCE(?, loudness_lufs), "
                 "duration_seconds = COALESCE(?, duration_seconds), "
+                "file_url = COALESCE(?, file_url), "
                 "reviewed_at = ?, reviewed_by = ? WHERE id = ?",
                 (
                     final_command,
@@ -542,6 +856,7 @@ def review(
                     edits_json,
                     updates.get("loudness_lufs"),
                     updates.get("duration_seconds"),
+                    updates.get("file_url"),
                     now_iso(),
                     admin_username,
                     submission_id,
@@ -582,15 +897,14 @@ def delete_submission(submission_id: int, settings: Optional[dict] = None) -> No
         row = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
         if row is None:
             return
-        storer = storage.get_storage(settings)
-        original_key = row["original_key"] if "original_key" in row.keys() else None
-        for key in (row["file_key"], original_key):
-            if key:
-                try:
-                    storer.delete(key)
-                except Exception:
-                    pass  # file may already be gone
+        row = dict(row)
         conn.execute("DELETE FROM submissions WHERE id = ?", (submission_id,))
+    # Remove stored bytes from whichever backend holds them (a pre-switch
+    # backend may still have the only copy). Best-effort: the row is gone
+    # either way, and a missing file must not resurrect it.
+    for key in (row.get("file_key"), row.get("original_key")):
+        if key:
+            storage.delete_any(settings, key)
     sync_recording(settings)
 
 
@@ -628,7 +942,10 @@ def submissions_open_now(settings: Optional[dict] = None) -> bool:
         try:
             bound = datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
         except ValueError:
-            continue
+            # Unparseable window bound: fail closed rather than silently
+            # staying open against the admin's intent. (Settings save
+            # validates these now, so this only affects legacy values.)
+            return False
         if bound.tzinfo is None:
             bound = bound.replace(tzinfo=datetime.timezone.utc)
         if is_open_bound and now < bound:

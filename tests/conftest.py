@@ -47,3 +47,49 @@ def tone_bytes(seconds: float = 4.0) -> bytes:
 
     os.remove(tmp)
     return data
+
+
+def wait_for_status(name=None, external_id=None, want=("pending", "error"), timeout=60):
+    """Poll the DB until a submission reaches one of `want` statuses
+    (background processing means the row starts as `processing`).
+    Returns the row as a dict."""
+    import time
+
+    from app.database import get_conn
+
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        with get_conn() as conn:
+            if external_id is not None:
+                row = conn.execute(
+                    "SELECT * FROM submissions WHERE external_id = ?", (external_id,)
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT * FROM submissions WHERE name = ?", (name,)
+                ).fetchone()
+        if row is not None:
+            last = dict(row)
+            if last["status"] in want:
+                return last
+        time.sleep(0.1)
+    raise AssertionError(
+        f"submission (name={name!r}, external_id={external_id!r}) did not reach {want}; last={last}"
+    )
+
+
+def poll_job(client, job_id, headers, want=("pending", "error", "approved", "rejected"), timeout=60):
+    """Poll GET /api/jobs/<id> until the job leaves `processing`."""
+    import time
+
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        resp = client.get(f"/api/jobs/{job_id}", headers=headers)
+        assert resp.status_code == 200, resp.text
+        last = resp.json()
+        if last.get("status") in want:
+            return last
+        time.sleep(0.2)
+    raise AssertionError(f"job {job_id} did not finish; last={last}")

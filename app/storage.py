@@ -4,7 +4,12 @@
 - s3:   files are uploaded to an S3-compatible bucket (boto3, optional).
 
 The admin picks the backend in the settings panel; the rest of the app only
-talks to the `Storage` interface: save / delete / url_for.
+talks to the `Storage` interface: save / read / delete / url_for.
+
+Switching backends is non-destructive: new files go to the selected backend,
+and reads (`read_any`) fall back to the other backend, so files stored
+before a switch stay reachable (file serving, ZIP exports, manual-edit
+renders, the bot index) without any migration/copy step.
 """
 from __future__ import annotations
 
@@ -16,6 +21,13 @@ from .config import resolve_path
 
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
+_CONTENT_TYPES = {
+    "mp3": "audio/mpeg", "wav": "audio/wav", "m4a": "audio/mp4",
+    "ogg": "audio/ogg", "opus": "audio/ogg", "webm": "audio/webm",
+    "flac": "audio/flac", "aac": "audio/aac", "m4b": "audio/mp4",
+    "aiff": "audio/aiff",
+}
+
 
 def safe_key(name: str, ext: str) -> str:
     """Build a storage key (filename) from a slugified sound name + extension."""
@@ -24,13 +36,31 @@ def safe_key(name: str, ext: str) -> str:
     return f"{base}.{ext}"
 
 
+def content_type_for(key: str) -> str:
+    ext = key.rsplit(".", 1)[-1].lower() if "." in key else ""
+    return _CONTENT_TYPES.get(ext, "audio/mpeg")
+
+
+def backend_name(settings: dict) -> str:
+    """The configured backend name ('local' or 's3'), normalized."""
+    return "s3" if (settings.get("storage_backend") or "local").strip().lower() == "s3" else "local"
+
+
 class Storage:
-    """Interface: subclasses implement save / delete / url_for."""
+    """Interface: subclasses implement save / read / delete / url_for."""
 
     is_local = False
+    backend = "local"
 
     def save(self, key: str, data: bytes) -> str:
         raise NotImplementedError
+
+    def read(self, key: str) -> Optional[bytes]:
+        """Return the stored bytes, or None when the key does not exist."""
+        raise NotImplementedError
+
+    def exists(self, key: str) -> bool:
+        return self.read(key) is not None
 
     def delete(self, key: str) -> None:
         raise NotImplementedError
@@ -41,6 +71,7 @@ class Storage:
 
 class LocalStorage(Storage):
     is_local = True
+    backend = "local"
 
     def __init__(self, base_path: str, url_base: str = "/files"):
         self.base_path = resolve_path(base_path)
@@ -61,6 +92,16 @@ class LocalStorage(Storage):
             fh.write(data)
         return key
 
+    def read(self, key: str) -> Optional[bytes]:
+        path = self._path(key)
+        if not os.path.isfile(path):
+            return None
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def exists(self, key: str) -> bool:
+        return os.path.isfile(self._path(key))
+
     def delete(self, key: str) -> None:
         path = self._path(key)
         if os.path.exists(path):
@@ -75,6 +116,8 @@ class LocalStorage(Storage):
 
 
 class S3Storage(Storage):
+    backend = "s3"
+
     def __init__(
         self,
         bucket: str,
@@ -106,8 +149,25 @@ class S3Storage(Storage):
         self._s3 = boto3.client("s3", **kwargs)
 
     def save(self, key: str, data: bytes) -> str:
-        self._s3.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType="audio/mpeg")
+        self._s3.put_object(
+            Bucket=self.bucket, Key=key, Body=data,
+            ContentType=content_type_for(key),
+        )
         return key
+
+    def read(self, key: str) -> Optional[bytes]:
+        try:
+            obj = self._s3.get_object(Bucket=self.bucket, Key=key)
+        except Exception as exc:  # noqa: BLE001 - NoSuchKey / 404 mean "not here"
+            name = type(exc).__name__
+            code = ""
+            response = getattr(exc, "response", None) or {}
+            code = str((response.get("Error") or {}).get("Code") or name)
+            if code in ("NoSuchKey", "404", "NotFound") or "NoSuch" in code:
+                return None
+            raise
+        body = obj["Body"]
+        return body.read() if hasattr(body, "read") else bytes(body)
 
     def delete(self, key: str) -> None:
         self._s3.delete_object(Bucket=self.bucket, Key=key)
@@ -118,9 +178,10 @@ class S3Storage(Storage):
         return f"/files/{key}"  # app-served proxy fallback (see main.py)
 
 
-def get_storage(settings: dict) -> Storage:
-    backend = (settings.get("storage_backend") or "local").strip().lower()
-    if backend == "s3":
+def get_storage(settings: dict, backend: Optional[str] = None) -> Storage:
+    """Storage for the configured backend (or an explicit 'local'/'s3')."""
+    name = (backend or backend_name(settings)).strip().lower()
+    if name == "s3":
         return S3Storage(
             bucket=settings.get("s3_bucket", ""),
             endpoint=settings.get("s3_endpoint", ""),
@@ -129,4 +190,37 @@ def get_storage(settings: dict) -> Storage:
             secret_key=settings.get("s3_secret_key", ""),
             public_base_url=settings.get("s3_public_base_url", ""),
         )
-    return LocalStorage(settings.get("storage_local_path", "data/sounds"))
+    return LocalStorage(settings.get("storage_local_path", "sounds"))
+
+
+def read_any(settings: dict, key: str) -> Optional[bytes]:
+    """Read a stored file from whichever backend actually holds it.
+
+    Tries the configured backend first, then the other backend (files stored
+    before a backend switch). Returns None when the key exists nowhere (or
+    the fallback backend is unavailable, e.g. boto3 not installed). Errors
+    from the primary backend fall through to the fallback instead of
+    failing the read.
+    """
+    if not key:
+        return None
+    primary_name = backend_name(settings)
+    fallback_name = "local" if primary_name == "s3" else "s3"
+    for name in (primary_name, fallback_name):
+        try:
+            data = get_storage(settings, name).read(key)
+        except Exception:  # noqa: BLE001 - try the other backend / give up soft
+            continue
+        if data is not None:
+            return data
+    return None
+
+
+def delete_any(settings: dict, key: str) -> None:
+    """Delete a key from both backends (best-effort; used when a submission
+    is removed so a pre-switch copy doesn't linger)."""
+    for name in ("local", "s3"):
+        try:
+            get_storage(settings, name).delete(key)
+        except Exception:  # noqa: BLE001 - already gone / backend unavailable
+            pass

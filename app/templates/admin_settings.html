@@ -42,7 +42,12 @@
           <option value="mp3" {% if settings.output_format == 'mp3' %}selected{% endif %}>MP3</option>
           <option value="m4a" {% if settings.output_format == 'm4a' %}selected{% endif %}>M4A (AAC)</option>
           <option value="wav" {% if settings.output_format == 'wav' %}selected{% endif %}>WAV</option>
+          <option value="flac" {% if settings.output_format == 'flac' %}selected{% endif %}>FLAC</option>
+          <option value="ogg" {% if settings.output_format == 'ogg' %}selected{% endif %}>OGG</option>
+          <option value="opus" {% if settings.output_format == 'opus' %}selected{% endif %}>OPUS</option>
+          <option value="aac" {% if settings.output_format == 'aac' %}selected{% endif %}>AAC (.aac)</option>
         </select>
+        <small>The processed file is really transcoded to this format (not just renamed).</small>
       </div>
       <div class="field">
         <label for="bitrate_kbps">Bitrate (kbps)</label>
@@ -71,13 +76,12 @@
         <option value="s3" {% if settings.storage_backend == 's3' %}selected{% endif %}>S3-compatible cloud storage</option>
       </select>
     </div>
-    <div class="notice-bar" role="note">
-      <strong>Manual edits require Local storage.</strong>
-      If you choose S3-compatible storage, automatic processing still works, but hand edits made at
-      approval (trim, EQ, compression, limiter, fades) <strong>cannot be baked into the stored file</strong> —
-      approving with edits will error and the clip stays pending, and the loudness slider becomes
-      preview-only. Choose <strong>Local server storage</strong> if admins need to hand-edit clips during review.
-    </div>
+    <p class="muted">
+      Switching backends is safe: new files are stored with the selected backend, and files stored
+      earlier stay reachable (file serving, ZIP exports, manual edits, bot index) — each read checks
+      the selected backend first, then the other. No copying needed. Manual edits at approval work on
+      either backend (rendered from the preserved original, saved back on the current backend).
+    </p>
     <div class="grid-2">
       <div class="field">
         <label for="storage_local_path">Local storage directory</label>
@@ -101,7 +105,7 @@
       </div>
       <div class="field">
         <label for="s3_secret_key">S3 secret access key</label>
-        <input type="text" id="s3_secret_key" name="s3_secret_key" value="{{ settings.s3_secret_key }}">
+        <input type="password" id="s3_secret_key" name="s3_secret_key" value="{{ settings.s3_secret_key }}" autocomplete="off">
       </div>
       <div class="field">
         <label for="s3_public_base_url">Public base URL (optional)</label>
@@ -139,6 +143,11 @@
         <label for="gsheet_sa_path">Service-account JSON path</label>
         <input type="text" id="gsheet_sa_path" name="gsheet_sa_path" value="{{ settings.gsheet_sa_path }}">
       </div>
+      <div class="field span2">
+        <label for="spreadsheet_columns">Spreadsheet columns (comma-separated field keys, in order)</label>
+        <input type="text" id="spreadsheet_columns" name="spreadsheet_columns" value="{{ settings.spreadsheet_columns }}">
+        <small>Any of: id, name, command, original_name, submitter, description, visibility, citb, source, source_url, external_id, edits_json, status, error, review_note, file_url, duration_seconds, loudness_lufs, created_at, reviewed_at, reviewed_by. The Google Sheet is fully regenerated on every sync, so deleted or renamed submissions never linger.</small>
+      </div>
     </div>
     <p class="muted">Every submission is written to the spreadsheet with its status, error field and a playable link.</p>
   </fieldset>
@@ -147,11 +156,8 @@
     <legend id="bot-settings">Bot index</legend>
     <div class="grid-2">
       <div class="field">
-        <label for="bot_index_enabled">Enable bot index</label>
-        <select id="bot_index_enabled" name="bot_index_enabled">
-          <option value="true" {% if settings.bot_index_enabled == 'true' %}selected{% endif %}>Enabled</option>
-          <option value="false" {% if settings.bot_index_enabled == 'false' %}selected{% endif %}>Disabled</option>
-        </select>
+        <label>Twitch bot index generation</label>
+        <p class="muted" style="margin:6px 0 0;">Controlled by the <strong>Twitch bot index generation</strong> toggle under Deployment profile &amp; modules below.</p>
       </div>
       <div class="field">
         <label for="bot_index_path">Index file path</label>
@@ -173,14 +179,14 @@
         <small>Master switch for intake (website, Discord bot and API). Close it outside submission windows — status checks and rejection notices keep working.</small>
       </div>
       <div class="field">
-        <label for="submissions_opens_at">Automatically open at (optional)</label>
+        <label for="submissions_opens_at">Automatically open at (UTC, optional)</label>
         <input type="datetime-local" id="submissions_opens_at" name="submissions_opens_at" value="{{ settings.submissions_opens_at }}">
-        <small>Leave blank for manual control with the switch above.</small>
+        <small>Times are <strong>UTC</strong>. Leave blank for manual control with the switch above.</small>
       </div>
       <div class="field">
-        <label for="submissions_closes_at">Automatically close at (optional)</label>
+        <label for="submissions_closes_at">Automatically close at (UTC, optional)</label>
         <input type="datetime-local" id="submissions_closes_at" name="submissions_closes_at" value="{{ settings.submissions_closes_at }}">
-        <small>Leave blank for manual control with the switch above.</small>
+        <small>Times are <strong>UTC</strong>. Leave blank for manual control with the switch above.</small>
       </div>
       <div class="field">
         <label for="max_duration_seconds">Max clip length (seconds)</label>
@@ -227,6 +233,11 @@
         <label for="twitch_redirect_uri">Twitch redirect URI (optional)</label>
         <input type="text" id="twitch_redirect_uri" name="twitch_redirect_uri" value="{{ settings.twitch_redirect_uri }}" placeholder="https://your-site.example/auth/twitch/callback">
         <small>Leave blank to use this site's own /auth/twitch/callback address. Whatever you use must also be registered in the Twitch app settings.</small>
+      </div>
+      <div class="field">
+        <label for="site_base_url">Site base URL (for generated links)</label>
+        <input type="text" id="site_base_url" name="site_base_url" value="{{ settings.site_base_url }}" placeholder="https://sounds.example.com">
+        <small>Public base URL used in generated absolute links (Twitch sign-in redirect, remote direct file URLs). Set this when running behind a proxy so links use your public host instead of the request's Host header. Leave blank to derive from each request.</small>
       </div>
     </div>
   </fieldset>
@@ -324,7 +335,7 @@
           <option value="true" {% if settings.module_review == 'true' %}selected{% endif %}>Enabled</option>
           <option value="false" {% if settings.module_review != 'true' %}selected{% endif %}>Disabled</option>
         </select>
-        <small>Hides the review workflow in the dashboard when off. Sounds still process and can be fetched/authorised via the APIs.</small>
+        <small>When off, the review queue is hidden <strong>and</strong> the review/retry endpoints (web and Discord bot admin commands) refuse to run. Sounds still process automatically and can be fetched via the APIs.</small>
       </div>
       <div class="field">
         <label for="module_exports">Exports &amp; ZIP bundles</label>
@@ -347,7 +358,7 @@
           <option value="true" {% if settings.module_bot_index == 'true' %}selected{% endif %}>Enabled</option>
           <option value="false" {% if settings.module_bot_index != 'true' %}selected{% endif %}>Disabled</option>
         </select>
-        <small>Also respects the bot-index switch in its own section below.</small>
+        <small>The single switch for index generation (the Bot index section below only sets the file path).</small>
       </div>
       <div class="field">
         <label for="intake_upload_enabled">Intake: direct file uploads</label>
@@ -375,7 +386,7 @@
           <option value="true" {% if settings.edit_tools_enabled == 'true' %}selected{% endif %}>Enabled</option>
           <option value="false" {% if settings.edit_tools_enabled != 'true' %}selected{% endif %}>Disabled</option>
         </select>
-        <small>Trim, silence trim, 3-band EQ, compression, limiter and fades on each review card — rendered from the preserved original with loudnorm last. <strong>Requires Local storage</strong> (see File storage above); with S3 these edits cannot be saved into the approved file.</small>
+        <small>Trim, silence trim, 3-band EQ, compression, limiter and fades on each review card — rendered from the preserved original with loudnorm last, on either storage backend (see File storage above).</small>
       </div>
     </div>
   </fieldset>

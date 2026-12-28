@@ -32,8 +32,29 @@ ASSERTION_MAX_AGE_SECONDS = 300
 # ---------------------------------------------------------------------------
 # Trusted Twitch assertions (delegated identity)
 # ---------------------------------------------------------------------------
+def _canonical_timestamp(asserted_at) -> str:
+    """Canonical form of the assertion timestamp for signing.
+
+    The message is ``login.lower() \\n user_id.strip() \\n ts`` where `ts` is
+    the integer epoch second as plain decimal text. Float spellings like
+    "1700000000.0" are normalized to "1700000000" so partner pages that
+    build the message from scratch (rather than calling `sign_assertion`)
+    don't mismatch on formatting.
+    """
+    text = str(asserted_at).strip()
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        return text
+    return str(int(value)) if value.is_integer() else text
+
+
 def assertion_message(twitch_login: str, twitch_user_id: str, asserted_at) -> bytes:
-    return f"{str(twitch_login).strip().lower()}\n{str(twitch_user_id).strip()}\n{str(asserted_at).strip()}".encode("utf-8")
+    return (
+        f"{str(twitch_login).strip().lower()}\n"
+        f"{str(twitch_user_id).strip()}\n"
+        f"{_canonical_timestamp(asserted_at)}"
+    ).encode("utf-8")
 
 
 def sign_assertion(secret: str, twitch_login: str, twitch_user_id: str, asserted_at) -> str:
