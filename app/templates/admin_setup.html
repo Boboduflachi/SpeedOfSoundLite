@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Set up admin — SpeedOfSound{% endblock %}
+{% block content %}
+<div class="auth-wrap">
+  <div class="auth-ico" aria-hidden="true">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M18.5 8v6M21.5 11h-6"/></svg>
+  </div>
+  <div class="card narrow auth-card">
+    <h1>Create the admin account</h1>
+    <p class="muted" style="margin:0 0 20px;">No admin account exists yet. Create one now with a strong password
+    (at least 12 characters, mixing letter cases, digits and symbols).</p>
+    <form method="post" action="/admin/setup" class="form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="field">
+        <label for="username">Admin username</label>
+        <input type="text" id="username" name="username" required maxlength="40" placeholder="admin">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" required minlength="12" autocomplete="new-password">
+        <small>Minimum 12 characters with at least 3 of: lowercase, uppercase, digits, symbols.</small>
+      </div>
+      <button class="btn primary" type="submit">Create account</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

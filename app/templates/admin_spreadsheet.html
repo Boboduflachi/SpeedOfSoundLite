@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Live spreadsheet — Admin{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Live recording spreadsheet</h1>
+    <p class="page-sub">The always-updated master recording of every submission — rewritten automatically on every submit, approval, edit and delete. This is separate from <a href="/admin/exports">Exports</a>: exports are one-off snapshots you generate and download (with their own layouts); this page controls the continuous recording.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin/exports">Exports &amp; layouts</a>
+    <a class="btn" href="/admin/settings">Settings</a>
+  </div>
+</div>
+
+<section class="card">
+  <h2 class="section-title">Current recording</h2>
+  <p style="margin:0;">{{ status }}</p>
+  {% if sync_error %}
+  <p class="error-text" style="margin-top:8px;">Last sync failed: {{ sync_error }}</p>
+  {% else %}
+  <p class="muted" style="margin-top:8px;">Last sync: no errors.</p>
+  {% endif %}
+  <form method="post" action="/admin/spreadsheet/regenerate" style="margin-top:12px;">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" type="submit">Regenerate now</button>
+  </form>
+</section>
+
+<form method="post" action="/admin/spreadsheet">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <section class="card">
+    <h2 class="section-title">Backend</h2>
+    <div class="field">
+      <label for="spreadsheet_backend">Where the recording lives</label>
+      <select id="spreadsheet_backend" name="spreadsheet_backend">
+        <option value="csv" {% if settings.spreadsheet_backend == 'csv' %}selected{% endif %}>CSV file</option>
+        <option value="xlsx" {% if settings.spreadsheet_backend == 'xlsx' %}selected{% endif %}>Excel (.xlsx) file</option>
+        <option value="sheets" {% if settings.spreadsheet_backend == 'sheets' %}selected{% endif %}>Google Sheets</option>
+        <option value="web" {% if settings.spreadsheet_backend == 'web' %}selected{% endif %}>On-site table only</option>
+      </select>
+    </div>
+
+    <div class="backend-group" data-backend-group="csv" {% if settings.spreadsheet_backend != 'csv' %}hidden{% endif %}>
+      <div class="field">
+        <label for="csv_path">CSV file path</label>
+        <input type="text" id="csv_path" name="csv_path" value="{{ settings.csv_path }}">
+        <small>Written on every sync. Relative paths are under the data directory.</small>
+      </div>
+    </div>
+
+    <div class="backend-group" data-backend-group="xlsx" {% if settings.spreadsheet_backend != 'xlsx' %}hidden{% endif %}>
+      <div class="field">
+        <label for="xlsx_path">Excel file path</label>
+        <input type="text" id="xlsx_path" name="xlsx_path" value="{{ settings.xlsx_path }}">
+        <small>Written on every sync, with a playable link column. Relative paths are under the data directory.</small>
+      </div>
+    </div>
+
+    <div class="backend-group" data-backend-group="sheets" {% if settings.spreadsheet_backend != 'sheets' %}hidden{% endif %}>
+      <div class="grid-2">
+        <div class="field">
+          <label for="gsheet_id">Google Sheet ID</label>
+          <input type="text" id="gsheet_id" name="gsheet_id" value="{{ settings.gsheet_id }}">
+        </div>
+        <div class="field">
+          <label for="gsheet_sa_path">Service-account JSON path</label>
+          <input type="text" id="gsheet_sa_path" name="gsheet_sa_path" value="{{ settings.gsheet_sa_path }}">
+        </div>
+      </div>
+      <small class="muted">Needs the optional <code>google-api-python-client</code>/<code>google-auth</code> packages. The sheet is fully regenerated on every sync, so deleted or renamed submissions never linger.</small>
+    </div>
+
+    <div class="backend-group" data-backend-group="web" {% if settings.spreadsheet_backend != 'web' %}hidden{% endif %}>
+      <p class="muted" style="margin:0;">No file is written. The recording is the on-site table — see <a href="/admin#all-submissions">All submissions</a> on the dashboard.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 class="section-title">Columns</h2>
+    <p class="section-sub">Tick the fields the recording should contain. Use the arrows to set their order — the header preview updates as you go.</p>
+    {% set selected_keys = columns | map(attribute=0) | list %}
+    {% set ordered = [] %}
+    {% for key, label in columns %}{% set _ = ordered.append((key, label)) %}{% endfor %}
+    {% for key, label in fields %}{% if key not in selected_keys %}{% set _ = ordered.append((key, label)) %}{% endif %}{% endfor %}
+    <ol id="column-picker" class="col-picker">
+      {% for key, label in ordered %}
+      <li class="col-row" data-key="{{ key }}">
+        <input type="checkbox" name="spreadsheet_columns_pick" value="{{ key }}" id="col-{{ key }}" {% if key in selected_keys %}checked{% endif %}>
+        <label for="col-{{ key }}"><strong>{{ label }}</strong> <span class="muted">({{ key }})</span></label>
+        <span class="col-btns">
+          <button type="button" class="link-btn col-up" aria-label="Move {{ label }} up">↑</button>
+          <button type="button" class="link-btn col-down" aria-label="Move {{ label }} down">↓</button>
+        </span>
+      </li>
+      {% endfor %}
+    </ol>
+    <p class="col-preview"><span class="muted">Header row:</span> <strong id="col-preview-text"></strong></p>
+    <input type="hidden" name="spreadsheet_columns_form" value="1">
+    <button class="btn primary" type="submit">Save spreadsheet settings</button>
+  </section>
+</form>
+
+<script>
+(function () {
+  // Backend groups: show only the selected backend's fields.
+  var select = document.getElementById("spreadsheet_backend");
+  function applyBackend() {
+    document.querySelectorAll("[data-backend-group]").forEach(function (g) {
+      g.hidden = g.getAttribute("data-backend-group") !== select.value;
+    });
+  }
+  if (select) { select.addEventListener("change", applyBackend); applyBackend(); }
+
+  // Column picker: reorder with ↑/↓, live header preview in list order.
+  var picker = document.getElementById("column-picker");
+  var preview = document.getElementById("col-preview-text");
+  if (!picker || !preview) return;
+  function updatePreview() {
+    var labels = [];
+    picker.querySelectorAll(".col-row").forEach(function (row) {
+      var box = row.querySelector('input[type="checkbox"]');
+      if (box && box.checked) {
+        var strong = row.querySelector("label strong");
+        labels.push(strong ? strong.textContent : row.getAttribute("data-key"));
+      }
+    });
+    preview.textContent = labels.length ? labels.join("  ·  ") : "(no columns selected)";
+  }
+  picker.querySelectorAll(".col-row").forEach(function (row) {
+    var up = row.querySelector(".col-up");
+    var down = row.querySelector(".col-down");
+    if (up) up.addEventListener("click", function () {
+      if (row.previousElementSibling) picker.insertBefore(row, row.previousElementSibling);
+      updatePreview();
+    });
+    if (down) down.addEventListener("click", function () {
+      if (row.nextElementSibling) picker.insertBefore(row.nextElementSibling, row);
+      updatePreview();
+    });
+    var box = row.querySelector('input[type="checkbox"]');
+    if (box) box.addEventListener("change", updatePreview);
+  });
+  updatePreview();
+})();
+</script>
+{% endblock %}

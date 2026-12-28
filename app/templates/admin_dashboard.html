@@ -1,0 +1,439 @@
+{% extends "base.html" %}
+{% block title %}Admin — SpeedOfSound{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Admin dashboard</h1>
+    <p class="page-sub">Listen to each clip, then approve or reject it. Everything else — checking, loudness, conversion, errors — has already been handled automatically.</p>
+  </div>
+  <div class="page-actions">
+    {% if modules.module_exports %}<a class="btn" href="/admin/exports">Exports</a>{% endif %}
+    {% if modules.module_spreadsheet %}<a class="btn" href="/admin/spreadsheet">Spreadsheet</a>{% endif %}
+    <a class="btn" href="/admin/settings">Settings</a>
+  </div>
+</div>
+
+{% if not submissions_open %}
+<div class="notice-bar"><strong>Submissions are closed.</strong> Intake is off on the website and Discord bot right now — status checks and reviews still work. <a href="/admin/settings#submission-settings">Submission settings</a></div>
+{% endif %}
+
+{% if sync_errors and (sync_errors[0] or sync_errors[1]) %}
+<div class="notice-bar" role="alert"><strong>Recording sync problem.</strong>
+  {% if sync_errors[0] %}Spreadsheet: {{ sync_errors[0] }} {% endif %}
+  {% if sync_errors[1] %}Bot index: {{ sync_errors[1] }} {% endif %}
+  Submissions are still recorded here; fix the setting in <a href="/admin/settings">Settings</a> (or re-check <a href="/admin/refresh">/admin/refresh</a>) and the next sync will rewrite both files.</div>
+{% endif %}
+
+{% if processing_rows %}
+<div class="notice-bar" role="note"><strong>{{ processing_rows|length }} submission(s) currently processing:</strong> {{ processing_rows|map(attribute='name')|join(', ') }}. They move to the review queue automatically when finished.</div>
+{% endif %}
+
+<section class="stats" aria-label="Submission counts">
+  <div class="stat stat-pending"><span class="num">{{ stats.get('pending', 0) }}</span><span class="lbl">Pending review</span></div>
+  <div class="stat stat-approved"><span class="num">{{ stats.get('approved', 0) }}</span><span class="lbl">Approved</span></div>
+  <div class="stat stat-rejected"><span class="num">{{ stats.get('rejected', 0) }}</span><span class="lbl">Rejected</span></div>
+  <div class="stat stat-error"><span class="num">{{ stats.get('error', 0) }}</span><span class="lbl">Processing errors</span></div>
+</section>
+
+{% if modules.module_review %}
+<h2 id="review-queue">Pending review {% if pending %}<span class="count-badge">{{ pending|length }}</span>{% endif %}</h2>
+{% if pending %}
+<div class="review-grid">
+  {% for s in pending %}
+  <div class="card review-card">
+    <div class="review-head">
+      <strong>{{ s.name }}</strong> {% if s.is_backup %}<span class="badge">Backup</span>{% endif %}
+      <span class="badge {{ s.visibility }}">{{ s.visibility }}</span>
+      
+    </div>
+    <div class="review-meta muted">
+      <span>by <strong>{{ s.submitter }}</strong></span>
+      {% if s.created_at %}<span>· {{ s.created_at[:19].replace('T', ' ') }}</span>{% endif %}
+      {% if s.duration_seconds %}<span>· {{ '%.1f' % s.duration_seconds }}s</span>{% endif %}
+      {% if s.loudness_lufs %}<span>· {{ '%.1f' % s.loudness_lufs }} LUFS</span>{% endif %}
+    </div>
+    {% if s.description %}<p>{{ s.description }}</p>{% endif %}
+    {% if s.file_url %}
+      <audio controls preload="metadata" data-meter-audio src="{{ s.file_url }}">Your browser cannot play this clip.</audio>
+      <div class="meter" aria-hidden="true"><div class="meter-fill" data-meter></div></div>
+      <div class="meter-scale" aria-hidden="true"><span>-60</span><span>-30</span><span>-12</span><span>0 dB</span></div>
+      <p class="meter-readout muted" data-meter-readout>Level meter — press play.{% if s.loudness_lufs %} Stored loudness: {{ '%.1f' % s.loudness_lufs }} LUFS.{% endif %}</p>
+    {% endif %}
+    {% if s.error %}
+      <p class="error-callout">⚠ {{ s.error }}</p>
+    {% endif %}
+    <form method="post" action="/admin/review" class="review-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="submission_id" value="{{ s.id }}">
+
+      {% if s.file_url %}
+      <div class="tune-row">
+        <label for="gain-{{ s.id }}">Fine-tune loudness <span class="gain-val" data-gain-val>+0.0 dB</span></label>
+        <input type="range" class="gain-slider" id="gain-{{ s.id }}" name="gain_db"
+               min="-12" max="12" step="0.5" value="0"
+               title="Preview louder/quieter now; the adjustment is baked into the file when you approve">
+        <span class="muted tune-scale"><span>-12 dB quieter</span><span>louder +12 dB</span></span>
+      </div>
+      {% if settings.edit_tools_enabled == 'true' %}
+      <details class="edit-tools">
+        <summary>Edit tools — trim, EQ, compression, fades</summary>
+        <p class="edit-note">Applied at approval from the preserved original; final loudness normalization always runs last, so nothing here can make the clip blow out. The browser preview is approximate: it covers loudness, EQ, compression, limiter, trims and fades, but <strong>silence trim is render-only</strong>, and the rendered file may differ slightly from what you hear.</p>
+        <div class="edit-grid">
+          <div class="field">
+            <label for="trimstart-{{ s.id }}">Trim start (s)</label>
+            <input type="number" id="trimstart-{{ s.id }}" name="edit_trim_start" value="0" min="0" step="0.1" title="Cut everything before this many seconds">
+          </div>
+          <div class="field">
+            <label for="trimend-{{ s.id }}">Trim end (s)</label>
+            <input type="number" id="trimend-{{ s.id }}" name="edit_trim_end" value="" min="0" step="0.1" placeholder="to end" title="Cut everything after this many seconds (blank = keep to the end)">
+          </div>
+          <div class="field">
+            <label for="fadein-{{ s.id }}">Fade in (ms)</label>
+            <input type="number" id="fadein-{{ s.id }}" name="edit_fade_in_ms" value="0" min="0" step="10" title="Fade-in length in milliseconds">
+          </div>
+          <div class="field">
+            <label for="fadeout-{{ s.id }}">Fade out (ms)</label>
+            <input type="number" id="fadeout-{{ s.id }}" name="edit_fade_out_ms" value="0" min="0" step="10" title="Fade-out length in milliseconds">
+          </div>
+          <div class="field">
+            <label for="eqlow-{{ s.id }}">EQ low shelf dB</label>
+            <input type="number" id="eqlow-{{ s.id }}" name="edit_eq_low" value="0" min="-12" max="12" step="0.5" data-edit-preview title="Boost (+dB) or cut (−dB) the lows around 100 Hz">
+          </div>
+          <div class="field">
+            <label for="eqmid-{{ s.id }}">EQ mid dB</label>
+            <input type="number" id="eqmid-{{ s.id }}" name="edit_eq_mid" value="0" min="-12" max="12" step="0.5" data-edit-preview title="Boost or cut around 1 kHz — where voice and honk live">
+          </div>
+          <div class="field">
+            <label for="eqhigh-{{ s.id }}">EQ high shelf dB</label>
+            <input type="number" id="eqhigh-{{ s.id }}" name="edit_eq_high" value="0" min="-12" max="12" step="0.5" data-edit-preview title="Boost or cut the highs around 8 kHz (hiss, sizzle)">
+          </div>
+          <div class="field">
+            <label for="compthr-{{ s.id }}">Compress threshold dB</label>
+            <input type="number" id="compthr-{{ s.id }}" name="edit_comp_threshold" value="-18" min="-60" max="0" step="1" data-edit-preview title="Sounds louder than this get pushed down (only with compression on)">
+          </div>
+          <div class="field">
+            <label for="compratio-{{ s.id }}">Compress ratio</label>
+            <input type="number" id="compratio-{{ s.id }}" name="edit_comp_ratio" value="3" min="1" max="20" step="0.5" data-edit-preview title="How hard louder-than-threshold parts are pushed down: 3:1 is gentle, 10:1 is heavy">
+          </div>
+          <div class="field">
+            <label for="compatt-{{ s.id }}">Attack (ms)</label>
+            <input type="number" id="compatt-{{ s.id }}" name="edit_comp_attack" value="20" min="0" max="1000" step="1" data-edit-preview title="How fast compression reacts to a sudden loud part">
+          </div>
+          <div class="field">
+            <label for="comprel-{{ s.id }}">Release (ms)</label>
+            <input type="number" id="comprel-{{ s.id }}" name="edit_comp_release" value="200" min="0" max="5000" step="10" data-edit-preview title="How fast compression lets go after a loud part">
+          </div>
+          <div class="field">
+            <label for="limceil-{{ s.id }}">Limiter ceiling dB</label>
+            <input type="number" id="limceil-{{ s.id }}" name="edit_limiter_ceiling" value="-1.5" min="-12" max="0" step="0.1" title="Hard peak cap in dBFS (only with limiter on). Final loudnorm also enforces its own ceiling.">
+          </div>
+        </div>
+        <div class="edit-checks">
+          <label class="radio-inline"><input type="checkbox" name="edit_silence_trim"> Trim leading/trailing silence</label>
+          <label class="radio-inline"><input type="checkbox" name="edit_comp_enabled" data-edit-preview> Compression</label>
+          <label class="radio-inline"><input type="checkbox" name="edit_limiter_enabled"> Peak limiter</label>
+        </div>
+      </details>
+      {% endif %}
+      {% endif %}
+
+      <div class="form-row">
+        <label class="sr-only" for="cmd-{{ s.id }}">Trigger word</label>
+        <input type="text" id="cmd-{{ s.id }}" name="command" value="{{ s.command or s.name }}" maxlength="32"
+               title="Trigger word typed in chat after ! or # (letters, digits, hyphens, underscores)">
+        <select name="command_visibility" aria-label="Trigger prefix" title="! = anyone can play it · # = only the submitter">
+          <option value="public" {% if s.visibility == 'public' %}selected{% endif %}>! public</option>
+          <option value="private" {% if s.visibility == 'private' %}selected{% endif %}># private</option>
+        </select>
+      </div>
+
+      <div class="form-row">
+        <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
+        <input type="text" name="note" placeholder="Reject reason (shown to the submitter)" maxlength="200" title="If you reject, this reason is shown to the submitter as a popup on their next visit (Twitch sign-in required for the popup)">
+        <button class="btn danger" name="action" value="reject" type="submit">Reject</button>
+      </div>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty">Nothing waiting for review.</div>
+{% endif %}
+{% endif %}
+
+{% if errored %}
+<h2>Processing errors</h2>
+<div class="card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Name</th><th>Submitter</th><th>Error</th><th>Original audio</th><th></th></tr></thead>
+    <tbody>
+      {% for s in errored %}
+      <tr>
+        <td><strong>{{ s.name }}</strong>{% if s.source_url %}<br><span class="muted">from <a href="{{ s.source_url }}" rel="noopener" target="_blank">{{ s.source_url }}</a></span>{% endif %}</td>
+        <td>{{ s.submitter }}</td>
+        <td class="error-text">{{ s.error }}</td>
+        <td>{% if s.original_key %}<a href="/admin/submissions/{{ s.id }}/original">Download original</a>{% else %}<span class="muted">not stored</span>{% endif %}</td>
+        <td>
+          {% if modules.module_review and (s.original_key or s.file_key) %}
+          <form method="post" action="/admin/retry" style="display:inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="submission_id" value="{{ s.id }}">
+            <button class="btn btn-sm" type="submit">Retry processing</button>
+          </form>
+          {% endif %}
+          {% if s._has_backup %}
+          <form method="post" action="/admin/promote-backup" style="display:inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="submission_id" value="{{ s.id }}">
+            <button class="btn btn-sm" type="submit">Promote earliest backup</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">Retry re-runs processing from the preserved original — useful after fixing a setting (e.g. max length) or when a link-host file was repaired on re-download. Download the original to hand-repair and resubmit if the stored copy itself is broken.</p>
+  </div>
+</div>
+{% endif %}
+
+<h2 id="all-submissions">All submissions</h2>
+<div class="filter-bar">
+  <input type="text" id="submission-search" placeholder="Search by name, submitter or description…" aria-label="Search submissions">
+  <select id="submission-status-filter" aria-label="Filter by status">
+    <option value="">All statuses</option>
+    <option value="processing">Processing</option>
+    <option value="pending">Pending</option>
+    <option value="approved">Approved</option>
+    <option value="rejected">Rejected</option>
+    <option value="error">Error</option>
+    <option value="processing">Processing</option>
+  </select>
+</div>
+<div class="card">
+  <div class="table-wrap">
+  <table class="table" id="all-submissions-table">
+    <thead>
+      <tr>
+        <th>Name</th><th>Submitter</th><th>Visibility</th><th>Status</th>
+        <th>Error</th><th>Play</th><th>Submitted</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in recent %}
+      <tr data-status="{{ s.status }}" data-search="{{ (s.name ~ ' ' ~ s.submitter ~ ' ' ~ (s.description or '')) | lower | e }}">
+        <td><strong>{{ s.name }}</strong>{% if s.is_backup %} <span class="badge">Backup</span>{% endif %}{% if s.description %}<br><span class="muted">{{ s.description[:50] }}{% if s.description|length > 50 %}…{% endif %}</span>{% endif %}{% if s.status == 'approved' %}<br><span class="cmd">{{ ('!' if s.visibility == 'public' else '#') ~ (s.command or s.name) }}</span>{% endif %}</td>
+        <td>{{ s.submitter }}</td>
+        <td>{{ s.visibility }}</td>
+        <td><span class="badge {{ s.status }}">{{ s.status }}</span></td>
+        <td class="error-text">{{ s.error or s.review_note or '' }}</td>
+        <td>
+          {% if s.file_url %}<a href="{{ s.file_url }}">play</a>{% else %}—{% endif %}
+        </td>
+        <td class="muted">{{ s.created_at[:19].replace('T', ' ') }}</td>
+        <td>
+          {% if (s.status == 'rejected' or s.status == 'error' or s.status == 'backup') and s._has_backup %}
+          <form method="post" action="/admin/promote-backup" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="submission_id" value="{{ s.id }}">
+            <button class="link-btn" type="submit">Promote backup</button>
+          </form>
+          {% endif %}
+          {% if s.status != 'pending' %}
+          <form method="post" action="/admin/delete" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="submission_id" value="{{ s.id }}">
+            <button class="link-btn danger" type="submit">Delete</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+<script>
+(function () {
+  var sharedCtx = null;
+  document.querySelectorAll(".review-card").forEach(function (card) {
+    var audio = card.querySelector("[data-meter-audio]");
+    if (!audio) return;
+    var fill = card.querySelector("[data-meter]");
+    var readout = card.querySelector("[data-meter-readout]");
+    var slider = card.querySelector(".gain-slider");
+    var gainVal = card.querySelector("[data-gain-val]");
+    var initialReadout = readout ? readout.textContent : "";
+    var gainNode = null, analyser = null, raf = null, graphReady = false;
+    var eqLow = null, eqMid = null, eqHigh = null, compNode = null, limiterNode = null;
+
+    function sliderDb() {
+      var v = slider ? parseFloat(slider.value) : 0;
+      return isNaN(v) ? 0 : v;
+    }
+    function editVal(name, fallback) {
+      var el = card.querySelector('[name="edit_' + name + '"]');
+      var v = el ? parseFloat(el.value) : NaN;
+      return isNaN(v) ? fallback : v;
+    }
+    function editOn(name) {
+      var el = card.querySelector('[name="edit_' + name + '"]');
+      return !!(el && el.checked);
+    }
+    function applyEditPreview() {
+      if (!graphReady) return;
+      if (eqLow) eqLow.gain.setTargetAtTime(editVal("eq_low", 0), sharedCtx.currentTime, 0.03);
+      if (eqMid) eqMid.gain.setTargetAtTime(editVal("eq_mid", 0), sharedCtx.currentTime, 0.03);
+      if (eqHigh) eqHigh.gain.setTargetAtTime(editVal("eq_high", 0), sharedCtx.currentTime, 0.03);
+      if (compNode) {
+        if (editOn("comp_enabled")) {
+          compNode.threshold.setTargetAtTime(Math.max(-60, Math.min(0, editVal("comp_threshold", -18))), sharedCtx.currentTime, 0.03);
+          compNode.ratio.setTargetAtTime(Math.max(1, Math.min(20, editVal("comp_ratio", 3))), sharedCtx.currentTime, 0.03);
+          compNode.attack.setTargetAtTime(Math.max(0.001, Math.min(1, editVal("comp_attack", 20) / 1000)), sharedCtx.currentTime, 0.03);
+          compNode.release.setTargetAtTime(Math.max(0.01, Math.min(5, editVal("comp_release", 200) / 1000)), sharedCtx.currentTime, 0.03);
+        } else {
+          compNode.ratio.setTargetAtTime(1, sharedCtx.currentTime, 0.03);
+          compNode.threshold.setTargetAtTime(0, sharedCtx.currentTime, 0.03);
+        }
+      }
+      if (limiterNode) {
+        if (editOn("limiter_enabled")) {
+          // Brickwall-style approximation of the render limiter.
+          limiterNode.threshold.setTargetAtTime(Math.max(-12, Math.min(0, editVal("limiter_ceiling", -1.5))), sharedCtx.currentTime, 0.03);
+          limiterNode.ratio.setTargetAtTime(20, sharedCtx.currentTime, 0.03);
+          limiterNode.attack.setTargetAtTime(0.002, sharedCtx.currentTime, 0.03);
+          limiterNode.release.setTargetAtTime(0.1, sharedCtx.currentTime, 0.03);
+        } else {
+          limiterNode.ratio.setTargetAtTime(1, sharedCtx.currentTime, 0.03);
+          limiterNode.threshold.setTargetAtTime(0, sharedCtx.currentTime, 0.03);
+        }
+      }
+    }
+    function trimStart() { return Math.max(0, editVal("trim_start", 0)); }
+    function trimEnd() {
+      var v = editVal("trim_end", NaN);
+      return (!isNaN(v) && v > 0) ? v : (audio.duration || 0);
+    }
+    function fadeFactor() {
+      var f = 1, now = audio.currentTime || 0;
+      var pos = now - trimStart();
+      var fi = editVal("fade_in_ms", 0) / 1000;
+      if (fi > 0 && pos < fi) f *= Math.max(0, Math.min(1, pos / fi));
+      var fo = editVal("fade_out_ms", 0) / 1000;
+      var remaining = trimEnd() - now;
+      if (fo > 0 && remaining < fo) f *= Math.max(0, Math.min(1, remaining / fo));
+      return f;
+    }
+    function ensureGraph() {
+      if (graphReady) return true;
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return false;
+        if (!sharedCtx) sharedCtx = new AC();
+        var source = sharedCtx.createMediaElementSource(audio);
+        gainNode = sharedCtx.createGain();
+        gainNode.gain.value = Math.pow(10, sliderDb() / 20);
+        analyser = sharedCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        eqLow = sharedCtx.createBiquadFilter(); eqLow.type = "lowshelf"; eqLow.frequency.value = 100;
+        eqMid = sharedCtx.createBiquadFilter(); eqMid.type = "peaking"; eqMid.frequency.value = 1000; eqMid.Q.value = 1;
+        eqHigh = sharedCtx.createBiquadFilter(); eqHigh.type = "highshelf"; eqHigh.frequency.value = 8000;
+        compNode = sharedCtx.createDynamicsCompressor();
+        limiterNode = sharedCtx.createDynamicsCompressor();
+        source.connect(eqLow);
+        eqLow.connect(eqMid);
+        eqMid.connect(eqHigh);
+        eqHigh.connect(compNode);
+        compNode.connect(limiterNode);
+        limiterNode.connect(gainNode);
+        gainNode.connect(analyser);
+        analyser.connect(sharedCtx.destination);
+        graphReady = true;
+        applyEditPreview();
+        return true;
+      } catch (err) {
+        return false;
+      }
+    }
+    function tick() {
+      if (!analyser || audio.paused || audio.ended) return;
+      var data = new Uint8Array(analyser.fftSize);
+      analyser.getByteTimeDomainData(data);
+      var peak = 0;
+      for (var i = 0; i < data.length; i++) {
+        var v = Math.abs(data[i] - 128) / 128;
+        if (v > peak) peak = v;
+      }
+      // Re-apply trims/fades/gain approximately while playing.
+      if (gainNode) {
+        gainNode.gain.setTargetAtTime(
+          Math.pow(10, sliderDb() / 20) * fadeFactor(), sharedCtx.currentTime, 0.03);
+      }
+      var db = peak > 0 ? 20 * Math.log10(peak) : -60;
+      var pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+      if (fill) fill.style.width = pct + "%";
+      if (readout) readout.textContent = "Level now: " + db.toFixed(1) + " dBFS";
+      raf = requestAnimationFrame(tick);
+    }
+    function resetMeter() {
+      if (raf) cancelAnimationFrame(raf);
+      raf = null;
+      if (fill) fill.style.width = "0%";
+      if (readout && initialReadout) readout.textContent = initialReadout;
+    }
+    audio.addEventListener("timeupdate", function () {
+      var te = trimEnd();
+      if (te > 0 && audio.currentTime >= te) audio.pause();
+    });
+    audio.addEventListener("play", function () {
+      var ts = trimStart();
+      if (ts > 0.05 && audio.currentTime < ts && audio.currentTime < ts - 0.05) {
+        try { audio.currentTime = ts; } catch (e) { /* metadata not ready yet */ }
+      }
+      if (ensureGraph()) {
+        if (sharedCtx.state === "suspended") sharedCtx.resume();
+        applyEditPreview();
+        if (gainNode) gainNode.gain.value = Math.pow(10, sliderDb() / 20);
+        if (raf) cancelAnimationFrame(raf);
+        tick();
+      }
+    });
+    audio.addEventListener("pause", resetMeter);
+    audio.addEventListener("ended", resetMeter);
+    card.querySelectorAll("[data-edit-preview]").forEach(function (input) {
+      input.addEventListener("input", applyEditPreview);
+      input.addEventListener("change", applyEditPreview);
+    });
+    if (slider) {
+      slider.addEventListener("input", function () {
+        var v = sliderDb();
+        if (gainVal) gainVal.textContent = (v > 0 ? "+" : "") + v.toFixed(1) + " dB";
+        if (gainNode && sharedCtx) {
+          gainNode.gain.setTargetAtTime(Math.pow(10, v / 20), sharedCtx.currentTime, 0.03);
+        }
+      });
+    }
+  });
+})();
+</script>
+<script>
+  (function () {
+    var search = document.getElementById("submission-search");
+    var filter = document.getElementById("submission-status-filter");
+    if (!search || !filter) return;
+    function apply() {
+      var q = search.value.trim().toLowerCase();
+      var st = filter.value;
+      document.querySelectorAll("#all-submissions-table tbody tr").forEach(function (row) {
+        var okQ = !q || (row.getAttribute("data-search") || "").indexOf(q) !== -1;
+        var okS = !st || row.getAttribute("data-status") === st;
+        row.style.display = okQ && okS ? "" : "none";
+      });
+    }
+    search.addEventListener("input", apply);
+    filter.addEventListener("change", apply);
+  })();
+</script>
+{% endblock %}

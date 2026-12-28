@@ -1,0 +1,7 @@
+# Discord bot only (bot/discord_bot.py) — the website does not need these.
+# Install on the bot host:  pip install -r bot/requirements-discord.txt
+# NOTE: aiohttp minimum carries the Nov 2026 security fixes (3.14.4+) —
+# do not lower it.
+discord.py>=2.7.1
+# aiohttp ships as a discord.py dependency; pinned here for clarity.
+aiohttp>=3.14.4

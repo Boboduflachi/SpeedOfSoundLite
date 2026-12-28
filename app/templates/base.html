@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SpeedOfSound{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff5a00'/%3E%3Crect x='6' y='12' width='4' height='8' rx='2' fill='white'/%3E%3Crect x='14' y='6' width='4' height='20' rx='2' fill='white'/%3E%3Crect x='22' y='10' width='4' height='12' rx='2' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+{% set path = request.url.path %}
+{% set admin_area = admin and path in ['/admin', '/admin/exports', '/admin/settings'] %}
+<a class="skip-link" href="#main">Skip to content</a>
+
+{% if not admin_area %}
+<header class="topbar">
+  <a class="brand" href="/submit">
+    <span>SpeedOfSound<small>Sound submissions</small></span>
+  </a>
+  <nav aria-label="Primary">
+    {% if public_form_enabled %}<a class="btn primary btn-sm" href="/submit">Submit a sound</a>{% endif %}
+    <a class="nav-link{% if path == '/faq' %} current{% endif %}" href="/faq"{% if path == '/faq' %} aria-current="page"{% endif %}>FAQ</a>
+    {% if admin %}
+      <a class="nav-link" href="/admin">Admin</a>
+      <form method="post" action="/admin/logout" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="link-btn" type="submit">Log out</button>
+      </form>
+    {% else %}
+      <a class="nav-link" href="/admin/login">Admin</a>
+    {% endif %}
+  </nav>
+</header>
+{% endif %}
+
+{% if admin_area %}
+<div class="admin-shell">
+  <aside class="admin-sidebar" aria-label="Admin workspace">
+    <div class="side-brand">
+      <a class="brand-lockup" href="/admin">
+        <span class="side-brand-text">SpeedOfSound<small>Admin console</small></span>
+      </a>
+    </div>
+    {% if modules.module_review %}
+    <p class="side-title">Workflow</p>
+    <a class="side-link{% if path == '/admin' %} active{% endif %}" href="/admin"{% if path == '/admin' %} aria-current="page"{% endif %}>
+      <span class="side-ico" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      </span>
+      <span>Review queue<small>Approve / reject submissions</small></span>
+      {% if admin_pending_count %}<span class="count-badge side-count">{{ admin_pending_count }}</span>{% endif %}
+    </a>
+    <a class="side-link" href="/admin#all-submissions">
+      <span class="side-ico" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg>
+      </span>
+      <span>All submissions<small>Search &amp; history</small></span>
+    </a>
+    {% endif %}
+
+    {% if modules.module_exports %}
+    <p class="side-title">Output</p>
+    <a class="side-link{% if path == '/admin/exports' %} active{% endif %}" href="/admin/exports"{% if path == '/admin/exports' %} aria-current="page"{% endif %}>
+      <span class="side-ico" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+      </span>
+      <span>Exports &amp; layouts<small>DB files &amp; ZIP bundles</small></span>
+    </a>
+    <a class="side-link" href="/admin/exports#generated-files">
+      <span class="side-ico" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      </span>
+      <span>Generated files<small>Re-download past exports</small></span>
+    </a>
+    {% endif %}
+
+    <p class="side-title">Configure</p>
+    <a class="side-link{% if path == '/admin/settings' %} active{% endif %}" href="/admin/settings"{% if path == '/admin/settings' %} aria-current="page"{% endif %}>
+      <span class="side-ico" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg>
+      </span>
+      <span>Settings<small>Everything, grouped below</small></span>
+    </a>
+    <a class="side-link sub" href="/admin/settings#audio-settings"><span class="side-num">01</span>Audio pipeline</a>
+    <a class="side-link sub" href="/admin/settings#storage-settings"><span class="side-num">02</span>File storage</a>
+    <a class="side-link sub" href="/admin/settings#spreadsheet-settings"><span class="side-num">03</span>Spreadsheet</a>
+    <a class="side-link sub" href="/admin/settings#bot-settings"><span class="side-num">04</span>Bot index</a>
+    <a class="side-link sub" href="/admin/settings#submission-settings"><span class="side-num">05</span>Submissions &amp; limits</a>
+    <a class="side-link sub" href="/admin/settings#discord-settings"><span class="side-num">06</span>Discord bot</a>
+    <a class="side-link sub" href="/admin/settings#deployment-settings"><span class="side-num">07</span>Deployment profile &amp; modules</a>
+    <a class="side-link sub" href="/admin/settings#remote-settings"><span class="side-num">08</span>Remote backend &amp; identity</a>
+    <a class="side-link sub" href="/admin/settings#export-settings"><span class="side-num">09</span>Exports / ZIP</a>
+    <a class="side-link sub" href="/admin/settings#security-settings"><span class="side-num">10</span>Security</a>
+    <div class="side-foot">
+      {% if admin_username %}<p class="side-user">Signed in as <strong>{{ admin_username }}</strong></p>{% endif %}
+      <div class="side-actions">
+        <a class="btn btn-sm" href="/submit">View site</a>
+        <form method="post" action="/admin/logout" class="side-logout-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn btn-sm" type="submit">Log out</button>
+        </form>
+      </div>
+    </div>
+  </aside>
+{% endif %}
+
+  <main class="{{ 'admin-main' if admin_area else 'container' }}" id="main">
+    {% if msg %}<div class="flash ok" role="status">{{ msg }}</div>{% endif %}
+    {% if err %}<div class="flash bad" role="alert">{{ err }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+{% if admin_area %}
+</div>
+{% endif %}
+
+{% if admin_area %}
+<footer class="footer admin-foot">
+  <p><strong>SpeedOfSound Admin</strong> — review queue, exports and settings.</p>
+</footer>
+{% else %}
+<footer class="footer">
+  <p><strong>SpeedOfSound</strong> — viewer-submitted sounds for the stream.</p>
+  <nav aria-label="Footer">
+    {% if public_form_enabled %}<a href="/submit">Submit a sound</a>{% endif %}
+    <a href="/faq">FAQ</a>
+    {% if admin %}
+      <a href="/admin">Admin dashboard</a>
+    {% else %}
+      <a href="/admin/login">Admin login</a>
+    {% endif %}
+  </nav>
+</footer>
+{% endif %}
+
+{% if admin_area %}
+<script>
+  (function () {
+    var links = {};
+    document.querySelectorAll(".admin-sidebar .side-link.sub").forEach(function (a) {
+      var id = (a.getAttribute("href") || "").split("#")[1];
+      if (id) links[id] = a;
+    });
+    var sections = Object.keys(links)
+      .map(function (id) { return document.getElementById(id); })
+      .filter(Boolean)
+      .map(function (el) { return el.closest("fieldset, section") || el; });
+    if (!sections.length || !("IntersectionObserver" in window)) return;
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        var legend = entry.target.querySelector("legend[id]");
+        var section = entry.target.querySelector("[id]");
+        var id = (legend && legend.id) || (section && section.id);
+        if (!id || !links[id]) return;
+        Object.values(links).forEach(function (a) { a.classList.remove("active"); });
+        links[id].classList.add("active");
+      });
+    }, { rootMargin: "-15% 0px -70% 0px" });
+    sections.forEach(function (s) { observer.observe(s); });
+  })();
+</script>
+{% endif %}
+
+{% if rejection_notice %}
+<dialog class="notice-dialog" id="rejection-notice" aria-labelledby="rejection-title">
+  <h2 id="rejection-title">Your sound was rejected</h2>
+  <p><strong>{{ rejection_notice.name }}</strong> didn't pass review.</p>
+  {% if rejection_notice.review_note %}
+    <p class="notice-reason">&ldquo;{{ rejection_notice.review_note }}&rdquo;</p>
+  {% else %}
+    <p class="muted">No reason was given — feel free to submit a revised version.</p>
+  {% endif %}
+  <form method="dialog" class="notice-actions">
+    <button class="btn primary" type="submit">Got it</button>
+  </form>
+</dialog>
+<script>
+  var rejectionDialog = document.getElementById("rejection-notice");
+  if (rejectionDialog && !rejectionDialog.open) {
+    if (rejectionDialog.showModal) { rejectionDialog.showModal(); }
+    else { rejectionDialog.setAttribute("open", ""); }
+  }
+</script>
+{% endif %}
+</body>
+</html>
