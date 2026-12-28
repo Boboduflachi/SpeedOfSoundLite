@@ -9,6 +9,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ app/
+COPY soundpipeline/ soundpipeline/
 COPY run.py .
 
 # Data (DB, uploads, spreadsheets) lives here; mount a volume to persist it.
