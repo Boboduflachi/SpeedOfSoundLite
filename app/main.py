@@ -277,10 +277,10 @@ def public_csrf_ok(request: Request, token: str) -> bool:
 # ---------------------------------------------------------------------------
 # Public site
 # ---------------------------------------------------------------------------
-@app.get("/", response_class=HTMLResponse)
+@app.get("/")
 def index(request: Request):
-    settings = get_all()
-    return render(request, "index.html", settings=settings, submissions_open=processing.submissions_open_now(settings))
+    # No landing page: the submit form is the front door.
+    return RedirectResponse(url="/submit", status_code=303)
 
 
 @app.get("/submit", response_class=HTMLResponse)

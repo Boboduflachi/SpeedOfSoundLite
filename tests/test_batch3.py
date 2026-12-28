@@ -214,11 +214,11 @@ def test_rejection_notice_requires_twitch_signin(data_dir):
     with TestClient(app, follow_redirects=False) as client:
         # Old submitter-cookie path no longer triggers the popup.
         client.cookies.set("soundtst_submitter", "ViewerOne")
-        page = client.get("/").text
+        page = client.get("/submit").text
         assert "too loud" not in page
         # Signed-in Twitch viewer gets the popup.
         client.cookies.set("soundtst_twitch_user", cookie_value("ViewerOne", secret))
-        page = client.get("/").text
+        page = client.get("/submit").text
         assert "too loud" in page and "didn't pass review" in page
 
 
@@ -335,3 +335,17 @@ def test_identity_is_twitch_username_across_discord_ids(data_dir):
         second = _wait_row("disc-two", ("backup", "pending", "error"))
         # Same Twitch account via a different Discord ID: still a backup.
         assert second["is_backup"] == 1
+
+
+def test_root_redirects_to_submit(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        resp = client.get("/")
+        assert resp.status_code == 303
+        assert resp.headers.get("location") == "/submit"
+        landed = client.get("/", follow_redirects=True)
+        assert landed.status_code == 200
+        assert "Submit a sound" in landed.text or "submit" in landed.text.lower()
