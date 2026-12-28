@@ -1,60 +1,57 @@
 # SpeedOfSound
 
-Automated Twitch sound submission site. Fans submit short sound clips through a
-web form; the app automatically checks, volume-equalizes, converts, and
-play-tests every submission, records it with an error field if anything went
-wrong, and gives the admin **flexible exports** — any format, admin-configurable
-column layouts, plus ZIP bundles that package the sound files together with the
-generated database file. **The site never interacts with the Pi** — it just
-produces the files the streamer's custom bot consumes.
+Automated Twitch sound submission site. Fans submit short sound clips; the app
+automatically checks, volume-equalizes, converts, and play-tests every
+submission, records it (with an error field if anything went wrong), and gives
+the admin review tools and flexible exports. The site never interacts with the
+streamer's bot host directly — it produces the files/index the bot consumes,
+or hands finished sounds back to a partner site over an API.
 
-## Features
+## Main features
 
-- **Public submission form** — sound name, Twitch username, short description,
-  the audio file, and public (`!name`) or private (`#name`, owner-only) visibility.
-- **Fully automated pipeline** (ffmpeg) — for every file:
-  1. **Runtime check** — rejects clips longer than the configured maximum (default 10s).
-  2. **Playback test** — fully decodes the file; any encoding/corruption problem is caught.
-  3. **Loudness equalization** — every clip is normalized to the admin's target
-     loudness (LUFS, configurable; default **-20 LUFS**, true peak -1.5 dBFS)
-     using two-pass loudnorm.
-  4. **Diagnosis + auto-fix** — if the file throws an error or won't play, the
-     exact ffmpeg error is captured; the file is then transcoded to a clean MP3
-     (default 192 kbps, 44.1 kHz) and re-tested automatically.
-  5. **Verification** — the produced file is decode-tested, duration-checked, and
-     its measured loudness confirmed against the target.
-  6. **Flagging** — anything that still fails is saved with the error reason in
-     its **error field**; the admin reviews it like any other submission.
-- **Admin review panel** — strong-password login (PBKDF2 1.2M iterations, hashed
-  sessions, CSRF protection, login rate-limiting/lockout), pending queue with an
-  in-browser player, approve/reject with a rejection note, delete, and full
-  settings.
-- **Flexible exports** (admin panel → Exports):
-  - **Formats:** CSV, XLSX (Excel), JSON, TSV — plus the always-current
-    auto-synced spreadsheet.
-  - **Default layouts** ship with every format; the admin can create **custom
-    layouts** (pick fields, reorder them, rename headers) so exports match the
-    column setup of their downstream database. One layout per format can be
-    marked **default**.
-  - **Filters** — export by status (e.g. only approved), visibility, or search
-    by name/user.
-  - **ZIP bundles** — package the generated DB file together with all matching
-    sound files. The files line up: the DB's `File Path` column contains the
-    audio path relative to the DB file, and everything extracts into a
-    directory the admin configures (plus a configurable audio subdirectory).
-- **Storage backends** — local server storage or S3-compatible cloud (AWS S3,
-  Backblaze B2, etc.), switched in settings.
-- **Bot-ready JSON index** — approved sounds are also exported to
-  `bot_index/sounds.json` (and served at `/api/sounds.json`) as a ready-to-read
-  file. An optional standalone Twitch bot (`bot/twitch_bot.py`, stdlib only) is
-  included for convenience, but the site itself never touches the Pi.
+- **Viewer submissions** — web form (suggested sound name, Twitch username,
+  description, public `!name` / private `#name` visibility, optional CITB
+  checkbox) with direct file upload **or pasted audio links** (e.g. sndup.net);
+  intake modes are configurable per deployment.
+- **Automated ffmpeg pipeline** — duration check (default max 10s), full
+  decode/playback test, two-pass loudness normalization to the admin's target
+  (default **-20 LUFS**, true-peak ceiling -1.5 dBFS), automatic transcode/repair
+  of broken encodings, and verification of the output; failures are saved with
+  the exact error for the admin.
+- **Approval-time edit tools** — non-destructive trim, silence trim, 3-band EQ,
+  compression, peak limiter, fades, and loudness fine-tune with a live level
+  meter, rendered from the preserved original with loudnorm always last.
+- **Admin review** — listen, assign the final trigger word with `!`/`#`,
+  approve/reject (rejection reasons are shown to the submitter), delete,
+  search/filter history. Strong-password login, hashed sessions, CSRF,
+  rate-limiting/lockout.
+- **Seasonal submission windows** — open/closed switch plus optional scheduled
+  open/close datetimes; intake closes outside windows while status checks and
+  reviews keep working.
+- **Exports & recording** — CSV/XLSX/JSON/TSV exports with default and custom
+  column layouts and filters, ZIP bundles (DB file + sound files), re-downloadable
+  generated files, auto-synced spreadsheet (CSV/XLSX/Google Sheets/web table),
+  and a bot-ready JSON index (`bot_index/sounds.json`, `/api/sounds.json`).
+- **Optional Discord bot** — stateless DM-first bot (`bot/discord_bot.py`) for
+  submitting sounds and checking status, with per-user cooldown/pending caps
+  and opt-in, allowlisted admin commands.
+- **Optional Twitch sign-in** — require a real Twitch login to submit, or trust
+  a typed username; identity mode is an admin setting.
+- **Modular & standalone** — deployment profiles (Full SpeedOfSound / Pipeline
+  backend / Batch) plus per-module toggles, and the pipeline engine as a
+  standalone library + CLI (`python -m soundpipeline`, presets included).
+- **Remote backend mode** — run the pipeline on a separate (even disposable)
+  host behind another site's submission page: job API with idempotent job ids,
+  polling, finished-file fetch-back, HMAC-signed webhook callbacks, and trusted
+  Twitch assertions from the partner page.
+- **Storage backends** — local server storage or S3-compatible cloud.
 
 ## Requirements
 
 - Python 3.10+
 - **ffmpeg** on the host. If it is not on the `PATH`, the app falls back to the
   static ffmpeg bundled by the `imageio-ffmpeg` package (installed by default).
-  You can also point it at a binary with the `SOUNDTST_FFMPEG` env variable.
+  You can also point it at a binary with the `SPEEDOFSOUND_FFMPEG` (or legacy `SOUNDTST_FFMPEG`) env variable.
 
 ## Quick start
 
