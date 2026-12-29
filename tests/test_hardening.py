@@ -1,4 +1,4 @@
-"""Adversarial-pass regressions: one-live-primary invariant, intake race,
+"""Hardening regressions: one-live-primary invariant, intake race,
 stranded-backup recovery, review/trigger guards, settings coercion, and
 numeric-setting hardening."""
 import re

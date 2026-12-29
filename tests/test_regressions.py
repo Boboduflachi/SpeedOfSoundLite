@@ -1,4 +1,4 @@
-"""Regression tests for the FIXES.md audit items.
+"""Regression tests for the audit items fixed after the codebase review.
 
 Each test is named after the hole it covers. Behavior changes that were
 deliberate (background processing, 202 + poll, exports defaulting to

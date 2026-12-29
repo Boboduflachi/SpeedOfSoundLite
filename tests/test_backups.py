@@ -1,5 +1,5 @@
-"""Batch 3: max_name_length setting, backup sounds, Twitch-based rejection
-notices, FAQ conditionals."""
+"""Backup sounds, the max_name_length setting, Twitch-based rejection
+notices, and FAQ conditionals."""
 import re
 import time
 
