@@ -69,7 +69,14 @@ in at **/admin** (username `admin` when created from the env var above).
 
 Skip `SOUNDTST_ADMIN_PASSWORD` and the app prints a notice instead: create the
 admin at **/admin/setup** (12+ characters, at least 3 of: lowercase, uppercase,
-digits, symbols). Change the port with `SOUNDTST_PORT=8080`, and the data
+digits, symbols).
+
+Two gotchas: typing `SOUNDTST_ADMIN_PASSWORD='…'` on its own line does **not**
+export it to other programs — use the `export` form above (or put it on the
+same line as the command: `SOUNDTST_ADMIN_PASSWORD='…' python run.py`). And on
+GitHub Codespaces you never have to type it at all: add a Codespaces secret
+named `SOUNDTST_ADMIN_PASSWORD` (repo **Settings → Codespaces → Secrets**) and
+GitHub injects it into every new Codespace terminal automatically. Change the port with `SOUNDTST_PORT=8080`, and the data
 directory (database, uploads, outputs — default `./data`) with
 `SOUNDTST_DATA_DIR=/somewhere/else`.
 
