@@ -349,3 +349,42 @@ def test_root_redirects_to_submit(data_dir):
         landed = client.get("/", follow_redirects=True)
         assert landed.status_code == 200
         assert "Submit a sound" in landed.text or "submit" in landed.text.lower()
+
+
+def test_submit_page_shows_form_with_inline_signin(data_dir):
+    """Twitch-required mode no longer walls off the submit page: the form
+    renders in full with a sign-in prompt, and only the actual submission
+    is gated on sign-in."""
+    from fastapi.testclient import TestClient
+
+    from app.config import set_settings
+    from app.main import app
+    from app.twitch import cookie_value
+
+    secret = "page-secret"
+    set_settings({"auth_mode": "twitch_oauth", "twitch_client_secret": secret,
+                  "submissions_open": "true"})
+    with TestClient(app, follow_redirects=False) as client:
+        page = client.get("/submit")
+        assert page.status_code == 200
+        body = page.text
+        # Full form present (not replaced by a sign-in wall)…
+        assert 'name="submitter"' in body
+        assert 'name="file"' in body or 'type="file"' in body
+        assert "Submit sound" in body
+        # …with the inline sign-in prompt.
+        assert "/auth/twitch/login" in body
+        assert "Sign in with Twitch" in body
+
+        # Submitting while signed out is refused, with guidance back.
+        resp = client.post("/submit", data={
+            "csrf": _csrf_from(body), "name": "anon-try", "submitter": "anon",
+            "description": "d", "visibility": "public"},
+            files={"file": ("a.mp3", tone_bytes(seconds=1), "audio/mpeg")})
+        assert "Please sign in with Twitch" in resp.text
+
+        # Signed in: prompt gone, identity chip shown.
+        client.cookies.set("soundtst_twitch_user", cookie_value("ViewerOne", secret))
+        body = client.get("/submit").text
+        assert "Submitting as <strong>" in body and "viewerone" in body
+        assert "/auth/twitch/login" not in body
