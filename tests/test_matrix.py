@@ -71,12 +71,17 @@ def test_effective_modules_matrix():
     from app.config import effective_modules
 
     # Defaults: public form/review/exports/spreadsheet/bot index on,
-    # URL intake + remote + discord off.
+    # pasted-link intake on, direct uploads off, remote + discord off.
+    from app.config import DEFAULTS
+
     m = effective_modules({})
     assert m["module_public_form"] and m["module_review"] and m["module_exports"]
     assert m["module_spreadsheet"] and m["module_bot_index"]
-    assert not m["intake_url_enabled"] and not m["remote_api_enabled"]
-    assert not m["discord_bot_enabled"] and m["intake_upload_enabled"]
+    assert m["intake_url_enabled"] and not m["remote_api_enabled"]
+    assert not m["discord_bot_enabled"] and not m["intake_upload_enabled"]
+    assert DEFAULTS["intake_url_enabled"] == "true"
+    assert DEFAULTS["intake_upload_enabled"] == "false"
+    assert DEFAULTS["show_header_branding"] == "true"
 
     # The legacy bot_index_enabled no longer gates the module (single
     # switch now), in both directions.
@@ -136,9 +141,9 @@ def test_profile_preset_wins_over_toggles_in_same_save(data_dir):
     ({"remote_api_enabled": "true", "remote_api_token": ""}, "token"),
     ({"remote_api_enabled": "true", "remote_api_token": "t"}, ""),
     ({"discord_bot_enabled": "true", "discord_api_token": ""}, "token"),
-    ({"auth_mode": "twitch_oauth", "twitch_client_id": "", "twitch_client_secret": "s"}, "Twitch"),
+    ({"auth_mode": "twitch_oauth", "twitch_client_id": "", "twitch_client_secret": "s"}, ""),
     ({"auth_mode": "twitch_oauth", "twitch_client_id": "i", "twitch_client_secret": "s"}, ""),
-    ({"twitch_auth_required": "true", "twitch_client_id": "i", "twitch_client_secret": ""}, "Twitch"),
+    ({"twitch_auth_required": "true", "twitch_client_id": "i", "twitch_client_secret": ""}, ""),
     ({"auth_mode": "trusted_assertion", "trusted_assertion_secret": ""}, "assertion"),
     ({"auth_mode": "trusted_assertion", "trusted_assertion_secret": "s"}, ""),
     ({"intake_url_enabled": "true", "intake_url_hosts": ""}, "allowed hosts"),
@@ -1222,6 +1227,9 @@ def test_settings_roundtrip_flips(data_dir):
         resp = save(deployment_profile="full")
         assert get_setting("deployment_profile") == "full"
         assert get_setting("module_public_form") == "true"
+        # The shipped full preset is link-first (uploads off by default);
+        # flip intake back to uploads for this web-submit check.
+        resp = save(intake_upload_enabled="true", intake_url_enabled="false")
         resp = _submit_web(client, "flip-back")
         assert "processing" in resp.text
         wait_for_status("flip-back")

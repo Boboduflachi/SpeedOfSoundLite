@@ -4,11 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Live recording spreadsheet</h1>
-    <p class="page-sub">The always-updated master recording of every submission — rewritten automatically on every submit, approval, edit and delete. This is separate from <a href="/admin/exports">Exports</a>: exports are one-off snapshots you generate and download (with their own layouts); this page controls the continuous recording.</p>
-  </div>
-  <div class="page-actions">
-    <a class="btn" href="/admin/exports">Exports &amp; layouts</a>
-    <a class="btn" href="/admin/settings">Settings</a>
+    <p class="page-sub">Auto-updated recording of every submission. Separate from <a href="/admin/exports">Exports</a> (one-off snapshots).</p>
   </div>
 </div>
 
@@ -72,13 +68,13 @@
     </div>
 
     <div class="backend-group" data-backend-group="web" {% if settings.spreadsheet_backend != 'web' %}hidden{% endif %}>
-      <p class="muted" style="margin:0;">No file is written. The recording is the on-site table — see <a href="/admin#all-submissions">All submissions</a> on the dashboard.</p>
+      <p class="muted" style="margin:0;">No file is written. The recording is the on-site table — see <a href="/admin/submissions">All submissions</a> on the dashboard.</p>
     </div>
   </section>
 
   <section class="card">
     <h2 class="section-title">Columns</h2>
-    <p class="section-sub">Tick the fields the recording should contain. Use the arrows to set their order — the header preview updates as you go.</p>
+    <p class="section-sub">Tick fields; arrows set the order.</p>
     {% set selected_keys = columns | map(attribute=0) | list %}
     {% set ordered = [] %}
     {% for key, label in columns %}{% set _ = ordered.append((key, label)) %}{% endfor %}

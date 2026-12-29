@@ -62,6 +62,7 @@ DEFAULTS: Dict[str, str] = {
     # URLs) instead of whatever Host the current request arrived on — set
     # this when running behind a proxy. Blank = derive from the request.
     "site_base_url": "",
+    "show_header_branding": "true",  # compact site name in the public header; off = nav only
 
     # Bot-ready index of approved sounds
     "bot_index_enabled": "true",
@@ -102,8 +103,8 @@ DEFAULTS: Dict[str, str] = {
     "module_exports": "true",          # exports page (DB files / ZIP bundles / layouts)
     "module_spreadsheet": "true",      # spreadsheet recording sync
     "module_bot_index": "true",        # Twitch bot index generation
-    "intake_upload_enabled": "true",   # direct file uploads
-    "intake_url_enabled": "false",     # pasted audio links (e.g. sndup.net)
+    "intake_upload_enabled": "false",  # direct file uploads (off by default)
+    "intake_url_enabled": "true",      # pasted audio links (e.g. sndup.net) (on by default)
     "intake_url_hosts": "sndup.net",   # comma-separated allowed link hosts
     "edit_tools_enabled": "true",      # manual trim/EQ/compression tools at approval
 
@@ -148,8 +149,8 @@ PROFILE_PRESETS: Dict[str, Dict[str, str]] = {
         "module_exports": "true",
         "module_spreadsheet": "true",
         "module_bot_index": "true",
-        "intake_upload_enabled": "true",
-        "intake_url_enabled": "false",
+        "intake_upload_enabled": "false",
+        "intake_url_enabled": "true",
         "edit_tools_enabled": "true",
         "remote_api_enabled": "false",
     },
@@ -470,28 +471,14 @@ def validate_settings(updates: Dict[str, str], current: Dict[str, str]) -> str:
     if relevant("storage_backend", "s3_bucket") and str(merged.get("storage_backend", "")).strip().lower() == "s3":
         if not str(merged.get("s3_bucket", "")).strip():
             return "S3 storage is selected but no S3 bucket is set (s3_bucket)."
-    # Switching *into* Twitch OAuth without credentials would strand
-    # viewers at a broken sign-in, so refuse that transition. When OAuth
-    # is already the stored mode (e.g. the shipped default on a fresh
-    # install), unrelated saves must not be blocked — the settings
-    # handler warns instead.
-    _current = dict(DEFAULTS)
-    _current.update(current or {})
-    if (str(merged.get("auth_mode", "")).strip().lower() == "twitch_oauth"
-            and str(_current.get("auth_mode", "")).strip().lower() != "twitch_oauth"
-            and (not str(merged.get("twitch_client_id", "")).strip()
-                 or not str(merged.get("twitch_client_secret", "")).strip())):
-        return "Twitch OAuth sign-in needs a Client ID and Secret — add them above first, or choose a different identity mode."
+    # Twitch credential completeness is deliberately NOT validated here:
+    # missing Client ID/Secret must never block an admin settings save
+    # (admin auth is separate from Twitch). The settings handler shows a
+    # warning flash instead, and Twitch sign-in stays inert until the
+    # credentials are added.
     if relevant("spreadsheet_backend", "gsheet_id") and str(merged.get("spreadsheet_backend", "")).strip().lower() == "sheets":
         if not str(merged.get("gsheet_id", "")).strip():
             return "Google Sheets is selected but no spreadsheet ID is set (gsheet_id)."
-    if relevant("twitch_auth_required", "auth_mode", "twitch_client_id", "twitch_client_secret"):
-        needs_twitch = on("twitch_auth_required") or str(merged.get("auth_mode", "")).strip().lower() == "twitch_oauth"
-        if needs_twitch and (
-            not str(merged.get("twitch_client_id", "")).strip()
-            or not str(merged.get("twitch_client_secret", "")).strip()
-        ):
-            return "Twitch sign-in is required but the Twitch client ID/secret are not both set — submissions would be blocked for everyone."
     if relevant("auth_mode", "trusted_assertion_secret"):
         if str(merged.get("auth_mode", "")).strip().lower() == "trusted_assertion" and not str(
             merged.get("trusted_assertion_secret", "")

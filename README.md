@@ -23,7 +23,7 @@ clip by clip.
 | **Submission page** | Built in — **or switched off, with your own site's page in front** |
 | **Inputs** | File upload · pasted audio link · `POST /api/jobs` · CLI batch files · **optional** Discord DM |
 | **Outputs** | Bot JSON index · spreadsheet (CSV/XLSX/Sheets/web) · CSV/XLSX/JSON/TSV + ZIP · finished file back via API — **layouts, columns, and paths fully configurable to match your database** |
-| **Configuration** | **75 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
+| **Configuration** | **76 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
 
 > **Switching storage backends is safe.** New files use the selected backend
 > (Local or S3-compatible), and files stored earlier stay reachable — every
@@ -219,7 +219,7 @@ additional way in if you want one — site/API submissions never depend on it.
 
 ## Configuration
 
-**75 settings, all runtime admin settings** (Settings → `/admin/settings`,
+**76 settings, all runtime admin settings** (Settings → `/admin/settings`,
 stored in the database, applied immediately — no redeploys, no config files):
 
 | Panel | What it controls |
@@ -409,7 +409,9 @@ tearing it down.
 ## URL intake
 
 Viewers who already hosted a clip on sndup.net (etc.) can paste the link
-instead of uploading. Enable *Intake: pasted audio links* in settings; the
+instead of uploading. Pasted links are enabled by default and direct file
+uploads are off by default (flip *Intake: pasted audio links* / *Intake:
+direct file uploads* under Settings → Modules & intake); the
 link is downloaded immediately and then processed like any upload:
 
 - **HTTPS only**, no embedded credentials
@@ -517,7 +519,7 @@ app/
   exports.py       export formats, custom layouts, filters, ZIP bundles
   indexing.py      bot-ready JSON index generation
   auth.py          password hashing, sessions, CSRF, rate limiting
-  config.py        settings defaults (75) + deployment profiles/modules
+  config.py        settings defaults (76) + deployment profiles/modules
   database.py      SQLite schema and helpers
   templates/       Jinja2 UI
   static/          CSS

@@ -1,27 +1,22 @@
 {% extends "base.html" %}
-{% block title %}Admin — SpeedOfSound{% endblock %}
+{% block title %}{{ 'All submissions' if admin_view == 'all' else 'Review queue' }} — Admin{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Admin dashboard</h1>
-    <p class="page-sub">Listen to each clip, then approve or reject it. Everything else — checking, loudness, conversion, errors — has already been handled automatically.</p>
-  </div>
-  <div class="page-actions">
-    {% if modules.module_exports %}<a class="btn" href="/admin/exports">Exports</a>{% endif %}
-    {% if modules.module_spreadsheet %}<a class="btn" href="/admin/spreadsheet">Spreadsheet</a>{% endif %}
-    <a class="btn" href="/admin/settings">Settings</a>
+    <h1>{{ 'All submissions' if admin_view == 'all' else 'Review queue' }}</h1>
   </div>
 </div>
 
+{% if admin_view != 'all' %}
 {% if not submissions_open %}
-<div class="notice-bar"><strong>Submissions are closed.</strong> Intake is off on the website and Discord bot right now — status checks and reviews still work. <a href="/admin/settings#submission-settings">Submission settings</a></div>
+<div class="notice-bar"><strong>Submissions are closed.</strong> Intake is off on the website and Discord bot right now — status checks and reviews still work. <a href="/admin/settings?section=submissions">Submission settings</a></div>
 {% endif %}
 
 {% if sync_errors and (sync_errors[0] or sync_errors[1]) %}
 <div class="notice-bar" role="alert"><strong>Recording sync problem.</strong>
   {% if sync_errors[0] %}Spreadsheet: {{ sync_errors[0] }} {% endif %}
   {% if sync_errors[1] %}Bot index: {{ sync_errors[1] }} {% endif %}
-  Submissions are still recorded here; fix the setting in <a href="/admin/settings">Settings</a> (or re-check <a href="/admin/refresh">/admin/refresh</a>) and the next sync will rewrite both files.</div>
+  Submissions are still recorded here; fix it in <a href="/admin/settings">Settings</a> and the next sync rewrites both files.</div>
 {% endif %}
 
 {% if processing_rows %}
@@ -76,8 +71,7 @@
       </div>
       {% if settings.edit_tools_enabled == 'true' %}
       <details class="edit-tools">
-        <summary>Edit tools — trim, EQ, compression, fades</summary>
-        <p class="edit-note">Applied at approval from the preserved original; final loudness normalization always runs last, so nothing here can make the clip blow out. The browser preview is approximate: it covers loudness, EQ, compression, limiter, trims and fades, but <strong>silence trim is render-only</strong>, and the rendered file may differ slightly from what you hear.</p>
+        <summary>Edit tools — trim, EQ, compression, fades <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. The browser preview is approximate, and silence trim is render-only." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last. Preview is approximate; silence trim is render-only.">?</span></summary>
         <div class="edit-grid">
           <div class="field">
             <label for="trimstart-{{ s.id }}">Trim start (s)</label>
@@ -194,11 +188,12 @@
       {% endfor %}
     </tbody>
   </table>
-  <p class="muted">Retry re-runs processing from the preserved original — useful after fixing a setting (e.g. max length) or when a link-host file was repaired on re-download. Download the original to hand-repair and resubmit if the stored copy itself is broken.</p>
   </div>
 </div>
 {% endif %}
 
+{% endif %}
+{% if admin_view == 'all' %}
 <h2 id="all-submissions">All submissions</h2>
 <div class="filter-bar">
   <input type="text" id="submission-search" placeholder="Search by name, submitter or description…" aria-label="Search submissions">
@@ -255,6 +250,7 @@
   </table>
   </div>
 </div>
+{% endif %}
 <script>
 (function () {
   var sharedCtx = null;
@@ -418,6 +414,7 @@
   });
 })();
 </script>
+{% if admin_view == 'all' %}
 <script>
   (function () {
     var search = document.getElementById("submission-search");
@@ -436,4 +433,5 @@
     filter.addEventListener("change", apply);
   })();
 </script>
+{% endif %}
 {% endblock %}

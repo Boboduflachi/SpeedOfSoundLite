@@ -75,8 +75,8 @@ code {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  min-height: var(--topbar-h);
-  padding: 10px 26px;
+  min-height: 52px;
+  padding: 8px 20px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   position: sticky;
@@ -85,7 +85,7 @@ code {
 }
 .brand {
   display: flex; align-items: center; gap: 12px;
-  font-size: 1.18rem; font-weight: 800; letter-spacing: 0.01em;
+  font-size: 1rem; font-weight: 700;
   color: var(--text);
 }
 .brand:hover { text-decoration: none; }
@@ -98,11 +98,9 @@ code {
 }
 .topbar nav { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .nav-link {
-  padding: 8px 12px; border-radius: 4px;
+  padding: 8px 10px; border-radius: 4px;
   color: var(--muted);
-  font-family: var(--mono);
-  font-size: 0.78rem; font-weight: 600;
-  letter-spacing: 0.1em; text-transform: uppercase;
+  font-size: 0.92rem; font-weight: 600;
 }
 .nav-link:hover { color: var(--text); background: var(--surface-2); text-decoration: none; }
 .nav-link.current { color: var(--text); box-shadow: inset 0 -3px 0 var(--primary); }
@@ -137,9 +135,9 @@ code {
   color: var(--muted); margin: 22px 18px 8px;
 }
 .side-link {
-  display: flex; align-items: flex-start; gap: 11px;
-  padding: 9px 18px; border-radius: 0;
-  color: var(--muted); font-weight: 600; font-size: 0.95rem;
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 18px; border-radius: 0;
+  color: var(--muted); font-weight: 600; font-size: 0.92rem;
 }
 .side-link small { display: block; font-weight: 400; font-size: 0.78rem; color: var(--muted); margin-top: 1px; }
 .side-link:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
@@ -739,7 +737,9 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
    capped-width column. Panels use square corners and hairline
    rules throughout — same spec-sheet language as the rest.        */
 /* ------------------------------------------------------------------ */
-.side-brand { border-bottom: 1px solid var(--border); padding: 16px 18px; }
+.side-brand { border-bottom: 1px solid var(--border); padding: 14px 18px; }
+.side-brand-link { color: var(--text); font-weight: 700; font-size: 1rem; }
+.side-brand-link:hover { text-decoration: none; }
 .brand-lockup {
   display: flex; align-items: center; gap: 12px;
   color: var(--text); font-weight: 800; font-size: 1.08rem;
@@ -751,10 +751,8 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted);
 }
 .side-link.sub {
-  padding: 6px 18px 6px 34px;
-  font-family: var(--mono); font-size: 0.72rem; font-weight: 600;
-  letter-spacing: 0.06em; text-transform: uppercase;
-  align-items: center;
+  padding: 5px 18px 5px 34px;
+  font-size: 0.85rem; font-weight: 500;
 }
 .side-num {
   font-family: var(--mono); font-size: 0.68rem; color: var(--muted);
@@ -839,6 +837,8 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .choice-card:has(input:checked) { border-color: var(--primary); background: var(--surface-2, transparent); }
 .intake-panel[hidden] { display: none; }
 .intake-fieldset legend { font-weight: 700; margin-bottom: 8px; }
+.submit-auth { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; }
+.submit-identity { margin: 0 0 14px; }
 
 /* --- Field tooltips (hover/focus popup on the ? marker) --- */
 .tip {
@@ -862,6 +862,12 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 }
 .tip:hover::after, .tip:focus::after { opacity: 1; }
 .tip:focus { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* --- Settings section tabs (one panel at a time) --- */
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 2px 4px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
+.settings-tabs a { padding: 8px 10px; color: var(--muted); font-weight: 600; font-size: 0.9rem; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.settings-tabs a:hover { color: var(--text); text-decoration: none; }
+.settings-tabs a.active { color: var(--text); border-bottom-color: var(--primary); }
 
 /* --- Settings: checkbox grids + tag editors --- */
 .check-grid { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 6px 0 2px; }
