@@ -263,3 +263,47 @@ def test_worker_failure_marks_row_error(data_dir, monkeypatch):
             time.sleep(0.25)
     assert current["status"] == "error"
     assert "interrupted" in (current.get("error") or "")
+
+
+# ---------------------------------------------------------------------------
+# Settings saves must not be held hostage by the OAuth credential guard
+# ---------------------------------------------------------------------------
+def test_settings_save_allowed_when_oauth_is_already_stored(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.config import get_all, set_settings
+    from app.main import app
+
+    # Fresh-install state: OAuth is the stored mode, credentials blank.
+    set_settings({"auth_mode": "twitch_oauth", "twitch_client_id": "",
+                  "twitch_client_secret": ""})
+    with TestClient(app, follow_redirects=False) as client:
+        _login(client)
+        tok = _csrf_from(client.get("/admin/settings").text)
+        resp = client.post("/admin/settings",
+                           data={"csrf": tok, "max_name_length": "25"})
+        assert resp.status_code == 303
+        assert "Settings+saved" in resp.headers.get("location", "")
+        assert get_all()["max_name_length"] == "25"
+
+
+def test_settings_save_blocks_switch_into_oauth_without_credentials(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.config import get_all, set_settings
+    from app.main import app
+
+    set_settings({"auth_mode": "typed"})  # conftest seed; explicit for clarity
+    with TestClient(app, follow_redirects=False) as client:
+        _login(client)
+        tok = _csrf_from(client.get("/admin/settings").text)
+        resp = client.post("/admin/settings",
+                           data={"csrf": tok, "auth_mode": "twitch_oauth"})
+        assert "err=" in resp.headers.get("location", "")
+        assert get_all()["auth_mode"] == "typed"  # unchanged
+        # With credentials supplied in the same save, the switch is allowed.
+        resp = client.post("/admin/settings", data={
+            "csrf": tok, "auth_mode": "twitch_oauth",
+            "twitch_client_id": "cid", "twitch_client_secret": "sec"})
+        assert "Settings+saved" in resp.headers.get("location", "")
+        assert get_all()["auth_mode"] == "twitch_oauth"

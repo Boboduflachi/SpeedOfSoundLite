@@ -1236,7 +1236,8 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
     for _key in list(updates):
         if _SETTING_DEFAULTS.get(_key) in ("true", "false"):
             updates[_key] = "true" if _setting_on(updates, _key) else "false"
-    problem = validate_settings(updates, get_all())
+    _current_settings = get_all()
+    problem = validate_settings(updates, _current_settings)
     if problem:
         return RedirectResponse(url=f"/admin/settings?err={_quote(problem)}", status_code=303)
     # Keep the legacy bot-index switch in step with the module toggle (the
@@ -1245,6 +1246,15 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
         updates["bot_index_enabled"] = updates["module_bot_index"]
     from .config import set_settings
     set_settings(updates)
+    _effective = dict(_current_settings)
+    _effective.update(updates)
+    if (str(_effective.get("auth_mode", "")).strip().lower() == "twitch_oauth"
+            and (not str(_effective.get("twitch_client_id", "")).strip()
+                 or not str(_effective.get("twitch_client_secret", "")).strip())):
+        return RedirectResponse(url="/admin/settings?msg=" + _quote(
+            "Settings saved. Note: Twitch OAuth has no Client ID/Secret yet, "
+            "so sign-in won't work until you add them above."
+        ), status_code=303)
     return RedirectResponse(url="/admin/settings?msg=Settings+saved.", status_code=303)
 
 
