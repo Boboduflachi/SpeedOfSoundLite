@@ -470,9 +470,18 @@ def validate_settings(updates: Dict[str, str], current: Dict[str, str]) -> str:
     if relevant("storage_backend", "s3_bucket") and str(merged.get("storage_backend", "")).strip().lower() == "s3":
         if not str(merged.get("s3_bucket", "")).strip():
             return "S3 storage is selected but no S3 bucket is set (s3_bucket)."
-    if str(merged.get("auth_mode", "")).strip().lower() == "twitch_oauth":
-        if not str(merged.get("twitch_client_id", "")).strip() or not str(merged.get("twitch_client_secret", "")).strip():
-            return "Twitch OAuth sign-in is selected but no Client ID/Secret is set — add them in Settings or choose a different identity mode."
+    # Switching *into* Twitch OAuth without credentials would strand
+    # viewers at a broken sign-in, so refuse that transition. When OAuth
+    # is already the stored mode (e.g. the shipped default on a fresh
+    # install), unrelated saves must not be blocked — the settings
+    # handler warns instead.
+    _current = dict(DEFAULTS)
+    _current.update(current or {})
+    if (str(merged.get("auth_mode", "")).strip().lower() == "twitch_oauth"
+            and str(_current.get("auth_mode", "")).strip().lower() != "twitch_oauth"
+            and (not str(merged.get("twitch_client_id", "")).strip()
+                 or not str(merged.get("twitch_client_secret", "")).strip())):
+        return "Twitch OAuth sign-in needs a Client ID and Secret — add them above first, or choose a different identity mode."
     if relevant("spreadsheet_backend", "gsheet_id") and str(merged.get("spreadsheet_backend", "")).strip().lower() == "sheets":
         if not str(merged.get("gsheet_id", "")).strip():
             return "Google Sheets is selected but no spreadsheet ID is set (gsheet_id)."

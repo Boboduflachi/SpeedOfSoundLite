@@ -1,5 +1,5 @@
-"""Batch 2: sndup http→https upgrade, submit-page redesign, CITB disabled,
-spreadsheet own page, settings multi-select pickers."""
+"""Submit page and spreadsheet recording: sndup http→https upgrade, CITB
+disabled, spreadsheet own page, settings multi-select pickers."""
 import re
 import socket
 import urllib.error
