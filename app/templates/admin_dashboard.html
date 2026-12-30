@@ -1058,6 +1058,15 @@
     }
     function tick() {
       if (!analyser || audio.paused || audio.ended) return;
+      // Loop enforcement on every animation frame — the timeupdate
+      // handler alone fires too rarely (and misses full-length loops,
+      // where the clip ends before a timeupdate can seek back).
+      if (loopTrim && loopTrim.checked) {
+        var loopEnd = trimEnd(), loopStart = trimStart();
+        if (loopEnd > loopStart && audio.currentTime >= loopEnd - 0.03) {
+          try { audio.currentTime = loopStart; } catch (e) { /* seek not ready */ }
+        }
+      }
       var data = new Uint8Array(analyser.fftSize);
       analyser.getByteTimeDomainData(data);
       var peak = 0;
@@ -1154,6 +1163,14 @@
     });
     audio.addEventListener("pause", resetMeter);
     audio.addEventListener("ended", resetMeter);
+    audio.addEventListener("ended", function () {
+      // Full-length loop: the clip ended before any seek-back could run.
+      if (loopTrim && loopTrim.checked && trimEnd() > trimStart()) {
+        try { audio.currentTime = trimStart(); } catch (e) { /* not ready */ }
+        var _p = audio.play();
+        if (_p && _p.catch) _p.catch(function () { /* interrupted */ });
+      }
+    });
     card.querySelectorAll("input[type=range][data-edit-preview]").forEach(function (input) {
       input.addEventListener("input", function () { updateReadout(input); applyEditPreview(); });
       input.addEventListener("change", function () { updateReadout(input); applyEditPreview(); });
