@@ -198,6 +198,10 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
         except Exception:  # noqa: BLE001 - sidebar counts are decorative
             context.setdefault("admin_pending_count", 0)
             context.setdefault("admin_stats", {})
+        try:
+            context.setdefault("lite_batches", lite_import.confirmed_batches_pending())
+        except Exception:  # noqa: BLE001 - sidebar batch notice is decorative
+            context.setdefault("lite_batches", [])
     # Popup notice: rejection notices are tied to the signed-in Twitch
     # account. If this visitor is signed in and their latest submission
     # was rejected (and not shown yet), attach it to the page once.

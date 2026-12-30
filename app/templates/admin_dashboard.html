@@ -23,19 +23,6 @@
 <div class="notice-bar" role="note"><strong>{{ processing_rows|length }} submission(s) currently processing:</strong> {{ processing_rows|map(attribute='name')|join(', ') }}. They move to the review queue automatically when finished.</div>
 {% endif %}
 
-{% if lite_batches %}
-{% for b in lite_batches %}
-<div class="notice-bar lite-next-bar" role="note">
-  <span><strong>More sounds waiting in the import:</strong> {{ b.filename }} — {{ b.remaining }} not fetched yet ({{ b.total - b.remaining }}/{{ b.total }} in so far).</span>
-  <form method="post" action="/admin/lite/fetch-next" class="inline">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="import_id" value="{{ b.import_id }}">
-    <button class="btn primary btn-sm" type="submit">Fetch next 5 sounds</button>
-  </form>
-</div>
-{% endfor %}
-{% endif %}
-
 {% if modules.module_review %}
 <h2 id="review-queue">Pending review {% if pending %}<span class="count-badge">{{ pending|length }}</span>{% endif %}</h2>
 {% if pending %}

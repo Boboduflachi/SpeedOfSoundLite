@@ -309,7 +309,9 @@ def test_sample_import_and_continuous_export_file(data_dir):
         assert 'data-auto-open="1"' not in page2  # ...but no longer pops up on its own
         assert 'id="tutorial-open-btn"' in page2
         dash = client.get("/admin").text
-        assert "Fetch next 5 sounds" in dash  # next batch offered right on the review page
+        assert "Fetch next 5 sounds" in dash  # next batch offered in the sidebar
+        assert "side-next-item" in dash  # ...as a sidebar block, not a page banner
+        assert "lite-next-bar" not in dash
         settings_page = client.get("/admin/settings?section=submissions").text
         assert "Turning this off: every sound goes straight into the review queue" in settings_page
 

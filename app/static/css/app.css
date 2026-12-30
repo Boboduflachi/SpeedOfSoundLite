@@ -997,11 +997,33 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .side-stat { border-radius: 0; padding: 8px 10px 7px; }
 .side-stat .num { font-size: 1.3rem; line-height: 1.15; }
 .side-stat .lbl { font-size: 0.66rem; }
+.side-next { flex: none; padding: 10px 16px 4px; display: flex; flex-direction: column; gap: 6px; }
+.side-next-item {
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: #1d1917;
+  padding: 8px 10px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.side-next-text { font-size: 0.78rem; line-height: 1.35; min-width: 0; }
+.side-next-text .fn {
+  display: block;
+  color: var(--muted);
+  font-size: 0.7rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-next-form { margin: 0 0 0 auto; flex: none; }
+.side-next-form .btn { white-space: normal; text-align: center; line-height: 1.25; padding: 5px 9px; }
 @media (max-height: 920px) {
   .side-title { margin: 13px 18px 6px; }
   .side-link { padding-top: 5px; padding-bottom: 5px; }
   .side-link.sub { padding-top: 3px; padding-bottom: 3px; }
   .side-stats { padding-top: 10px; }
+  .side-next { padding: 8px 16px 2px; }
   .side-stat { padding: 6px 10px 5px; }
   .side-stat .num { font-size: 1.15rem; }
 }

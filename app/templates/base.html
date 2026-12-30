@@ -76,6 +76,20 @@
       </div>
     </section>
     {% endif %}
+    {% if lite_batches %}
+    <section class="side-next" aria-label="More sounds waiting in an import">
+      {% for b in lite_batches %}
+      <div class="side-next-item">
+        <span class="side-next-text"><strong>{{ b.remaining }} more</strong> waiting<span class="fn">{{ b.filename }}</span></span>
+        <form method="post" action="/admin/lite/fetch-next" class="side-next-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="import_id" value="{{ b.import_id }}">
+          <button class="btn primary btn-sm" type="submit">Fetch next 5 sounds</button>
+        </form>
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
     <div class="side-foot">
       {% if admin_username %}<p class="side-user">Signed in as <strong>{{ admin_username }}</strong></p>{% endif %}
       <div class="side-actions">
