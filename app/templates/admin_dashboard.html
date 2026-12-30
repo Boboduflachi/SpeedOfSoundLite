@@ -74,6 +74,7 @@
         <span class="time-readout muted" data-time-readout>0:00.0 / 0:00.0</span>
         <label class="radio-inline loop-toggle" title="Loop the trimmed range while you tweak the EQ and tools"><input type="checkbox" data-loop-trim> Loop</label>
         <div class="analysis-cluster">
+          <div class="spec-stack">
           <canvas class="spec-canvas" data-spectrum aria-hidden="true"></canvas>
           {% if settings.edit_tools_enabled == 'true' %}
           <div class="eq-strip" role="group" aria-label="Five-band EQ in Hertz — drag the sliders while playing to hear changes live">
@@ -87,6 +88,7 @@
             {% endfor %}
           </div>
           {% endif %}
+          </div>
           <div class="vumeter" aria-hidden="true"><div class="vumeter-fill" data-meter></div><div class="vumeter-peak" data-meter-peak></div></div>
         </div>
         <span class="meter-readout muted" data-meter-readout>Press play.{% if s.loudness_lufs %} Stored: {{ '%.1f' % s.loudness_lufs }} LUFS.{% endif %}</span>
