@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Lite import — SpeedOfSound{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Lite import</h1>
+    <p class="page-sub">Review submissions that were already collected elsewhere: import the DB file, confirm its layout, review batches of 5, then export the results DB.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin">Review queue</a>
+    <a class="btn" href="/admin/exports">Exports</a>
+  </div>
+</div>
+
+<section class="card" id="lite-import-file">
+  <h2 class="section-title"><span class="step-badge">1</span> Import a DB file</h2>
+  <p class="section-sub">CSV, TSV, XLSX, JSON or SQLite — detected automatically. A ZIP bundle containing a DB file works too.</p>
+  <form method="post" action="/admin/lite/import" class="form" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field">
+      <label for="lite_dbfile">Submission DB file</label>
+      <input type="file" id="lite_dbfile" name="dbfile" accept=".csv,.tsv,.txt,.xlsx,.json,.db,.sqlite,.sqlite3,.zip" required>
+      <small>You'll confirm how its columns map next — nothing is fetched until you do.</small>
+    </div>
+    <button class="btn primary" type="submit">Detect &amp; read file</button>
+  </form>
+</section>
+
+<section class="card" id="lite-upload-back">
+  <h2 class="section-title"><span class="step-badge">2</span> Upload-back destination</h2>
+  <p class="section-sub">Where approved finals are uploaded when a lite-imported sound is approved.</p>
+  <form method="post" action="/admin/lite/upload-options" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid-3">
+      <div class="field">
+        <label for="lite_mode">Mode</label>
+        <select id="lite_mode" name="lite_upload_mode">
+          <option value="none" {% if settings.lite_upload_mode == 'none' %}selected{% endif %}>None (keep files in app storage)</option>
+          <option value="local" {% if settings.lite_upload_mode == 'local' %}selected{% endif %}>Local directory</option>
+          <option value="http" {% if settings.lite_upload_mode == 'http' %}selected{% endif %}>HTTP PUT endpoint</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="lite_local">Local directory</label>
+        <input type="text" id="lite_local" name="lite_upload_local_path" value="{{ settings.lite_upload_local_path }}" placeholder="e.g. D:\sounds\final or /srv/sounds/final">
+        <small>Relative paths are relative to the app data directory.</small>
+      </div>
+      <div class="field">
+        <label for="lite_http">HTTP upload URL</label>
+        <input type="text" id="lite_http" name="lite_upload_http_url" value="{{ settings.lite_upload_http_url }}" placeholder="https://host/upload/ (ends with / = directory)">
+        <small>Files are PUT here; a trailing slash appends the filename.</small>
+      </div>
+    </div>
+    <div class="field">
+      <label for="lite_token">HTTP bearer token (optional)</label>
+      <input type="password" id="lite_token" name="lite_upload_http_token" value="{{ settings.lite_upload_http_token }}" autocomplete="off">
+    </div>
+    <button class="btn primary" type="submit">Save upload-back options</button>
+  </form>
+</section>
+
+<section class="card" id="lite-imports">
+  <h2 class="section-title"><span class="step-badge">3</span> Imports</h2>
+  <p class="section-sub">Confirmed imports feed the review queue 5 files at a time; export the finished DB when done.</p>
+  {% if imports %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>File</th><th>Detected</th><th>Rows</th><th>Fetched</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for imp in imports %}
+      <tr>
+        <td><strong>{{ imp.filename }}</strong><br><span class="muted">{{ imp.created_at[:19].replace('T', ' ') if imp.created_at else '' }}</span></td>
+        <td>{{ imp.detected_format|upper }}</td>
+        <td>{{ imp.total_rows }}</td>
+        <td>{{ imp.fetched_rows }}</td>
+        <td><span class="badge {{ 'approved' if imp.status == 'confirmed' else 'pending' }}">{{ imp.status }}</span></td>
+        <td>
+          <a class="btn btn-sm" href="/admin/lite/{{ imp.id }}/confirm">Layout</a>
+          {% if imp.status == 'confirmed' %}
+          <form method="post" action="/admin/lite/fetch-next" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="import_id" value="{{ imp.id }}">
+            <button class="btn btn-sm" type="submit">Fetch next 5</button>
+          </form>
+          <a class="btn btn-sm" href="/admin/lite/{{ imp.id }}/export">Export DB</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">No imports yet — feed in a DB file above to begin.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, exports, intake, processing, spreadsheet, storage
+from . import auth, exports, intake, lite_import, processing, spreadsheet, storage
 from . import remote as remote_api
 from . import twitch as twitch_auth
 from .config import (
@@ -1057,7 +1057,7 @@ async def admin_review(request: Request):
     admin_username = admin_row["username"] if admin_row else "admin"
     try:
         edits = processing.edits_from_form(form) if _setting_on(get_all(), "edit_tools_enabled") else {}
-        processing.review(
+        reviewed = processing.review(
             submission_id,
             str(form.get("action") or ""),
             str(form.get("note") or ""),
@@ -1067,6 +1067,14 @@ async def admin_review(request: Request):
             gain_db=gain_db,
             edits=edits or None,
         )
+        # Lite imports: upload the approved final back to the configured
+        # destination (best-effort; the failure is recorded on the lite row).
+        try:
+            _up_err = lite_import.on_submission_reviewed(reviewed)
+            if _up_err:
+                print(f"[soundtst] Lite upload-back: {_up_err}")
+        except Exception as exc:  # noqa: BLE001 - never fail a review over upload-back
+            print(f"[soundtst] Lite upload-back failed: {exc}")
     except ValueError as exc:
         return RedirectResponse(url=f"/admin?err={_quote(str(exc))}", status_code=303)
     return RedirectResponse(url="/admin?msg=Review+updated.", status_code=303)
@@ -1167,6 +1175,173 @@ def admin_download_original(request: Request, submission_id: int):
     return Response(
         data,
         media_type=_MEDIA_TYPES.get(ext, "application/octet-stream"),
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Admin: Lite import (external submission DB -> review queue -> export DB)
+# ---------------------------------------------------------------------------
+def _lite_gate(request: Request):
+    """Require an admin session + the review module for lite pages."""
+    session, redirect = require_admin(request)
+    if redirect:
+        return None, redirect
+    if not effective_modules(get_all())["module_review"]:
+        return None, RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
+    return session, None
+
+
+@app.get("/admin/lite", response_class=HTMLResponse)
+def admin_lite_page(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    if not effective_modules(get_all())["module_review"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
+    return render(
+        request, "admin_lite.html",
+        imports=lite_import.list_imports(),
+        settings=get_all(),
+    )
+
+
+@app.post("/admin/lite/import")
+async def admin_lite_import(request: Request):
+    session, redirect = _lite_gate(request)
+    if redirect:
+        return redirect
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/lite?err=Invalid+request.", status_code=303)
+    file = form.get("dbfile")
+    if file is None or not hasattr(file, "read"):
+        return RedirectResponse(url="/admin/lite?err=No+DB+file+was+uploaded.", status_code=303)
+    data, too_big = _read_capped(file.file, 25 * 1024 * 1024)
+    if too_big:
+        return RedirectResponse(url="/admin/lite?err=" + _quote("That DB file is too large (25 MB limit)."), status_code=303)
+    try:
+        fmt, headers, rows = lite_import.parse_db_bytes(data, file.filename or "import.db")
+        import_id = lite_import.create_import(file.filename or "import.db", fmt, headers, rows)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin/lite?err={_quote(str(exc))}", status_code=303)
+    return RedirectResponse(url=f"/admin/lite/{import_id}/confirm", status_code=303)
+
+
+@app.get("/admin/lite/{import_id}/confirm", response_class=HTMLResponse)
+def admin_lite_confirm_page(import_id: int, request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    rec = lite_import.get_import(import_id)
+    if rec is None:
+        return RedirectResponse(url="/admin/lite?err=" + _quote("Import not found."), status_code=303)
+    return render(
+        request, "admin_lite_confirm.html",
+        rec=rec,
+        layout=lite_import.layout_or_default(rec),
+        sample=lite_import.first_row_sample(rec),
+        fields=exports.FIELDS,
+        field_labels=exports.FIELD_LABELS,
+        append_candidates=lite_import.APPEND_FIELDS,
+        formats=exports.EXPORT_FORMATS,
+    )
+
+
+@app.post("/admin/lite/{import_id}/confirm")
+async def admin_lite_confirm(import_id: int, request: Request):
+    session, redirect = _lite_gate(request)
+    if redirect:
+        return redirect
+    rec = lite_import.get_import(import_id)
+    if rec is None:
+        return RedirectResponse(url="/admin/lite?err=" + _quote("Import not found."), status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url=f"/admin/lite/{import_id}/confirm?err=Invalid+request.", status_code=303)
+    headers = rec.get("headers") or []
+    labels = form.getlist("label")
+    fields = form.getlist("map_field")
+    includes = {str(v) for v in form.getlist("include")}
+    columns = []
+    for i, header in enumerate(headers):
+        columns.append({
+            "header": header,
+            "label": labels[i] if i < len(labels) else header,
+            "field": fields[i] if i < len(fields) else "",
+            "include": str(i) in includes,
+        })
+    try:
+        lite_import.save_layout(
+            import_id,
+            {"columns": columns, "append_fields": form.getlist("append_field")},
+            source_base_path=str(form.get("source_base_path") or ""),
+            source_base_url=str(form.get("source_base_url") or ""),
+            output_format=str(form.get("output_format") or "csv"),
+        )
+        summary = lite_import.fetch_next_batch(import_id, lite_import.FETCH_BATCH)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin/lite/{import_id}/confirm?err={_quote(str(exc))}", status_code=303)
+    msg = (f"Fetched {summary['fetched']} file(s): {summary['ready']} ready for review, "
+           f"{summary['errors']} with errors. {summary['remaining']} remain."
+           if summary["fetched"] else "Layout confirmed. No unfetched rows remain.")
+    return RedirectResponse(url=f"/admin?msg={_quote(msg)}", status_code=303)
+
+
+@app.post("/admin/lite/fetch-next")
+async def admin_lite_fetch_next(request: Request):
+    session, redirect = _lite_gate(request)
+    if redirect:
+        return redirect
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/lite?err=Invalid+request.", status_code=303)
+    try:
+        import_id = int(form.get("import_id", "0") or 0)
+    except (TypeError, ValueError):
+        return RedirectResponse(url="/admin/lite?err=Invalid+import.", status_code=303)
+    try:
+        summary = lite_import.fetch_next_batch(import_id, lite_import.FETCH_BATCH)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin/lite?err={_quote(str(exc))}", status_code=303)
+    msg = (f"Fetched {summary['fetched']} file(s): {summary['ready']} ready, "
+           f"{summary['errors']} with errors. {summary['remaining']} remain."
+           if summary["fetched"] else "Nothing left to fetch — every row is in the review queue.")
+    return RedirectResponse(url=f"/admin?msg={_quote(msg)}", status_code=303)
+
+
+@app.post("/admin/lite/upload-options")
+async def admin_lite_upload_options(request: Request):
+    session, redirect = _lite_gate(request)
+    if redirect:
+        return redirect
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/lite?err=Invalid+request.", status_code=303)
+    updates = {
+        "lite_upload_mode": str(form.get("lite_upload_mode") or "none"),
+        "lite_upload_local_path": str(form.get("lite_upload_local_path") or ""),
+        "lite_upload_http_url": str(form.get("lite_upload_http_url") or ""),
+        "lite_upload_http_token": str(form.get("lite_upload_http_token") or ""),
+    }
+    from .config import set_settings, validate_settings
+
+    problem = validate_settings(updates, get_all())
+    if problem:
+        return RedirectResponse(url=f"/admin/lite?err={_quote(problem)}", status_code=303)
+    set_settings(updates)
+    return RedirectResponse(url="/admin/lite?msg=Upload-back+options+saved.", status_code=303)
+
+
+@app.get("/admin/lite/{import_id}/export")
+def admin_lite_export(import_id: int, request: Request, format: str = "", session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    try:
+        data, filename, fmt = lite_import.build_export(import_id, fmt_override=format)
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin/lite?err={_quote(str(exc))}", status_code=303)
+    return Response(
+        data,
+        media_type=exports.FORMAT_MIME.get(fmt, "application/octet-stream"),
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

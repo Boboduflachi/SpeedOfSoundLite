@@ -738,6 +738,8 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   color: var(--primary-soft);
   cursor: pointer;
 }
+.lite-map-table select, .lite-map-table input[type="text"] { width: 100%; }
+.lite-sample { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preset-reset { padding: 2px 9px; }
 .errors-cell h4 { color: var(--bad); }
 .errors-list { display: flex; flex-direction: column; gap: 7px; max-height: 104px; overflow-y: auto; }

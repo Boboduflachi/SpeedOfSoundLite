@@ -41,6 +41,7 @@
     <p class="side-title">Workflow</p>
     <a class="side-link{% if path == '/admin' %} active{% endif %}" href="/admin"{% if path == '/admin' %} aria-current="page"{% endif %}>Review queue{% if admin_pending_count %} <span class="count-badge">{{ admin_pending_count }}</span>{% endif %}</a>
     <a class="side-link{% if path == '/admin/submissions' %} active{% endif %}" href="/admin/submissions"{% if path == '/admin/submissions' %} aria-current="page"{% endif %}>All submissions</a>
+    <a class="side-link{% if path.startswith('/admin/lite') %} active{% endif %}" href="/admin/lite">Lite import</a>
     {% endif %}
     {% if modules.module_exports or modules.module_spreadsheet %}
     <p class="side-title">Output</p>

@@ -75,6 +75,33 @@ CREATE TABLE IF NOT EXISTS export_layouts (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS lite_imports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    filename TEXT NOT NULL,
+    detected_format TEXT NOT NULL,
+    headers_json TEXT NOT NULL DEFAULT '[]',
+    layout_json TEXT,                       -- confirmed export layout + append fields
+    status TEXT NOT NULL DEFAULT 'detected', -- detected | confirmed
+    source_base_path TEXT NOT NULL DEFAULT '',
+    source_base_url TEXT NOT NULL DEFAULT '',
+    output_format TEXT NOT NULL DEFAULT 'csv',
+    created_at TEXT NOT NULL,
+    confirmed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS lite_rows (
+    import_id INTEGER NOT NULL,
+    row_index INTEGER NOT NULL,
+    raw_json TEXT NOT NULL,                 -- original row values by original header
+    submission_id INTEGER,                  -- set once the file has been fetched/processed
+    extras_json TEXT NOT NULL DEFAULT '{}', -- values of columns kept as extra columns
+    source_location TEXT,                   -- where the file was fetched from
+    final_location TEXT,                    -- where the approved file was uploaded back to
+    upload_error TEXT,
+    fetched_at TEXT,
+    PRIMARY KEY (import_id, row_index)
+);
+
 CREATE INDEX IF NOT EXISTS idx_submissions_status ON submissions(status);
 CREATE INDEX IF NOT EXISTS idx_submissions_visibility ON submissions(visibility, status);
 CREATE INDEX IF NOT EXISTS idx_attempts_ip_created ON login_attempts(ip, created_at);

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Confirm lite import layout — SpeedOfSound{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Confirm import layout</h1>
+    <p class="page-sub"><strong>{{ rec.filename }}</strong> detected as <strong>{{ rec.detected_format|upper }}</strong> with {{ rec.total_rows }} row(s). Check the column mapping below — the exported DB keeps your original columns (plus any review fields you append), and unmapped columns are preserved exactly as-is.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin/lite">Lite import</a>
+  </div>
+</div>
+
+<form method="post" action="/admin/lite/{{ rec.id }}/confirm" class="form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <section class="card">
+    <h2 class="section-title">Columns</h2>
+    <p class="section-sub">Map each column to a standard field (or keep it as a preserved extra column), rename the export header if you like, and untick columns you don't want in the exported DB.</p>
+    <div class="table-wrap">
+    <table class="table lite-map-table">
+      <thead><tr><th style="width:56px">Keep</th><th>Original column</th><th>First row value</th><th style="width:24%">Maps to</th><th style="width:22%">Export header</th></tr></thead>
+      <tbody>
+        {% for col in layout.columns %}
+        <tr>
+          <td><input type="checkbox" name="include" value="{{ loop.index0 }}" {% if col.include %}checked{% endif %} title="Include in exported DB"></td>
+          <td><strong>{{ col.header }}</strong></td>
+          <td class="lite-sample muted" title="{{ sample[loop.index0] }}">{{ sample[loop.index0] }}</td>
+          <td>
+            <select name="map_field" aria-label="Map {{ col.header }} to">
+              <option value="" {% if not col.field %}selected{% endif %}>Keep as extra column</option>
+              {% for f, label in fields %}
+              <option value="{{ f }}" {% if col.field == f %}selected{% endif %}>{{ label }} ({{ f }})</option>
+              {% endfor %}
+            </select>
+          </td>
+          <td><input type="text" name="label" value="{{ col.label }}" maxlength="60"></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="field" style="margin-top:14px;">
+      <label>Append review fields on export</label>
+      <div class="check-grid">
+        {% for f in append_candidates %}
+        <label class="check"><input type="checkbox" name="append_field" value="{{ f }}" {% if f in layout.append_fields %}checked{% endif %}> {{ field_labels[f] }}</label>
+        {% endfor %}
+      </div>
+      <small>Only fields not already mapped above are appended.</small>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 class="section-title">Where the files live</h2>
+    <p class="section-sub">Locations recorded in the DB may be full URLs, absolute server paths, or relative paths. If they're relative, say what they're relative to:</p>
+    <div class="grid-2">
+      <div class="field">
+        <label for="lite_base_path">Files are in this server directory</label>
+        <input type="text" id="lite_base_path" name="source_base_path" value="{{ rec.source_base_path }}" placeholder="e.g. D:\submissions\sounds (blank = app data dir)">
+      </div>
+      <div class="field">
+        <label for="lite_base_url">…or under this URL</label>
+        <input type="text" id="lite_base_url" name="source_base_url" value="{{ rec.source_base_url }}" placeholder="https://host/sounds/">
+      </div>
+    </div>
+    <div class="field">
+      <label for="lite_outfmt">Export format</label>
+      <select id="lite_outfmt" name="output_format" style="max-width:220px;">
+        {% for f in formats %}<option value="{{ f }}" {% if rec.output_format == f %}selected{% endif %}>{{ f|upper }}</option>{% endfor %}
+      </select>
+    </div>
+    <p class="muted">Confirming fetches the first 5 files and sends them through the normal processing pass into the review queue.</p>
+    <button class="btn primary" type="submit">Confirm layout &amp; fetch first 5 files</button>
+  </section>
+</form>
+{% endblock %}

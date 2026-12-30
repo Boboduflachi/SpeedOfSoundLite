@@ -113,6 +113,13 @@ DEFAULTS: Dict[str, str] = {
     "intake_url_hosts": "sndup.net",   # comma-separated allowed link hosts
     "edit_tools_enabled": "true",      # manual trim/EQ/compression tools at approval
 
+    # Lite import (admin feeds in an external DB/spreadsheet of submissions;
+    # approved finals are uploaded back to the chosen destination)
+    "lite_upload_mode": "none",        # none | local | http
+    "lite_upload_local_path": "",      # destination directory (local mode)
+    "lite_upload_http_url": "",        # PUT endpoint URL (http mode); trailing '/' = directory base
+    "lite_upload_http_token": "",      # optional Bearer token for the upload endpoint
+
     # Remote-backend mode: another site's submission page posts jobs here.
     "remote_api_enabled": "false",
     "remote_api_token": "",            # bearer token for /api/jobs/*
@@ -403,6 +410,7 @@ def validate_settings(updates: Dict[str, str], current: Dict[str, str]) -> str:
         enum("output_format", {"mp3", "wav", "m4a", "aac", "ogg", "opus", "flac"}, "Output format"),
         enum("storage_backend", {"local", "s3"}, "Storage backend"),
         enum("spreadsheet_backend", {"csv", "xlsx", "sheets", "web"}, "Spreadsheet backend"),
+        enum("lite_upload_mode", {"none", "local", "http"}, "Lite upload mode"),
         enum("deployment_profile", {"full", "remote_backend", "batch", "custom"}, "Deployment profile"),
         num_range("loudness_lufs", -70, -5),
         num_range("true_peak_db", -20, 0),
@@ -442,7 +450,7 @@ def validate_settings(updates: Dict[str, str], current: Dict[str, str]) -> str:
         return "submissions_opens_at must be earlier than submissions_closes_at."
 
     # URL-shaped fields.
-    for key, label in (("site_base_url", "Site base URL"), ("s3_public_base_url", "S3 public base URL")):
+    for key, label in (("site_base_url", "Site base URL"), ("s3_public_base_url", "S3 public base URL"), ("lite_upload_http_url", "Lite upload HTTP URL")):
         if key in updates:
             value = str(updates.get(key, "")).strip()
             if value and not (value.startswith("https://") or value.startswith("http://")):
