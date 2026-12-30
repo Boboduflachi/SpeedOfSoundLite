@@ -652,7 +652,7 @@ def test_review_edit_tools_render(data_dir):
     assert edits["trim_end"] == 2.0
     assert edits["eq_high"] == 3.0
     assert edits["comp_enabled"] is True
-    assert abs(row["loudness_lufs"] - (-20.0)) < 3
+    assert abs(row["loudness_lufs"] - (-23.0)) < 3
 
 
 def test_old_database_migrates_new_columns(tmp_path, monkeypatch):

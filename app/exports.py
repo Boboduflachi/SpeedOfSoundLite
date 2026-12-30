@@ -244,13 +244,22 @@ def delete_layout(layout_id: int) -> None:
 # ---------------------------------------------------------------------------
 def filter_submissions(
     submissions: List[dict],
-    status: str = "",
+    status="",
     visibility: str = "",
     query: str = "",
 ) -> List[dict]:
+    """Filter by status (single value, comma-separated string, or an
+    iterable of values — empty means all statuses), visibility, and a
+    name/submitter/description substring query."""
+    if isinstance(status, (list, tuple, set)):
+        statuses = {str(v).strip() for v in status if str(v).strip()}
+    elif status:
+        statuses = {t.strip() for t in str(status).split(",") if t.strip()}
+    else:
+        statuses = set()
     out = []
     for s in submissions:
-        if status and s.get("status") != status:
+        if statuses and s.get("status") not in statuses:
             continue
         if visibility and s.get("visibility") != visibility:
             continue

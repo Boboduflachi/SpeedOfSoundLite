@@ -7,7 +7,9 @@ defines the defaults and the load/save helpers.
 from __future__ import annotations
 
 import datetime
+import json
 import os
+import re
 from typing import Dict
 
 from .database import get_conn
@@ -17,7 +19,7 @@ from .database import get_conn
 # ---------------------------------------------------------------------------
 DEFAULTS: Dict[str, str] = {
     # Audio pipeline
-    "loudness_lufs": "-20",        # perceived-loudness target (LUFS) — deliberately not too loud
+    "loudness_lufs": "-23",        # perceived-loudness target (LUFS) — quieter default; raise in Audio pipeline settings if too quiet
     "true_peak_db": "-1.5",        # true-peak ceiling (dBFS)
     "loudness_range": "11",        # loudness range for loudnorm
     "bitrate_kbps": "192",         # output bitrate
@@ -30,7 +32,7 @@ DEFAULTS: Dict[str, str] = {
     "backup_promote_on_delete": "false", # deleting an approved primary auto-promotes a backup
     "max_live_per_user": "10",          # max sounds waiting per viewer (processing/pending/backup); 0 = unlimited
     "max_upload_mb": "5",          # max raw upload size (a 10s clip fits easily)
-    "allowed_extensions": "mp3,wav,m4a,aac,ogg,flac,opus,webm,wma,aiff,m4b",
+    "allowed_extensions": "mp3",  # mp3 only by default; admin can allow more in settings
 
     # Storage backend: local | s3
     "storage_backend": "local",
@@ -54,6 +56,9 @@ DEFAULTS: Dict[str, str] = {
     # Which submission fields the live spreadsheet contains, in order
     # (comma-separated field keys; see the Exports field catalogue).
     "spreadsheet_columns": "id,name,submitter,description,visibility,status,error,file_url,duration_seconds,loudness_lufs,created_at,reviewed_at",
+    # Admin-defined extra spreadsheet columns (JSON list of {key,label,template});
+    # templates use {field} placeholders from the standard field catalogue.
+    "spreadsheet_custom_fields": "",
     "gsheet_id": "",
     "gsheet_sa_path": "",          # service-account JSON path
 
@@ -62,9 +67,10 @@ DEFAULTS: Dict[str, str] = {
     # URLs) instead of whatever Host the current request arrived on — set
     # this when running behind a proxy. Blank = derive from the request.
     "site_base_url": "",
+    "show_header_branding": "true",  # compact site name in the public header; off = nav only
 
     # Bot-ready index of approved sounds
-    "bot_index_enabled": "true",
+    "bot_index_enabled": "false",
     "bot_index_path": "bot_index/sounds.json",
 
     # Export / ZIP bundles
@@ -101,9 +107,9 @@ DEFAULTS: Dict[str, str] = {
     "module_review": "true",           # admin review queue + web approve/reject
     "module_exports": "true",          # exports page (DB files / ZIP bundles / layouts)
     "module_spreadsheet": "true",      # spreadsheet recording sync
-    "module_bot_index": "true",        # Twitch bot index generation
-    "intake_upload_enabled": "true",   # direct file uploads
-    "intake_url_enabled": "false",     # pasted audio links (e.g. sndup.net)
+    "module_bot_index": "false",       # Twitch bot index generation (off by default)
+    "intake_upload_enabled": "true",   # direct file uploads (on by default)
+    "intake_url_enabled": "true",      # pasted audio links (e.g. sndup.net) (on by default)
     "intake_url_hosts": "sndup.net",   # comma-separated allowed link hosts
     "edit_tools_enabled": "true",      # manual trim/EQ/compression tools at approval
 
@@ -147,9 +153,9 @@ PROFILE_PRESETS: Dict[str, Dict[str, str]] = {
         "module_review": "true",
         "module_exports": "true",
         "module_spreadsheet": "true",
-        "module_bot_index": "true",
+        "module_bot_index": "false",
         "intake_upload_enabled": "true",
-        "intake_url_enabled": "false",
+        "intake_url_enabled": "true",
         "edit_tools_enabled": "true",
         "remote_api_enabled": "false",
     },
@@ -450,14 +456,52 @@ def validate_settings(updates: Dict[str, str], current: Dict[str, str]) -> str:
         ):
             return "Remote callback URL must be https:// (signed webhooks leave this server) — http:// is only allowed for localhost."
 
-    # Spreadsheet column list must use known fields.
+    # Spreadsheet custom-field definitions (JSON list). Validated here so
+    # a hand-posted settings save cannot store a corrupt definition set.
+    if "spreadsheet_custom_fields" in updates:
+        raw_defs = str(updates.get("spreadsheet_custom_fields") or "").strip()
+        try:
+            defs = json.loads(raw_defs or "[]")
+        except (json.JSONDecodeError, TypeError):
+            return "spreadsheet_custom_fields must be valid JSON."
+        if not isinstance(defs, list) or len(defs) > 50:
+            return "spreadsheet_custom_fields must be a list of at most 50 fields."
+        seen_keys = set()
+        for defn in defs:
+            if not isinstance(defn, dict):
+                return "spreadsheet_custom_fields entries must be objects with key/label/template."
+            ckey = str(defn.get("key") or "").strip()
+            clabel = str(defn.get("label") or "").strip()
+            ctemplate = str(defn.get("template") or "")
+            if not re.fullmatch(r"custom_[A-Za-z0-9_-]+", ckey):
+                return f"spreadsheet_custom_fields has an invalid field key: {ckey!r}."
+            if ckey in seen_keys:
+                return f"spreadsheet_custom_fields duplicates field {ckey!r}."
+            seen_keys.add(ckey)
+            if not clabel or len(clabel) > 60:
+                return "spreadsheet_custom_fields labels must be 1-60 characters."
+            if len(ctemplate) > 500:
+                return "spreadsheet_custom_fields templates must be at most 500 characters."
+
+    # Spreadsheet column list must use known fields (standard catalogue
+    # plus any admin-defined custom fields).
     if "spreadsheet_columns" in updates:
         from .exports import FIELD_NAMES  # deferred: exports imports config
 
+        custom_keys = set()
+        try:
+            _defs = json.loads(str(merged.get("spreadsheet_custom_fields") or "[]"))
+        except (json.JSONDecodeError, TypeError):
+            _defs = []
+        if isinstance(_defs, list):
+            for _defn in _defs:
+                if isinstance(_defn, dict) and str(_defn.get("key") or "").strip():
+                    custom_keys.add(str(_defn.get("key")).strip())
+        allowed_fields = set(FIELD_NAMES) | custom_keys
         tokens = [t.strip() for t in str(updates.get("spreadsheet_columns", "")).split(",") if t.strip()]
         if not tokens:
             return "spreadsheet_columns needs at least one field."
-        unknown = [t for t in tokens if t not in FIELD_NAMES]
+        unknown = [t for t in tokens if t not in allowed_fields]
         if unknown:
             return f"spreadsheet_columns has unknown field(s): {', '.join(unknown)}."
         if len(set(tokens)) != len(tokens):
@@ -470,28 +514,14 @@ def validate_settings(updates: Dict[str, str], current: Dict[str, str]) -> str:
     if relevant("storage_backend", "s3_bucket") and str(merged.get("storage_backend", "")).strip().lower() == "s3":
         if not str(merged.get("s3_bucket", "")).strip():
             return "S3 storage is selected but no S3 bucket is set (s3_bucket)."
-    # Switching *into* Twitch OAuth without credentials would strand
-    # viewers at a broken sign-in, so refuse that transition. When OAuth
-    # is already the stored mode (e.g. the shipped default on a fresh
-    # install), unrelated saves must not be blocked — the settings
-    # handler warns instead.
-    _current = dict(DEFAULTS)
-    _current.update(current or {})
-    if (str(merged.get("auth_mode", "")).strip().lower() == "twitch_oauth"
-            and str(_current.get("auth_mode", "")).strip().lower() != "twitch_oauth"
-            and (not str(merged.get("twitch_client_id", "")).strip()
-                 or not str(merged.get("twitch_client_secret", "")).strip())):
-        return "Twitch OAuth sign-in needs a Client ID and Secret — add them above first, or choose a different identity mode."
+    # Twitch credential completeness is deliberately NOT validated here:
+    # missing Client ID/Secret must never block an admin settings save
+    # (admin auth is separate from Twitch). The settings handler shows a
+    # warning flash instead, and Twitch sign-in stays inert until the
+    # credentials are added.
     if relevant("spreadsheet_backend", "gsheet_id") and str(merged.get("spreadsheet_backend", "")).strip().lower() == "sheets":
         if not str(merged.get("gsheet_id", "")).strip():
             return "Google Sheets is selected but no spreadsheet ID is set (gsheet_id)."
-    if relevant("twitch_auth_required", "auth_mode", "twitch_client_id", "twitch_client_secret"):
-        needs_twitch = on("twitch_auth_required") or str(merged.get("auth_mode", "")).strip().lower() == "twitch_oauth"
-        if needs_twitch and (
-            not str(merged.get("twitch_client_id", "")).strip()
-            or not str(merged.get("twitch_client_secret", "")).strip()
-        ):
-            return "Twitch sign-in is required but the Twitch client ID/secret are not both set — submissions would be blocked for everyone."
     if relevant("auth_mode", "trusted_assertion_secret"):
         if str(merged.get("auth_mode", "")).strip().lower() == "trusted_assertion" and not str(
             merged.get("trusted_assertion_secret", "")

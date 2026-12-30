@@ -529,7 +529,7 @@ def test_s3_secret_field_masked(data_dir):
 
     with TestClient(app, follow_redirects=False) as client:
         _admin_login(client)
-        page = client.get("/admin/settings")
+        page = client.get("/admin/settings?section=storage")
         assert 'type="password" id="s3_secret_key"' in page.text
 
 
@@ -821,7 +821,7 @@ def test_assertion_timestamp_canonicalization():
 # ---------------------------------------------------------------------------
 # #17 web upload bounded at configured max (not 32 MB)
 # ---------------------------------------------------------------------------
-def test_web_upload_oversized_rejected_with_original_kept(data_dir):
+def test_web_upload_oversized_rejected_without_recording(data_dir):
     from fastapi.testclient import TestClient
 
     from app.config import set_settings
@@ -836,6 +836,7 @@ def test_web_upload_oversized_rejected_with_original_kept(data_dir):
         }, files={"file": ("big.mp3", tone_bytes(seconds=3), "audio/mpeg")})
         assert resp.status_code == 200
         assert "too large" in resp.text.lower()
-    row = wait_for_status("big-one", want=("error",))
-    assert row["status"] == "error"
-    assert row["original_key"]  # retained for admin inspection/retry
+        assert "nothing was submitted" in resp.text.lower()
+    # Rejected upfront: no error row, no stored original.
+    from app.processing import get_submissions
+    assert all(r["name"] != "big-one" for r in get_submissions())

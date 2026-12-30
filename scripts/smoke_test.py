@@ -29,7 +29,10 @@ from app.config import set_settings  # noqa: E402
 from app.database import init_db  # noqa: E402
 
 init_db()
-set_settings({"auth_mode": "typed", "twitch_auth_required": "false"})
+# Shipped defaults are link-first (uploads off); the smoke test exercises
+# the upload pipeline, so opt into it explicitly.
+set_settings({"auth_mode": "typed", "twitch_auth_required": "false",
+              "intake_upload_enabled": "true", "intake_url_enabled": "false"})
 
 
 def csrf_from(html: str) -> str:

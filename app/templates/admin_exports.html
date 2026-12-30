@@ -49,15 +49,16 @@
     </div>
     <div class="grid-3">
       <div class="field">
-        <label for="gen_status">Status filter</label>
-        <select id="gen_status" name="status">
-          <option value="approved" selected>Approved only (default)</option>
-          <option value="">All statuses</option>
-          <option value="processing">Processing</option>
-          <option value="pending">Pending</option>
-          <option value="rejected">Rejected</option>
-          <option value="error">Error</option>
-        </select>
+      <div class="field">
+        <label>Status filter <span class="tip" tabindex="0" data-tip="Tick one or more statuses to include. No boxes ticked exports all statuses." aria-label="About status filter: tick statuses to include; none ticked means all statuses.">?</span></label>
+        <input type="hidden" name="status_form" value="1">
+        <div class="check-grid" id="gen-status-boxes">
+          {% for st in export_statuses %}
+          <label class="check"><input type="checkbox" name="status" value="{{ st }}" {% if st == 'approved' %}checked{% endif %}> {{ st }}</label>
+          {% endfor %}
+        </div>
+        <small>None ticked = all statuses.</small>
+      </div>
       </div>
       <div class="field">
         <label for="gen_vis">Visibility filter</label>
@@ -72,7 +73,7 @@
         <input type="text" id="gen_q" name="q" placeholder="optional">
       </div>
     </div>
-    <p class="notice-bar" id="gen-status-warn" hidden>Heads up: this selection includes sounds that are <strong>not approved</strong> (pending, rejected, processing or errored). Their rows — and files, in a ZIP — will be included exactly as chosen.</p>
+    <p class="notice-bar" id="gen-status-warn" hidden>Heads up: this selection includes sounds that are <strong>not approved</strong> (pending, rejected, processing, backup or errored). Their rows — and files, in a ZIP — will be included exactly as chosen.</p>
     <button class="btn primary" type="submit">Generate &amp; download</button>
   </form>
 </section>
@@ -125,15 +126,16 @@
         <small>Where audio files live inside the ZIP, relative to the DB file.</small>
       </div>
       <div class="field">
-        <label for="zip_status">Status filter</label>
-        <select id="zip_status" name="status">
-          <option value="approved" selected>Approved only (default)</option>
-          <option value="">All statuses</option>
-          <option value="processing">Processing</option>
-          <option value="pending">Pending</option>
-          <option value="rejected">Rejected</option>
-          <option value="error">Error</option>
-        </select>
+      <div class="field">
+        <label>Status filter <span class="tip" tabindex="0" data-tip="Tick one or more statuses to include. No boxes ticked exports all statuses." aria-label="About status filter: tick statuses to include; none ticked means all statuses.">?</span></label>
+        <input type="hidden" name="status_form" value="1">
+        <div class="check-grid" id="zip-status-boxes">
+          {% for st in export_statuses %}
+          <label class="check"><input type="checkbox" name="status" value="{{ st }}" {% if st == 'approved' %}checked{% endif %}> {{ st }}</label>
+          {% endfor %}
+        </div>
+        <small>None ticked = all statuses.</small>
+      </div>
       </div>
     </div>
     <div class="grid-3">
@@ -150,7 +152,7 @@
         <input type="text" id="zip_q" name="q" placeholder="optional">
       </div>
     </div>
-    <p class="notice-bar" id="zip-status-warn" hidden>Heads up: this selection includes sounds that are <strong>not approved</strong> (pending, rejected, processing or errored). Their rows and files will be included exactly as chosen.</p>
+    <p class="notice-bar" id="zip-status-warn" hidden>Heads up: this selection includes sounds that are <strong>not approved</strong> (pending, rejected, processing, backup or errored). Their rows and files will be included exactly as chosen.</p>
     <button class="btn primary" type="submit">Create ZIP &amp; download</button>
   </form>
 </section>
@@ -235,13 +237,18 @@
 
 <script>
 (function () {
-  var pairs = [["gen_status", "gen-status-warn"], ["zip_status", "zip-status-warn"]];
+  var pairs = [["gen-status-boxes", "gen-status-warn"], ["zip-status-boxes", "zip-status-warn"]];
   pairs.forEach(function (pair) {
-    var sel = document.getElementById(pair[0]);
+    var box = document.getElementById(pair[0]);
     var warn = document.getElementById(pair[1]);
-    if (!sel || !warn) return;
-    function update() { warn.hidden = (sel.value === "approved"); }
-    sel.addEventListener("change", update);
+    if (!box || !warn) return;
+    function update() {
+      var vals = Array.prototype.map.call(
+        box.querySelectorAll('input[type="checkbox"]:checked'),
+        function (b) { return b.value; });
+      warn.hidden = (vals.length === 1 && vals[0] === "approved");
+    }
+    box.addEventListener("change", update);
     update();
   });
 })();

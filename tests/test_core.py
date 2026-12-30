@@ -298,9 +298,14 @@ def test_end_to_end_flow(data_dir):
 def test_default_loudness_is_quieter():
     from app.config import DEFAULTS
 
-    assert DEFAULTS["loudness_lufs"] == "-20"
+    assert DEFAULTS["loudness_lufs"] == "-23"  # quieter shipped default
     assert DEFAULTS["citb_enabled"] == "false"
     assert DEFAULTS["twitch_auth_required"] == "true"  # Twitch OAuth is the shipped default
+    assert DEFAULTS["intake_url_enabled"] == "true"   # pasted links on by default
+    assert DEFAULTS["intake_upload_enabled"] == "true"   # direct uploads on by default
+    assert DEFAULTS["show_header_branding"] == "true"
+    assert DEFAULTS["allowed_extensions"] == "mp3"  # mp3-only input by default
+    assert DEFAULTS["module_bot_index"] == "false"  # bot index generation off by default
 
 
 def _submit_sound(client, name, submitter="twitchfan", extra=None):

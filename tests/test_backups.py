@@ -251,14 +251,14 @@ def test_faq_closed_section_gone_and_discord_conditional(data_dir):
 # Final decisions: OAuth default + guard, backups toggle, promote-on-delete,
 # identity is the Twitch username on every surface
 # ---------------------------------------------------------------------------
-def test_twitch_oauth_is_the_default_with_credentials_guard(data_dir):
+def test_twitch_oauth_is_the_default_without_credentials_guard(data_dir):
     from app.config import DEFAULTS, get_all, validate_settings
 
     assert DEFAULTS["auth_mode"] == "twitch_oauth"
     assert DEFAULTS["twitch_auth_required"] == "true"
     current = get_all()  # conftest seeds typed mode + no Twitch creds
-    problem = validate_settings({"auth_mode": "twitch_oauth"}, current)
-    assert problem and "Client ID" in problem
+    # Missing credentials are warning-only, never a validation block.
+    assert validate_settings({"auth_mode": "twitch_oauth"}, current) == ""
     assert validate_settings(
         {"auth_mode": "twitch_oauth", "twitch_client_id": "cid",
          "twitch_client_secret": "sec"}, current) == ""
@@ -363,7 +363,7 @@ def test_submit_page_shows_form_with_inline_signin(data_dir):
 
     secret = "page-secret"
     set_settings({"auth_mode": "twitch_oauth", "twitch_client_secret": secret,
-                  "submissions_open": "true"})
+                  "twitch_auth_required": "true", "submissions_open": "true"})
     with TestClient(app, follow_redirects=False) as client:
         page = client.get("/submit")
         assert page.status_code == 200
@@ -372,9 +372,11 @@ def test_submit_page_shows_form_with_inline_signin(data_dir):
         assert 'name="submitter"' in body
         assert 'name="file"' in body or 'type="file"' in body
         assert "Submit sound" in body
-        # …with the inline sign-in prompt.
+        # …with the sign-in button at the bottom of the form (no top card).
         assert "/auth/twitch/login" in body
         assert "Sign in with Twitch" in body
+        assert "Fill in the form below freely" not in body
+        assert body.index("/auth/twitch/login") > body.index('name="description"')
 
         # Submitting while signed out is refused, with guidance back.
         resp = client.post("/submit", data={
@@ -383,8 +385,25 @@ def test_submit_page_shows_form_with_inline_signin(data_dir):
             files={"file": ("a.mp3", tone_bytes(seconds=1), "audio/mpeg")})
         assert "Please sign in with Twitch" in resp.text
 
+        # Require off: no button and no gate, even in OAuth mode (uploads testable).
+        set_settings({"twitch_auth_required": "false"})
+        assert "/auth/twitch/login" not in client.get("/submit").text
+
         # Signed in: prompt gone, identity chip shown.
         client.cookies.set("soundtst_twitch_user", cookie_value("ViewerOne", secret))
         body = client.get("/submit").text
         assert "Submitting as <strong>" in body and "viewerone" in body
         assert "/auth/twitch/login" not in body
+
+
+def test_header_branding_toggle(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.config import set_settings
+    from app.main import app
+
+    set_settings({"show_header_branding": "true"})
+    with TestClient(app, follow_redirects=False) as client:
+        assert 'class="brand"' in client.get("/submit").text
+        set_settings({"show_header_branding": "false"})
+        assert 'class="brand"' not in client.get("/submit").text

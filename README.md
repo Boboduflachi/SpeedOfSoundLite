@@ -8,7 +8,7 @@ recording, and packaging each clip — work that was previously done by hand,
 clip by clip.
 
 - **Automated:** duration and decode checks, two-pass loudness normalization
-  (default **-20 LUFS**), verification of the output, and
+  (default **-23 LUFS**), verification of the output, and
   spreadsheet/index/export generation. A file with encoding/decode errors is
   **not simply rejected** — the pipeline attempts to repair it by transcoding
   it to the target format and re-verifying the result; repaired clips continue
@@ -23,7 +23,7 @@ clip by clip.
 | **Submission page** | Built in — **or switched off, with your own site's page in front** |
 | **Inputs** | File upload · pasted audio link · `POST /api/jobs` · CLI batch files · **optional** Discord DM |
 | **Outputs** | Bot JSON index · spreadsheet (CSV/XLSX/Sheets/web) · CSV/XLSX/JSON/TSV + ZIP · finished file back via API — **layouts, columns, and paths fully configurable to match your database** |
-| **Configuration** | **75 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
+| **Configuration** | **76 runtime settings** · 3 deployment profiles · 10 module toggles — no code changes |
 
 > **Switching storage backends is safe.** New files use the selected backend
 > (Local or S3-compatible), and files stored earlier stay reachable — every
@@ -138,7 +138,7 @@ Every submission, however it arrives, runs the same automated pipeline:
 2. **Probe duration** — rejects anything over the max (default **10s**)
 3. **Decode test** — fully plays the file back; corruption is caught here
 4. **Normalize (and repair)** — two-pass loudness to target (default
-   **-20 LUFS**, true-peak ceiling **-1.5 dBFS**), encoded to the output
+   **-23 LUFS**, true-peak ceiling **-1.5 dBFS**), encoded to the output
    format (default MP3, 192 kbps, 44.1 kHz, stereo). If the decode test
    failed, this step is also the repair attempt: the file is transcoded into
    the target format anyway and then re-verified. Repaired clips continue to
@@ -158,13 +158,20 @@ Every submission, however it arrives, runs the same automated pipeline:
 | `backup` | Held backup sound — processed, but outside the review queue until promoted (each user has one primary sound; extras are held as backups) |
 | `error` | Failed validation or processing — including files that could not be repaired; the error field says why. The original upload is kept, so the admin can download it or retry processing after fixing a setting |
 
-**Review is a listen-and-click job.** The admin plays the clip in the browser,
-assigns the final trigger word (`!name` public, `#name` owner-only), and can
-first fix it with non-destructive edit tools — trim, silence trim, 3-band EQ,
-compression, peak limiter, fades, loudness fine-tune with a live level meter.
-The original upload is preserved; approving renders *original + edits* with
-loudness normalization always last, so edits never fight the loudness target —
-on either storage backend. (Rejection reasons are shown back to the submitter.)
+**Review is a listen-and-click job.** The queue shows one submission at a
+time, full-width, with Previous/Next arrows to move through it (unfinished
+cards keep their edits when you arrow away and back). The admin plays the
+clip in the browser, assigns the final trigger word (`!name` public,
+`#name` owner-only), and can first fix it with non-destructive edit tools:
+a waveform trimmer (drag the edges, or stop playback and cut at the
+playhead), silence trim, 3-band EQ plus high/low-pass filters, compression,
+peak limiter, noise reduction, noise gate, fades, speed, and loudness
+fine-tune with a live level meter. The original upload is preserved;
+approving renders *original + edits* with loudness normalization always
+last, so edits never fight the loudness target — on either storage backend.
+(Rejection reasons are shown back to the submitter.) An approved sound can
+be sent back from **All submissions** (*Send back to review*) to re-enter
+the queue for re-editing; the spreadsheet and bot index resync to match.
 
 Viewers suggest a name and a `!`/`#` visibility; the admin's word is final.
 The web form also offers a **Twitch sign-in** requirement (when enabled) —
@@ -219,15 +226,15 @@ additional way in if you want one — site/API submissions never depend on it.
 
 ## Configuration
 
-**75 settings, all runtime admin settings** (Settings → `/admin/settings`,
+**76 settings, all runtime admin settings** (Settings → `/admin/settings`,
 stored in the database, applied immediately — no redeploys, no config files):
 
 | Panel | What it controls |
 |---|---|
-| **Audio pipeline** | Loudness target, true-peak ceiling, loudness range, output format/bitrate/sample rate/channels, max clip length, upload size cap, allowed input types |
+| **Audio pipeline** | Loudness target, true-peak ceiling, loudness range, output format/bitrate/sample rate/channels, max clip length, upload size cap, allowed input types (MP3 only by default — allow more here) |
 | **File storage** | Local directory or S3-compatible bucket (bucket, endpoint, region, keys, public base URL). Switching is non-destructive: reads fall back to the other backend, so old files stay reachable |
 | **Spreadsheet** | Backend: CSV, XLSX, Google Sheets, or web table — plus paths/IDs and which columns appear, in which order (`spreadsheet_columns`) |
-| **Bot index** | Output path for the approved-sounds JSON index (on/off is the Deployment module toggle) |
+| **Bot index** | Output path for the approved-sounds JSON index (off by default; on/off is the Deployment module toggle) |
 | **Submissions & limits** | Seasonal open/close switch and **UTC** datetimes, Twitch sign-in requirement and OAuth credentials, public site base URL for generated links |
 | **Discord bot** | Bot API on/off, tokens, per-user cooldown and pending caps, admin-command toggle and allowlist |
 | **Deployment profile & modules** | Profile preset plus 10 individual module toggles (below) |
@@ -235,7 +242,7 @@ stored in the database, applied immediately — no redeploys, no config files):
 | **Exports / ZIP** | ZIP extract directory, ZIP audio subdirectory, DB file name, export directory |
 | **Security** | Session lifetime, login attempt limits, lockout duration, password change |
 
-Defaults worth knowing: **-20 LUFS** target, **-1.5 dBFS** true peak, loudness
+Defaults worth knowing: **-23 LUFS** target, **-1.5 dBFS** true peak, loudness
 range **11**, MP3 **192 kbps / 44.1 kHz / stereo**, max **10s** per clip,
 **5 MB** upload cap, sound names up to **20** characters, spreadsheet = CSV, bot index **on**, submissions **open**,
 **Twitch OAuth sign-in on** (disable in Settings), one sound per viewer with backups **on** (max 10 sounds waiting per viewer), URL intake **off** (allowlist default
@@ -409,7 +416,9 @@ tearing it down.
 ## URL intake
 
 Viewers who already hosted a clip on sndup.net (etc.) can paste the link
-instead of uploading. Enable *Intake: pasted audio links* in settings; the
+instead of uploading. Both pasted links and direct file uploads are enabled
+by default (flip *Intake: pasted audio links* / *Intake: direct file
+uploads* under Settings → Submissions & limits); the
 link is downloaded immediately and then processed like any upload:
 
 - **HTTPS only**, no embedded credentials
@@ -517,7 +526,7 @@ app/
   exports.py       export formats, custom layouts, filters, ZIP bundles
   indexing.py      bot-ready JSON index generation
   auth.py          password hashing, sessions, CSRF, rate limiting
-  config.py        settings defaults (75) + deployment profiles/modules
+  config.py        settings defaults (76) + deployment profiles/modules
   database.py      SQLite schema and helpers
   templates/       Jinja2 UI
   static/          CSS

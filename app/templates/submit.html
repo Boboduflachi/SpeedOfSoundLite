@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Submit a sound</h1>
-    <p class="page-sub">{% if intake_upload_enabled and intake_url_enabled %}Upload a clip or paste a link to one{% elif intake_url_enabled %}Paste a link to your clip{% else %}Upload a clip{% endif %} up to {{ settings.max_duration_seconds }} seconds (max {{ settings.max_upload_mb }} MB). It will be checked, volume-matched and play-tested automatically, then reviewed before it goes live.</p>
+    <p class="page-sub">{% if intake_upload_enabled and intake_url_enabled %}Paste a link or upload a clip{% elif intake_url_enabled %}Paste a link to your clip{% else %}Upload a clip{% endif %} — up to {{ settings.max_duration_seconds }}s, max {{ settings.max_upload_mb }} MB.</p>
   </div>
 </div>
 
@@ -33,15 +33,6 @@
   </div>
 {% endif %}
 
-{% if twitch_required and not twitch_user %}
-<section class="card signin-card">
-  <p class="muted" style="margin:0 0 12px;">Fill in the form below freely — you'll just
-  need to sign in with Twitch before it can be sent, so submissions are tied to a
-  real viewer identity. Signing in only asks Twitch who you are; nothing is posted
-  on your behalf.</p>
-  <a class="btn primary" href="/auth/twitch/login">Sign in with Twitch</a>
-</section>
-{% endif %}
 {% if not public_form_enabled %}
 <section class="card signin-card">
   <h2>Submissions are handled elsewhere</h2>
@@ -77,8 +68,8 @@
     </label>
     <input type="text" id="submitter" name="submitter" required maxlength="40" value="{{ twitch_user or '' }}"
            placeholder="e.g. streamer_fan">
-    {% if twitch_user %}<small>Linked to your Twitch sign-in above.</small>
-    {% elif twitch_required %}<small>Sign in above first — your submission will be tied to that Twitch account.</small>{% endif %}
+    {% if twitch_user %}<small>Linked to your Twitch sign-in.</small>
+    {% elif twitch_required %}<small>Sign in with Twitch at the bottom of the form before submitting.</small>{% endif %}
   </div>
 
   <div class="field">
@@ -109,44 +100,45 @@
     {% if intake_upload_enabled and intake_url_enabled %}
     <div class="choice-row" role="radiogroup" aria-label="How to provide your sound">
       <label class="choice-card">
-        <input type="radio" name="intake_method" value="upload" checked>
+        <input type="radio" name="intake_method" value="upload">
         <span>Upload a file</span>
       </label>
       <label class="choice-card">
-        <input type="radio" name="intake_method" value="url">
+        <input type="radio" name="intake_method" value="url" checked>
         <span>Paste a link</span>
       </label>
     </div>
 
-    <div class="intake-panel" id="panel-upload">
+    <div class="intake-panel" id="panel-upload" hidden>
       <label for="file">Sound file</label>
       <input type="file" id="file" name="file"
              accept=".{{ settings.allowed_extensions | replace(' ', '') | replace(',', ',.') }}">
-      <small>Audio only ({{ settings.allowed_extensions | replace(',', ', ') }}), up to {{ settings.max_upload_mb }} MB. Clips longer than {{ settings.max_duration_seconds }} seconds are rejected.</small>
+      <small>Audio only ({{ settings.allowed_extensions | replace(',', ', ') }}), up to {{ settings.max_upload_mb }} MB.</small>
     </div>
 
-    <div class="intake-panel" id="panel-url" hidden>
+    <div class="intake-panel" id="panel-url">
       <label for="audio_url">Link to your sound</label>
       <input type="url" id="audio_url" name="audio_url" maxlength="500"
              placeholder="https://sndup.net/…">
-      <small>Already uploaded your clip somewhere (e.g. sndup.net)? Paste the link here — we download it straight away and process it the same way. Only links from allowed hosts are accepted; an <code>http://</code> sndup link is fine, it's upgraded automatically.</small>
+      <small>Only links from allowed hosts are accepted.</small>
     </div>
     {% elif intake_url_enabled %}
     <label for="audio_url">Link to your sound</label>
     <input type="url" id="audio_url" name="audio_url" maxlength="500" required
            placeholder="https://sndup.net/…">
-    <small>Paste the link from where you uploaded your clip (e.g. sndup.net) — we download it straight away and process it the same way. Only links from allowed hosts are accepted; an <code>http://</code> sndup link is fine, it's upgraded automatically.</small>
+    <small>Only links from allowed hosts are accepted.</small>
     {% else %}
     <label for="file">Sound file</label>
     <input type="file" id="file" name="file" required
            accept=".{{ settings.allowed_extensions | replace(' ', '') | replace(',', ',.') }}">
-    <small>Audio only ({{ settings.allowed_extensions | replace(',', ', ') }}), up to {{ settings.max_upload_mb }} MB. Clips longer than {{ settings.max_duration_seconds }} seconds are rejected.</small>
+    <small>Audio only ({{ settings.allowed_extensions | replace(',', ', ') }}), up to {{ settings.max_upload_mb }} MB.</small>
     {% endif %}
   </fieldset>
 
   {% if twitch_user %}
-  <p class="muted" style="margin:0 0 14px;">Submitting as <strong>{{ twitch_user }}</strong> (via Twitch) ·
-    <a href="/auth/twitch/logout">sign out</a></p>
+  <p class="muted submit-identity">Submitting as <strong>{{ twitch_user }}</strong> · <a href="/auth/twitch/logout">sign out</a></p>
+  {% elif twitch_required %}
+  <div class="submit-auth"><a class="btn" href="/auth/twitch/login">Sign in with Twitch</a> <span class="muted">Required to submit.</span></div>
   {% endif %}
 
   <div class="submit-actions">

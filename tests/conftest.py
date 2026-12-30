@@ -24,6 +24,14 @@ def data_dir(tmp_path, monkeypatch):
         "auth_mode": "typed",
         "twitch_auth_required": "false",
         "backups_enabled": "false",
+        # Shipped defaults now have both intakes on; legacy tests pin the
+        # upload-only path explicitly.
+        "intake_upload_enabled": "true",
+        "intake_url_enabled": "false",
+        # Shipped defaults now have bot-index generation off and mp3-only
+        # input; legacy tests opt back in explicitly.
+        "module_bot_index": "true",
+        "allowed_extensions": "mp3,wav,m4a,aac,ogg,flac,opus,webm,wma,aiff,m4b",
     })
     return tmp_path / "data"
 

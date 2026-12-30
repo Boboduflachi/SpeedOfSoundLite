@@ -70,13 +70,18 @@ def _sync_row(**kw):
 def test_effective_modules_matrix():
     from app.config import effective_modules
 
-    # Defaults: public form/review/exports/spreadsheet/bot index on,
-    # URL intake + remote + discord off.
+    # Defaults: public form/review/exports/spreadsheet on, bot index off,
+    # both intakes (uploads + pasted links) on, remote + discord off.
+    from app.config import DEFAULTS
+
     m = effective_modules({})
     assert m["module_public_form"] and m["module_review"] and m["module_exports"]
-    assert m["module_spreadsheet"] and m["module_bot_index"]
-    assert not m["intake_url_enabled"] and not m["remote_api_enabled"]
+    assert m["module_spreadsheet"] and not m["module_bot_index"]
+    assert m["intake_url_enabled"] and not m["remote_api_enabled"]
     assert not m["discord_bot_enabled"] and m["intake_upload_enabled"]
+    assert DEFAULTS["intake_url_enabled"] == "true"
+    assert DEFAULTS["intake_upload_enabled"] == "true"
+    assert DEFAULTS["show_header_branding"] == "true"
 
     # The legacy bot_index_enabled no longer gates the module (single
     # switch now), in both directions.
@@ -136,9 +141,9 @@ def test_profile_preset_wins_over_toggles_in_same_save(data_dir):
     ({"remote_api_enabled": "true", "remote_api_token": ""}, "token"),
     ({"remote_api_enabled": "true", "remote_api_token": "t"}, ""),
     ({"discord_bot_enabled": "true", "discord_api_token": ""}, "token"),
-    ({"auth_mode": "twitch_oauth", "twitch_client_id": "", "twitch_client_secret": "s"}, "Twitch"),
+    ({"auth_mode": "twitch_oauth", "twitch_client_id": "", "twitch_client_secret": "s"}, ""),
     ({"auth_mode": "twitch_oauth", "twitch_client_id": "i", "twitch_client_secret": "s"}, ""),
-    ({"twitch_auth_required": "true", "twitch_client_id": "i", "twitch_client_secret": ""}, "Twitch"),
+    ({"twitch_auth_required": "true", "twitch_client_id": "i", "twitch_client_secret": ""}, ""),
     ({"auth_mode": "trusted_assertion", "trusted_assertion_secret": ""}, "assertion"),
     ({"auth_mode": "trusted_assertion", "trusted_assertion_secret": "s"}, ""),
     ({"intake_url_enabled": "true", "intake_url_hosts": ""}, "allowed hosts"),
@@ -569,7 +574,7 @@ def test_web_identity_matrix(data_dir, auth_mode, required, signed_in):
     secret = "test-oauth-secret"
     set_settings({"auth_mode": auth_mode, "twitch_auth_required": required,
                   "twitch_client_id": "cid", "twitch_client_secret": secret})
-    gated = required == "true" or auth_mode == "twitch_oauth"
+    gated = required == "true"  # auth_mode alone never gates; Require is the gate
     # Names are slugified (lowercased) on submission; keep the probe name
     # slug-safe so wait_for_status can find the row.
     probe = f"idm-{auth_mode}-{required}-{'signedin' if signed_in else 'anon'}"
@@ -594,7 +599,7 @@ def test_web_identity_matrix(data_dir, auth_mode, required, signed_in):
         resp = _submit_web(client, probe, submitter="typed-name")
         assert "processing" in resp.text
         row = wait_for_status(probe)
-        if signed_in and gated:
+        if signed_in:
             # Signed-in account is authoritative (logins are lowercased).
             assert row["submitter"].lower() == "viewerone"
 
@@ -1222,6 +1227,9 @@ def test_settings_roundtrip_flips(data_dir):
         resp = save(deployment_profile="full")
         assert get_setting("deployment_profile") == "full"
         assert get_setting("module_public_form") == "true"
+        # The full preset enables both intakes; pin upload-only here for
+        # this web-submit check.
+        resp = save(intake_upload_enabled="true", intake_url_enabled="false")
         resp = _submit_web(client, "flip-back")
         assert "processing" in resp.text
         wait_for_status("flip-back")

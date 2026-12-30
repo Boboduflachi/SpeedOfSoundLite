@@ -1,27 +1,22 @@
 {% extends "base.html" %}
-{% block title %}Admin — SpeedOfSound{% endblock %}
+{% block title %}{{ 'All submissions' if admin_view == 'all' else 'Review queue' }} — Admin{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Admin dashboard</h1>
-    <p class="page-sub">Listen to each clip, then approve or reject it. Everything else — checking, loudness, conversion, errors — has already been handled automatically.</p>
-  </div>
-  <div class="page-actions">
-    {% if modules.module_exports %}<a class="btn" href="/admin/exports">Exports</a>{% endif %}
-    {% if modules.module_spreadsheet %}<a class="btn" href="/admin/spreadsheet">Spreadsheet</a>{% endif %}
-    <a class="btn" href="/admin/settings">Settings</a>
+    <h1>{{ 'All submissions' if admin_view == 'all' else 'Review queue' }}</h1>
   </div>
 </div>
 
+{% if admin_view != 'all' %}
 {% if not submissions_open %}
-<div class="notice-bar"><strong>Submissions are closed.</strong> Intake is off on the website and Discord bot right now — status checks and reviews still work. <a href="/admin/settings#submission-settings">Submission settings</a></div>
+<div class="notice-bar"><strong>Submissions are closed.</strong> Intake is off on the website and Discord bot right now — status checks and reviews still work. <a href="/admin/settings?section=submissions">Submission settings</a></div>
 {% endif %}
 
 {% if sync_errors and (sync_errors[0] or sync_errors[1]) %}
 <div class="notice-bar" role="alert"><strong>Recording sync problem.</strong>
   {% if sync_errors[0] %}Spreadsheet: {{ sync_errors[0] }} {% endif %}
   {% if sync_errors[1] %}Bot index: {{ sync_errors[1] }} {% endif %}
-  Submissions are still recorded here; fix the setting in <a href="/admin/settings">Settings</a> (or re-check <a href="/admin/refresh">/admin/refresh</a>) and the next sync will rewrite both files.</div>
+  Submissions are still recorded here; fix it in <a href="/admin/settings">Settings</a> and the next sync rewrites both files.</div>
 {% endif %}
 
 {% if processing_rows %}
@@ -38,9 +33,14 @@
 {% if modules.module_review %}
 <h2 id="review-queue">Pending review {% if pending %}<span class="count-badge">{{ pending|length }}</span>{% endif %}</h2>
 {% if pending %}
-<div class="review-grid">
+<div class="review-pager">
+      <button type="button" class="btn" id="review-prev" aria-label="Previous submission">&larr; Previous</button>
+      <span class="review-position muted" id="review-position" role="status"></span>
+      <button type="button" class="btn" id="review-next" aria-label="Next submission">Next &rarr;</button>
+    </div>
+    <div class="review-stack">
   {% for s in pending %}
-  <div class="card review-card">
+  <div class="card review-card"{% if not loop.first %} style="display:none;"{% endif %}>
     <div class="review-head">
       <strong>{{ s.name }}</strong> {% if s.is_backup %}<span class="badge">Backup</span>{% endif %}
       <span class="badge {{ s.visibility }}">{{ s.visibility }}</span>
@@ -54,10 +54,17 @@
     </div>
     {% if s.description %}<p>{{ s.description }}</p>{% endif %}
     {% if s.file_url %}
-      <audio controls preload="metadata" data-meter-audio src="{{ s.file_url }}">Your browser cannot play this clip.</audio>
-      <div class="meter" aria-hidden="true"><div class="meter-fill" data-meter></div></div>
-      <div class="meter-scale" aria-hidden="true"><span>-60</span><span>-30</span><span>-12</span><span>0 dB</span></div>
-      <p class="meter-readout muted" data-meter-readout>Level meter — press play.{% if s.loudness_lufs %} Stored loudness: {{ '%.1f' % s.loudness_lufs }} LUFS.{% endif %}</p>
+      <audio preload="metadata" data-meter-audio src="{{ s.file_url }}" class="audio-hidden">Your browser cannot play this clip.</audio>
+      <div class="transport-row">
+        <button type="button" class="btn play-btn" data-play-toggle aria-label="Play or pause">&#9654; Play</button>
+        <button type="button" class="btn btn-sm" data-restart title="Back to trim start" aria-label="Back to trim start">&#9198;</button>
+        <span class="time-readout muted" data-time-readout>0:00.0 / 0:00.0</span>
+        <div class="analysis-cluster">
+          <canvas class="spec-canvas" data-spectrum aria-hidden="true"></canvas>
+          <div class="vumeter" aria-hidden="true"><div class="vumeter-fill" data-meter></div><div class="vumeter-peak" data-meter-peak></div></div>
+        </div>
+        <span class="meter-readout muted" data-meter-readout>Press play.{% if s.loudness_lufs %} Stored: {{ '%.1f' % s.loudness_lufs }} LUFS.{% endif %}</span>
+      </div>
     {% endif %}
     {% if s.error %}
       <p class="error-callout">⚠ {{ s.error }}</p>
@@ -65,6 +72,28 @@
     <form method="post" action="/admin/review" class="review-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="submission_id" value="{{ s.id }}">
+
+      {% if s.file_url and settings.edit_tools_enabled == 'true' %}
+      <input type="hidden" id="trimstart-{{ s.id }}" name="edit_trim_start" value="0">
+      <input type="hidden" id="trimend-{{ s.id }}" name="edit_trim_end" value="">
+      <div class="wave-block">
+        <div class="wave-wrap" data-wave-wrap>
+          <canvas class="wave-canvas" data-wave aria-label="Waveform: click to seek, drag the handles to trim"></canvas>
+          <div class="wave-handle" data-handle-start title="Drag to move the trim start"></div>
+          <div class="wave-handle end" data-handle-end title="Drag to move the trim end"></div>
+          <div class="wave-playhead" data-playhead></div>
+        </div>
+        <div class="wave-actions">
+          <button type="button" class="btn btn-sm" data-trim-start-btn>&#9986; In at playhead</button>
+          <button type="button" class="btn btn-sm" data-trim-end-btn>&#9986; Out at playhead</button>
+          <button type="button" class="btn btn-sm" data-play-trim>&#9654; Play trim</button>
+          <button type="button" class="btn btn-sm" data-trim-reset>Reset</button>
+          <button type="button" class="btn btn-sm" data-zoom-in title="Zoom the waveform in (mouse-wheel over the waveform works too)">+ Zoom</button>
+          <button type="button" class="btn btn-sm" data-zoom-out title="Zoom the waveform out">− Zoom</button>
+          <span class="muted wave-readout" data-trim-readout></span>
+        </div>
+      </div>
+      {% endif %}
 
       {% if s.file_url %}
       <div class="tune-row">
@@ -75,84 +104,182 @@
         <span class="muted tune-scale"><span>-12 dB quieter</span><span>louder +12 dB</span></span>
       </div>
       {% if settings.edit_tools_enabled == 'true' %}
-      <details class="edit-tools">
-        <summary>Edit tools — trim, EQ, compression, fades</summary>
-        <p class="edit-note">Applied at approval from the preserved original; final loudness normalization always runs last, so nothing here can make the clip blow out. The browser preview is approximate: it covers loudness, EQ, compression, limiter, trims and fades, but <strong>silence trim is render-only</strong>, and the rendered file may differ slightly from what you hear.</p>
-        <div class="edit-grid">
-          <div class="field">
-            <label for="trimstart-{{ s.id }}">Trim start (s)</label>
-            <input type="number" id="trimstart-{{ s.id }}" name="edit_trim_start" value="0" min="0" step="0.1" title="Cut everything before this many seconds">
+      <details class="edit-tools" open>
+        <summary>Edit tools — EQ · dynamics · noise &amp; gate · fades <select class="preset-select" data-preset-select aria-label="Apply a preset" title="Apply a preset"><option value="">Presets…</option><option value="voice">Clean voice</option><option value="denoise">De-noise</option><option value="gate">Gate hiss</option><option value="save">Save current as preset…</option></select> <button type="button" class="btn btn-sm preset-reset" data-preset-reset title="Reset all editing tools to their defaults">Reset</button> <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
+
+        <div class="tool-groups">
+          <div class="tool-group">
+            <h4>EQ &amp; filters</h4>
+            <div class="trigger-ctl">
+              <label class="sr-only" for="cmd-{{ s.id }}">Trigger word</label>
+              <input type="text" id="cmd-{{ s.id }}" name="command" value="{{ s.command or s.name }}" maxlength="32" title="Trigger word typed in chat after ! or # (letters, digits, hyphens, underscores)" aria-label="Trigger word">
+              <select name="command_visibility" aria-label="Trigger prefix" title="! = anyone can play it · # = only the submitter">
+                <option value="public" {% if s.visibility == 'public' %}selected{% endif %}>! public</option>
+                <option value="private" {% if s.visibility == 'private' %}selected{% endif %}># private</option>
+              </select>
+            </div>
+            <div class="ctl">
+              <label for="hpfreq-{{ s.id }}">High-pass</label>
+              <input type="range" id="hpfreq-{{ s.id }}" name="edit_hp_freq" min="0" max="500" step="5" value="0" data-edit-preview data-off="off" data-unit=" Hz" title="Cuts everything below this frequency — 60–100 Hz cleans mic rumble/plosives">
+              <span class="ctl-val" data-val-for="hpfreq-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="eqlow-{{ s.id }}">Low shelf</label>
+              <input type="range" id="eqlow-{{ s.id }}" name="edit_eq_low" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="Boost (+dB) or cut (−dB) the lows around 100 Hz">
+              <span class="ctl-val" data-val-for="eqlow-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="eqmid-{{ s.id }}">Mid</label>
+              <input type="range" id="eqmid-{{ s.id }}" name="edit_eq_mid" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="Boost or cut around 1 kHz — where voice and honk live">
+              <span class="ctl-val" data-val-for="eqmid-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="eqhigh-{{ s.id }}">High shelf</label>
+              <input type="range" id="eqhigh-{{ s.id }}" name="edit_eq_high" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="Boost or cut the highs around 8 kHz (hiss, sizzle)">
+              <span class="ctl-val" data-val-for="eqhigh-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="lpfreq-{{ s.id }}">Low-pass</label>
+              <input type="range" id="lpfreq-{{ s.id }}" name="edit_lp_freq" min="0" max="18000" step="250" value="0" data-edit-preview data-off="off" data-unit=" Hz" title="Cuts everything above this frequency — 8–12 kHz tames hiss/sibilance">
+              <span class="ctl-val" data-val-for="lpfreq-{{ s.id }}"></span>
+            </div>
           </div>
-          <div class="field">
-            <label for="trimend-{{ s.id }}">Trim end (s)</label>
-            <input type="number" id="trimend-{{ s.id }}" name="edit_trim_end" value="" min="0" step="0.1" placeholder="to end" title="Cut everything after this many seconds (blank = keep to the end)">
+
+          <div class="tool-group">
+            <h4>Dynamics</h4>
+            <div class="edit-checks">
+              <label class="radio-inline"><input type="checkbox" name="edit_comp_enabled" data-edit-preview> Compression</label>
+              <label class="radio-inline"><input type="checkbox" name="edit_limiter_enabled" data-edit-preview> Limiter</label>
+            </div>
+            <div class="ctl">
+              <label for="compthr-{{ s.id }}">Threshold</label>
+              <input type="range" id="compthr-{{ s.id }}" name="edit_comp_threshold" min="-60" max="0" step="1" value="-18" data-edit-preview data-signed="1" data-unit=" dB" title="Sounds louder than this get pushed down (compression on)">
+              <span class="ctl-val" data-val-for="compthr-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="compratio-{{ s.id }}">Ratio</label>
+              <input type="range" id="compratio-{{ s.id }}" name="edit_comp_ratio" min="1" max="20" step="0.5" value="3" data-edit-preview data-decimals="1" data-unit=":1" title="3:1 gentle, 10:1 heavy">
+              <span class="ctl-val" data-val-for="compratio-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="combatt-{{ s.id }}">Attack</label>
+              <input type="range" id="combatt-{{ s.id }}" name="edit_comp_attack" min="0" max="1000" step="1" value="20" data-edit-preview data-unit=" ms" title="How fast compression reacts">
+              <span class="ctl-val" data-val-for="combatt-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="comprel-{{ s.id }}">Release</label>
+              <input type="range" id="comprel-{{ s.id }}" name="edit_comp_release" min="0" max="5000" step="10" value="200" data-edit-preview data-unit=" ms" title="How fast compression lets go">
+              <span class="ctl-val" data-val-for="comprel-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="limceil-{{ s.id }}">Limiter ceiling</label>
+              <input type="range" id="limceil-{{ s.id }}" name="edit_limiter_ceiling" min="-12" max="0" step="0.1" value="-1.5" data-signed="1" data-decimals="1" data-unit=" dB" title="Hard peak cap in dBFS (limiter on). Loudnorm enforces its own ceiling too.">
+              <span class="ctl-val" data-val-for="limceil-{{ s.id }}"></span>
+            </div>
           </div>
-          <div class="field">
-            <label for="fadein-{{ s.id }}">Fade in (ms)</label>
-            <input type="number" id="fadein-{{ s.id }}" name="edit_fade_in_ms" value="0" min="0" step="10" title="Fade-in length in milliseconds">
+
+          <div class="tool-group">
+            <h4>Noise &amp; gate</h4>
+            <div class="edit-checks">
+              <label class="radio-inline"><input type="checkbox" name="edit_noise_enabled"> Noise reduction</label>
+              <label class="radio-inline"><input type="checkbox" name="edit_gate_enabled" data-edit-preview> Gate</label>
+            </div>
+            <div class="ctl">
+              <label for="noiseamt-{{ s.id }}">Reduction</label>
+              <input type="range" id="noiseamt-{{ s.id }}" name="edit_noise_nr" min="0" max="97" step="1" value="12" title="FFT noise reduction (renders at approval; 10–30 for faint hiss)">
+              <span class="ctl-val" data-val-for="noiseamt-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="noisefloor-{{ s.id }}">Noise floor</label>
+              <input type="range" id="noisefloor-{{ s.id }}" name="edit_noise_floor" min="-80" max="-20" step="1" value="-50" data-signed="1" data-unit=" dB" title="Quieter than this counts as noise">
+              <span class="ctl-val" data-val-for="noisefloor-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="gatethr-{{ s.id }}">Gate threshold</label>
+              <input type="range" id="gatethr-{{ s.id }}" name="edit_gate_threshold" min="-80" max="-20" step="1" value="-45" data-edit-preview data-signed="1" data-unit=" dB" title="Below this level is muted — set just above room tone/hiss">
+              <span class="ctl-val" data-val-for="gatethr-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="gateratio-{{ s.id }}">Gate ratio</label>
+              <input type="range" id="gateratio-{{ s.id }}" name="edit_gate_ratio" min="1" max="20" step="0.5" value="4" data-edit-preview data-decimals="1" data-unit=":1" title="20:1 = hard gate">
+              <span class="ctl-val" data-val-for="gateratio-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="gateatt-{{ s.id }}">Gate attack</label>
+              <input type="range" id="gateatt-{{ s.id }}" name="edit_gate_attack" min="0" max="500" step="1" value="10" data-edit-preview data-unit=" ms" title="How fast the gate opens">
+              <span class="ctl-val" data-val-for="gateatt-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="gaterel-{{ s.id }}">Gate release</label>
+              <input type="range" id="gaterel-{{ s.id }}" name="edit_gate_release" min="10" max="2000" step="10" value="250" data-edit-preview data-unit=" ms" title="How long the gate stays open after sound drops — longer avoids choppy cut-offs">
+              <span class="ctl-val" data-val-for="gaterel-{{ s.id }}"></span>
+            </div>
           </div>
-          <div class="field">
-            <label for="fadeout-{{ s.id }}">Fade out (ms)</label>
-            <input type="number" id="fadeout-{{ s.id }}" name="edit_fade_out_ms" value="0" min="0" step="10" title="Fade-out length in milliseconds">
+
+          <div class="tool-group bottom-card">
+            <h4>Fades &amp; speed</h4>
+            <div class="ctl">
+              <label for="fadein-{{ s.id }}">Fade in</label>
+              <input type="range" id="fadein-{{ s.id }}" name="edit_fade_in_ms" min="0" max="5000" step="10" value="0" data-unit=" ms" title="Fade-in length">
+              <span class="ctl-val" data-val-for="fadein-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="fadeout-{{ s.id }}">Fade out</label>
+              <input type="range" id="fadeout-{{ s.id }}" name="edit_fade_out_ms" min="0" max="5000" step="10" value="0" data-unit=" ms" title="Fade-out length">
+              <span class="ctl-val" data-val-for="fadeout-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="speedctl-{{ s.id }}">Speed</label>
+              <input type="range" id="speedctl-{{ s.id }}" name="edit_speed" min="0.5" max="2" step="0.01" value="1" data-edit-preview data-prefix="&times;" data-decimals="2" title="Playback speed, pitch preserved (0.50×–2.00×)">
+              <span class="ctl-val" data-val-for="speedctl-{{ s.id }}"></span>
+            </div>
           </div>
-          <div class="field">
-            <label for="eqlow-{{ s.id }}">EQ low shelf dB</label>
-            <input type="number" id="eqlow-{{ s.id }}" name="edit_eq_low" value="0" min="-12" max="12" step="0.5" data-edit-preview title="Boost (+dB) or cut (−dB) the lows around 100 Hz">
+
+          <div class="tool-group bottom-card">
+            <h4>Trim options</h4>
+            <div class="edit-checks stacked">
+              <label class="radio-inline"><input type="checkbox" name="edit_silence_trim"> Trim leading/trailing silence</label>
+              <label class="radio-inline"><input type="checkbox" data-loop-trim> Loop trim playback</label>
+            </div>
+            <p class="edit-note">Drag the waveform body to slide, handles to resize, click to seek. Silence trim runs at render.</p>
           </div>
-          <div class="field">
-            <label for="eqmid-{{ s.id }}">EQ mid dB</label>
-            <input type="number" id="eqmid-{{ s.id }}" name="edit_eq_mid" value="0" min="-12" max="12" step="0.5" data-edit-preview title="Boost or cut around 1 kHz — where voice and honk live">
+
+          {% if errored %}
+          <div class="tool-group bottom-card errors-cell">
+            <h4>Processing errors <span class="count-badge">{{ errored|length }}</span></h4>
+            <div class="errors-list">
+              {% for e in errored %}
+              <div class="error-item">
+                <div class="error-item-head"><strong>{{ e.name }}</strong> <span class="muted">by {{ e.submitter }}</span></div>
+                <p class="error-text">{{ e.error }}</p>
+                <div class="error-actions">
+                  {% if e.original_key %}<a class="btn btn-sm" href="/admin/submissions/{{ e.id }}/original">Original</a>{% endif %}
+                  {% if modules.module_review and (e.original_key or e.file_key) %}<button type="submit" class="btn btn-sm" form="retry-form-{{ e.id }}">Retry</button>{% endif %}
+                  {% if e._has_backup %}<button type="submit" class="btn btn-sm" form="promote-form-{{ e.id }}">Promote backup</button>{% endif %}
+                </div>
+              </div>
+              {% endfor %}
+            </div>
           </div>
-          <div class="field">
-            <label for="eqhigh-{{ s.id }}">EQ high shelf dB</label>
-            <input type="number" id="eqhigh-{{ s.id }}" name="edit_eq_high" value="0" min="-12" max="12" step="0.5" data-edit-preview title="Boost or cut the highs around 8 kHz (hiss, sizzle)">
-          </div>
-          <div class="field">
-            <label for="compthr-{{ s.id }}">Compress threshold dB</label>
-            <input type="number" id="compthr-{{ s.id }}" name="edit_comp_threshold" value="-18" min="-60" max="0" step="1" data-edit-preview title="Sounds louder than this get pushed down (only with compression on)">
-          </div>
-          <div class="field">
-            <label for="compratio-{{ s.id }}">Compress ratio</label>
-            <input type="number" id="compratio-{{ s.id }}" name="edit_comp_ratio" value="3" min="1" max="20" step="0.5" data-edit-preview title="How hard louder-than-threshold parts are pushed down: 3:1 is gentle, 10:1 is heavy">
-          </div>
-          <div class="field">
-            <label for="compatt-{{ s.id }}">Attack (ms)</label>
-            <input type="number" id="compatt-{{ s.id }}" name="edit_comp_attack" value="20" min="0" max="1000" step="1" data-edit-preview title="How fast compression reacts to a sudden loud part">
-          </div>
-          <div class="field">
-            <label for="comprel-{{ s.id }}">Release (ms)</label>
-            <input type="number" id="comprel-{{ s.id }}" name="edit_comp_release" value="200" min="0" max="5000" step="10" data-edit-preview title="How fast compression lets go after a loud part">
-          </div>
-          <div class="field">
-            <label for="limceil-{{ s.id }}">Limiter ceiling dB</label>
-            <input type="number" id="limceil-{{ s.id }}" name="edit_limiter_ceiling" value="-1.5" min="-12" max="0" step="0.1" title="Hard peak cap in dBFS (only with limiter on). Final loudnorm also enforces its own ceiling.">
-          </div>
+          {% endif %}
+
         </div>
-        <div class="edit-checks">
-          <label class="radio-inline"><input type="checkbox" name="edit_silence_trim"> Trim leading/trailing silence</label>
-          <label class="radio-inline"><input type="checkbox" name="edit_comp_enabled" data-edit-preview> Compression</label>
-          <label class="radio-inline"><input type="checkbox" name="edit_limiter_enabled"> Peak limiter</label>
-        </div>
+        <p class="edit-note">Everything renders at approval from the preserved original (nothing is baked in until then, and re-editing later starts from the original again). Final loudness normalization always runs last.</p>
       </details>
       {% endif %}
       {% endif %}
-
-      <div class="form-row">
-        <label class="sr-only" for="cmd-{{ s.id }}">Trigger word</label>
-        <input type="text" id="cmd-{{ s.id }}" name="command" value="{{ s.command or s.name }}" maxlength="32"
-               title="Trigger word typed in chat after ! or # (letters, digits, hyphens, underscores)">
-        <select name="command_visibility" aria-label="Trigger prefix" title="! = anyone can play it · # = only the submitter">
-          <option value="public" {% if s.visibility == 'public' %}selected{% endif %}>! public</option>
-          <option value="private" {% if s.visibility == 'private' %}selected{% endif %}># private</option>
-        </select>
-      </div>
-
-      <div class="form-row">
+      <div class="form-row review-actions">
         <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
         <input type="text" name="note" placeholder="Reject reason (shown to the submitter)" maxlength="200" title="If you reject, this reason is shown to the submitter as a popup on their next visit (Twitch sign-in required for the popup)">
         <button class="btn danger" name="action" value="reject" type="submit">Reject</button>
       </div>
     </form>
+    {% if errored and modules.module_review %}
+    {% for e in errored %}
+      {% if e.original_key or e.file_key %}<form id="retry-form-{{ e.id }}" method="post" action="/admin/retry" class="hidden-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="submission_id" value="{{ e.id }}"></form>{% endif %}
+      {% if e._has_backup %}<form id="promote-form-{{ e.id }}" method="post" action="/admin/promote-backup" class="hidden-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="submission_id" value="{{ e.id }}"></form>{% endif %}
+    {% endfor %}
+    {% endif %}
   </div>
   {% endfor %}
 </div>
@@ -161,44 +288,39 @@
 {% endif %}
 {% endif %}
 
-{% if errored %}
-<h2>Processing errors</h2>
-<div class="card">
-  <div class="table-wrap">
-  <table class="table">
-    <thead><tr><th>Name</th><th>Submitter</th><th>Error</th><th>Original audio</th><th></th></tr></thead>
-    <tbody>
-      {% for s in errored %}
-      <tr>
-        <td><strong>{{ s.name }}</strong>{% if s.source_url %}<br><span class="muted">from <a href="{{ s.source_url }}" rel="noopener" target="_blank">{{ s.source_url }}</a></span>{% endif %}</td>
-        <td>{{ s.submitter }}</td>
-        <td class="error-text">{{ s.error }}</td>
-        <td>{% if s.original_key %}<a href="/admin/submissions/{{ s.id }}/original">Download original</a>{% else %}<span class="muted">not stored</span>{% endif %}</td>
-        <td>
-          {% if modules.module_review and (s.original_key or s.file_key) %}
-          <form method="post" action="/admin/retry" style="display:inline">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <input type="hidden" name="submission_id" value="{{ s.id }}">
-            <button class="btn btn-sm" type="submit">Retry processing</button>
-          </form>
-          {% endif %}
-          {% if s._has_backup %}
-          <form method="post" action="/admin/promote-backup" style="display:inline">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <input type="hidden" name="submission_id" value="{{ s.id }}">
-            <button class="btn btn-sm" type="submit">Promote earliest backup</button>
-          </form>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  <p class="muted">Retry re-runs processing from the preserved original — useful after fixing a setting (e.g. max length) or when a link-host file was repaired on re-download. Download the original to hand-repair and resubmit if the stored copy itself is broken.</p>
+{% if errored and not (modules.module_review and pending) %}
+<div class="card errors-card">
+  <h2>Processing errors <span class="count-badge">{{ errored|length }}</span></h2>
+  <div class="errors-list">
+    {% for e in errored %}
+    <div class="error-item">
+      <div class="error-item-head"><strong>{{ e.name }}</strong> <span class="muted">by {{ e.submitter }}</span>{% if e.source_url %} <span class="muted">from <a href="{{ e.source_url }}" rel="noopener" target="_blank">{{ e.source_url }}</a></span>{% endif %}</div>
+      <p class="error-text">{{ e.error }}</p>
+      <div class="error-actions">
+        {% if e.original_key %}<a class="btn btn-sm" href="/admin/submissions/{{ e.id }}/original">Download original</a>{% else %}<span class="muted">original not stored</span>{% endif %}
+        {% if modules.module_review and (e.original_key or e.file_key) %}
+        <form method="post" action="/admin/retry" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="submission_id" value="{{ e.id }}">
+          <button class="btn btn-sm" type="submit">Retry processing</button>
+        </form>
+        {% endif %}
+        {% if e._has_backup %}
+        <form method="post" action="/admin/promote-backup" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="submission_id" value="{{ e.id }}">
+          <button class="btn btn-sm" type="submit">Promote earliest backup</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
   </div>
 </div>
 {% endif %}
 
+{% endif %}
+{% if admin_view == 'all' %}
 <h2 id="all-submissions">All submissions</h2>
 <div class="filter-bar">
   <input type="text" id="submission-search" placeholder="Search by name, submitter or description…" aria-label="Search submissions">
@@ -234,6 +356,13 @@
         </td>
         <td class="muted">{{ s.created_at[:19].replace('T', ' ') }}</td>
         <td>
+          {% if s.status == 'approved' %}
+          <form method="post" action="/admin/return-to-queue" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="submission_id" value="{{ s.id }}">
+            <button class="link-btn" type="submit" title="Remove approval and send back to the review queue for re-editing. The spreadsheet and bot index update automatically.">Send back to review</button>
+          </form>
+          {% endif %}
           {% if (s.status == 'rejected' or s.status == 'error' or s.status == 'backup') and s._has_backup %}
           <form method="post" action="/admin/promote-backup" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -255,9 +384,18 @@
   </table>
   </div>
 </div>
+{% endif %}
 <script>
 (function () {
   var sharedCtx = null;
+  function getCtx() {
+    if (!sharedCtx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { sharedCtx = new AC(); } catch (e) { return null; }
+    }
+    return sharedCtx;
+  }
   document.querySelectorAll(".review-card").forEach(function (card) {
     var audio = card.querySelector("[data-meter-audio]");
     if (!audio) return;
@@ -267,54 +405,106 @@
     var gainVal = card.querySelector("[data-gain-val]");
     var initialReadout = readout ? readout.textContent : "";
     var gainNode = null, analyser = null, raf = null, graphReady = false;
-    var eqLow = null, eqMid = null, eqHigh = null, compNode = null, limiterNode = null;
+    var hpNode = null, lpNode = null, eqLow = null, eqMid = null, eqHigh = null;
+    var gateNode = null, gateAnalyser = null, compNode = null, limiterNode = null;
 
-    function sliderDb() {
-      var v = slider ? parseFloat(slider.value) : 0;
-      return isNaN(v) ? 0 : v;
-    }
+    var waveWrap = card.querySelector("[data-wave-wrap]");
+    var waveCanvas = card.querySelector("[data-wave]");
+    var shadeL = card.querySelector("[data-shade-l]");
+    var shadeR = card.querySelector("[data-shade-r]");
+    var handleStart = card.querySelector("[data-handle-start]");
+    var handleEnd = card.querySelector("[data-handle-end]");
+    var playheadEl = card.querySelector("[data-playhead]");
+    var trimReadout = card.querySelector("[data-trim-readout]");
+    var trimStartInput = card.querySelector('[name="edit_trim_start"]');
+    var trimEndInput = card.querySelector('[name="edit_trim_end"]');
+    var specCanvas = card.querySelector("[data-spectrum]");
+    var meterPeakEl = card.querySelector("[data-meter-peak]");
+    var playToggle = card.querySelector("[data-play-toggle]");
+    var restartBtn = card.querySelector("[data-restart]");
+    var timeReadout = card.querySelector("[data-time-readout]");
+    var loopTrim = card.querySelector("[data-loop-trim]");
+    var peakHold = 0;
+    var waveMin = null, waveMax = null, waveRequested = false, waveDuration = 0;
+
+    function editInput(name) { return card.querySelector('[name="edit_' + name + '"]'); }
     function editVal(name, fallback) {
-      var el = card.querySelector('[name="edit_' + name + '"]');
+      var el = editInput(name);
       var v = el ? parseFloat(el.value) : NaN;
       return isNaN(v) ? fallback : v;
     }
     function editOn(name) {
-      var el = card.querySelector('[name="edit_' + name + '"]');
+      var el = editInput(name);
       return !!(el && el.checked);
     }
+    function speedVal() {
+      var v = editVal("speed", 1);
+      return Math.max(0.5, Math.min(2, v || 1));
+    }
+    function dur() { return waveDuration || audio.duration || 0; }
+    function trimStart() { return Math.max(0, editVal("trim_start", 0)); }
+    function trimEnd() {
+      var v = editVal("trim_end", NaN);
+      return (!isNaN(v) && v > 0) ? v : dur();
+    }
+    function sliderDb() {
+      var v = slider ? parseFloat(slider.value) : 0;
+      return isNaN(v) ? 0 : v;
+    }
+    function updateReadout(input) {
+      var span = card.querySelector('[data-val-for="' + input.id + '"]');
+      if (!span) return;
+      var v = parseFloat(input.value);
+      if (isNaN(v)) v = 0;
+      if (input.getAttribute("data-off") && v === 0) {
+        span.textContent = input.getAttribute("data-off");
+        return;
+      }
+      var dec = parseInt(input.getAttribute("data-decimals") || "0", 10);
+      var txt = v.toFixed(dec);
+      if (input.getAttribute("data-signed") === "1" && v > 0) txt = "+" + txt;
+      span.textContent = (input.getAttribute("data-prefix") || "") + txt + (input.getAttribute("data-unit") || "");
+    }
+    function refreshReadouts() {
+      card.querySelectorAll("input[type=range]").forEach(updateReadout);
+    }
     function applyEditPreview() {
+      try { audio.playbackRate = speedVal(); } catch (e) { /* older browsers */ }
       if (!graphReady) return;
-      if (eqLow) eqLow.gain.setTargetAtTime(editVal("eq_low", 0), sharedCtx.currentTime, 0.03);
-      if (eqMid) eqMid.gain.setTargetAtTime(editVal("eq_mid", 0), sharedCtx.currentTime, 0.03);
-      if (eqHigh) eqHigh.gain.setTargetAtTime(editVal("eq_high", 0), sharedCtx.currentTime, 0.03);
+      var t = sharedCtx.currentTime;
+      if (hpNode) hpNode.frequency.setTargetAtTime(Math.max(10, editVal("hp_freq", 0)), t, 0.03);
+      if (lpNode) {
+        var lp = editVal("lp_freq", 0);
+        lpNode.frequency.setTargetAtTime(lp > 0 ? lp : 20000, t, 0.03);
+      }
+      if (eqLow) eqLow.gain.setTargetAtTime(editVal("eq_low", 0), t, 0.03);
+      if (eqMid) eqMid.gain.setTargetAtTime(editVal("eq_mid", 0), t, 0.03);
+      if (eqHigh) eqHigh.gain.setTargetAtTime(editVal("eq_high", 0), t, 0.03);
+      if (gateNode && !editOn("gate_enabled")) {
+        gateNode.gain.setTargetAtTime(1, t, 0.03);
+      }
       if (compNode) {
         if (editOn("comp_enabled")) {
-          compNode.threshold.setTargetAtTime(Math.max(-60, Math.min(0, editVal("comp_threshold", -18))), sharedCtx.currentTime, 0.03);
-          compNode.ratio.setTargetAtTime(Math.max(1, Math.min(20, editVal("comp_ratio", 3))), sharedCtx.currentTime, 0.03);
-          compNode.attack.setTargetAtTime(Math.max(0.001, Math.min(1, editVal("comp_attack", 20) / 1000)), sharedCtx.currentTime, 0.03);
-          compNode.release.setTargetAtTime(Math.max(0.01, Math.min(5, editVal("comp_release", 200) / 1000)), sharedCtx.currentTime, 0.03);
+          compNode.threshold.setTargetAtTime(Math.max(-60, Math.min(0, editVal("comp_threshold", -18))), t, 0.03);
+          compNode.ratio.setTargetAtTime(Math.max(1, Math.min(20, editVal("comp_ratio", 3))), t, 0.03);
+          compNode.attack.setTargetAtTime(Math.max(0.001, Math.min(1, editVal("comp_attack", 20) / 1000)), t, 0.03);
+          compNode.release.setTargetAtTime(Math.max(0.01, Math.min(5, editVal("comp_release", 200) / 1000)), t, 0.03);
         } else {
-          compNode.ratio.setTargetAtTime(1, sharedCtx.currentTime, 0.03);
-          compNode.threshold.setTargetAtTime(0, sharedCtx.currentTime, 0.03);
+          compNode.ratio.setTargetAtTime(1, t, 0.03);
+          compNode.threshold.setTargetAtTime(0, t, 0.03);
         }
       }
       if (limiterNode) {
         if (editOn("limiter_enabled")) {
-          // Brickwall-style approximation of the render limiter.
-          limiterNode.threshold.setTargetAtTime(Math.max(-12, Math.min(0, editVal("limiter_ceiling", -1.5))), sharedCtx.currentTime, 0.03);
-          limiterNode.ratio.setTargetAtTime(20, sharedCtx.currentTime, 0.03);
-          limiterNode.attack.setTargetAtTime(0.002, sharedCtx.currentTime, 0.03);
-          limiterNode.release.setTargetAtTime(0.1, sharedCtx.currentTime, 0.03);
+          limiterNode.threshold.setTargetAtTime(Math.max(-12, Math.min(0, editVal("limiter_ceiling", -1.5))), t, 0.03);
+          limiterNode.ratio.setTargetAtTime(20, t, 0.03);
+          limiterNode.attack.setTargetAtTime(0.002, t, 0.03);
+          limiterNode.release.setTargetAtTime(0.1, t, 0.03);
         } else {
-          limiterNode.ratio.setTargetAtTime(1, sharedCtx.currentTime, 0.03);
-          limiterNode.threshold.setTargetAtTime(0, sharedCtx.currentTime, 0.03);
+          limiterNode.ratio.setTargetAtTime(1, t, 0.03);
+          limiterNode.threshold.setTargetAtTime(0, t, 0.03);
         }
       }
-    }
-    function trimStart() { return Math.max(0, editVal("trim_start", 0)); }
-    function trimEnd() {
-      var v = editVal("trim_end", NaN);
-      return (!isNaN(v) && v > 0) ? v : (audio.duration || 0);
     }
     function fadeFactor() {
       var f = 1, now = audio.currentTime || 0;
@@ -328,34 +518,527 @@
     }
     function ensureGraph() {
       if (graphReady) return true;
+      var ctx = getCtx();
+      if (!ctx) return false;
       try {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return false;
-        if (!sharedCtx) sharedCtx = new AC();
-        var source = sharedCtx.createMediaElementSource(audio);
-        gainNode = sharedCtx.createGain();
+        var source = ctx.createMediaElementSource(audio);
+        hpNode = ctx.createBiquadFilter(); hpNode.type = "highpass"; hpNode.frequency.value = 10;
+        lpNode = ctx.createBiquadFilter(); lpNode.type = "lowpass"; lpNode.frequency.value = 20000;
+        eqLow = ctx.createBiquadFilter(); eqLow.type = "lowshelf"; eqLow.frequency.value = 100;
+        eqMid = ctx.createBiquadFilter(); eqMid.type = "peaking"; eqMid.frequency.value = 1000; eqMid.Q.value = 1;
+        eqHigh = ctx.createBiquadFilter(); eqHigh.type = "highshelf"; eqHigh.frequency.value = 8000;
+        gateNode = ctx.createGain(); gateNode.gain.value = 1;
+        gateAnalyser = ctx.createAnalyser(); gateAnalyser.fftSize = 1024;
+        compNode = ctx.createDynamicsCompressor();
+        limiterNode = ctx.createDynamicsCompressor();
+        gainNode = ctx.createGain();
         gainNode.gain.value = Math.pow(10, sliderDb() / 20);
-        analyser = sharedCtx.createAnalyser();
-        analyser.fftSize = 1024;
-        eqLow = sharedCtx.createBiquadFilter(); eqLow.type = "lowshelf"; eqLow.frequency.value = 100;
-        eqMid = sharedCtx.createBiquadFilter(); eqMid.type = "peaking"; eqMid.frequency.value = 1000; eqMid.Q.value = 1;
-        eqHigh = sharedCtx.createBiquadFilter(); eqHigh.type = "highshelf"; eqHigh.frequency.value = 8000;
-        compNode = sharedCtx.createDynamicsCompressor();
-        limiterNode = sharedCtx.createDynamicsCompressor();
-        source.connect(eqLow);
+        analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+        source.connect(hpNode);
+        hpNode.connect(lpNode);
+        lpNode.connect(eqLow);
         eqLow.connect(eqMid);
         eqMid.connect(eqHigh);
-        eqHigh.connect(compNode);
+        eqHigh.connect(gateNode);
+        eqHigh.connect(gateAnalyser);
+        gateNode.connect(compNode);
         compNode.connect(limiterNode);
         limiterNode.connect(gainNode);
         gainNode.connect(analyser);
-        analyser.connect(sharedCtx.destination);
+        analyser.connect(ctx.destination);
         graphReady = true;
         applyEditPreview();
         return true;
       } catch (err) {
         return false;
       }
+    }
+
+    /* ---------------- waveform trim ---------------- */
+    function fmtSec(v) { return v.toFixed(2) + "s"; }
+    var zoomView = null;
+    function viewRange() {
+      if (zoomView && zoomView[1] > zoomView[0]) {
+        var zs = Math.max(0, zoomView[0]);
+        var ze = zoomView[1];
+        var d0 = dur();
+        if (d0 && ze > d0) ze = d0;
+        if (ze > zs) return [zs, ze];
+      }
+      var ts = trimStart();
+      var te = trimEnd();
+      var d = dur();
+      if (!te || te <= ts) te = d || ts;
+      if (d && te > d) te = d;
+      if (te <= ts) te = ts + 0.001;
+      return [ts, te];
+    }
+    function applyZoom(factor, centerSec) {
+      var d = dur();
+      if (!d) return;
+      var vr = viewRange();
+      var span = vr[1] - vr[0];
+      if (!(span > 0)) return;
+      var c = (centerSec !== null && centerSec !== undefined && isFinite(centerSec)) ? centerSec : (vr[0] + vr[1]) / 2;
+      c = Math.max(vr[0], Math.min(vr[1], c));
+      var ns = span / factor;
+      if (ns < 0.05) ns = 0.05;
+      if (factor > 1 && ns >= span) return;
+      var zs2 = c - ns / 2, ze2 = c + ns / 2;
+      if (zs2 < 0) { ze2 -= zs2; zs2 = 0; }
+      if (ze2 > d) { zs2 -= (ze2 - d); ze2 = d; }
+      if (zs2 < 0) zs2 = 0;
+      if (ze2 - zs2 >= d - 0.001) { zoomView = null; }
+      else { zoomView = [zs2, ze2]; }
+      layoutWave();
+      drawWave();
+    }
+    function updatePlayhead() {
+      if (!playheadEl) return;
+      var vr = viewRange();
+      var span = vr[1] - vr[0];
+      if (!span) return;
+      var pct = Math.min(100, Math.max(0, ((audio.currentTime || 0) - vr[0]) / span * 100));
+      playheadEl.style.left = pct + "%";
+    }
+    function layoutWave() {
+      if (!waveWrap) return;
+      var d = dur();
+      if (!d) {
+        if (trimReadout) trimReadout.textContent = "";
+        return;
+      }
+      var ts = trimStart(), te = trimEnd();
+      if (shadeL) { shadeL.style.left = "0%"; shadeL.style.width = (ts / d * 100) + "%"; }
+      if (shadeR) { shadeR.style.left = (te / d * 100) + "%"; shadeR.style.width = Math.max(0, (1 - te / d) * 100) + "%"; }
+      var vr2 = viewRange();
+      var span2 = Math.max(0.001, vr2[1] - vr2[0]);
+      if (handleStart) handleStart.style.left = ((ts - vr2[0]) / span2 * 100) + "%";
+      if (handleEnd) handleEnd.style.left = ((te - vr2[0]) / span2 * 100) + "%";
+      updatePlayhead();
+      if (trimReadout) {
+        trimReadout.textContent = "In " + fmtSec(ts) + " · Out " + fmtSec(te) + " · " + fmtSec(Math.max(0, te - ts)) + " selected";
+      }
+    }
+    function drawWave() {
+      if (!waveCanvas || !waveMax || !waveWrap) return;
+      var w = waveWrap.clientWidth || 600;
+      var h = waveWrap.clientHeight || 64;
+      var dpr = window.devicePixelRatio || 1;
+      var cw = Math.round(w * dpr), chh = Math.round(h * dpr);
+      if (waveCanvas.width !== cw || waveCanvas.height !== chh) {
+        waveCanvas.width = cw; waveCanvas.height = chh;
+      }
+      var g = waveCanvas.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, w, h);
+      var d = dur() || waveDuration || 1;
+      var vr = viewRange();
+      var vs = vr[0], ve = vr[1];
+      var n = waveMax.length, mid = h / 2;
+      function wavePath() {
+        g.beginPath();
+        for (var x = 0; x <= w; x += 2) {
+          var t = vs + (x / w) * (ve - vs);
+          var idx = Math.min(n - 1, Math.max(0, Math.floor(t / d * n)));
+          var y = mid - waveMax[idx] * (mid - 3);
+          if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+        for (var x2 = w; x2 >= 0; x2 -= 2) {
+          var t2 = vs + (x2 / w) * (ve - vs);
+          var idx2 = Math.min(n - 1, Math.max(0, Math.floor(t2 / d * n)));
+          g.lineTo(x2, mid - waveMin[idx2] * (mid - 3));
+        }
+        g.closePath();
+      }
+      wavePath();
+      g.fillStyle = "#8a7156";
+      g.fill();
+      var px = Math.min(w, Math.max(0, (audio.currentTime - vs) / (ve - vs) * w));
+      if (px > 0) {
+        g.save();
+        g.beginPath(); g.rect(0, 0, px, h); g.clip();
+        wavePath();
+        g.fillStyle = "#e8a33d";
+        g.fill();
+        g.restore();
+      }
+      var tsx = (trimStart() - vs) / (ve - vs) * w;
+      var tex = (trimEnd() - vs) / (ve - vs) * w;
+      g.fillStyle = "rgba(6,4,3,0.55)";
+      if (tsx > 0) g.fillRect(0, 0, Math.min(w, tsx), h);
+      if (tex < w) g.fillRect(Math.max(0, tex), 0, w - Math.max(0, tex), h);
+      g.fillStyle = "#ffd166";
+      g.fillRect(px - 1, 0, 2, h);
+    }
+    function ensureWave() {
+      if (!waveWrap || waveRequested) return;
+      waveRequested = true;
+      var ctx = getCtx();
+      if (!ctx || !window.fetch) { layoutWave(); return; }
+      var finished = false;
+      function done(buf) {
+        if (finished) return;
+        finished = true;
+        try {
+          waveDuration = buf.duration || 0;
+          var ch = buf.numberOfChannels > 0 ? buf.getChannelData(0) : null;
+          if (ch && buf.numberOfChannels > 1) {
+            try {
+              var ch2 = buf.getChannelData(1);
+              var mix = new Float32Array(ch.length);
+              for (var m = 0; m < ch.length; m++) mix[m] = (ch[m] + ch2[m]) / 2;
+              ch = mix;
+            } catch (e) { /* keep channel 0 */ }
+          }
+          if (ch) {
+            var buckets = 1024, per = Math.max(1, Math.floor(ch.length / buckets));
+            var step = Math.max(1, Math.floor(per / 128));
+            var mins = [], maxs = [];
+            for (var b = 0; b < buckets; b++) {
+              var mn = 0, mx = 0, off = b * per;
+              for (var k = 0; k < per && off + k < ch.length; k += step) {
+                var v = ch[off + k] || 0;
+                if (v < mn) mn = v;
+                if (v > mx) mx = v;
+              }
+              mins.push(mn); maxs.push(mx);
+            }
+            waveMin = mins; waveMax = maxs;
+          }
+        } catch (e) { /* peaks stay null; controls still work */ }
+        drawWave();
+        layoutWave();
+      }
+      function fail() {
+        if (finished) return;
+        finished = true;
+        layoutWave();
+      }
+      fetch(audio.currentSrc || audio.src)
+        .then(function (r) { return r.arrayBuffer(); })
+        .then(function (ab) {
+          var res = ctx.decodeAudioData(ab, done, fail);
+          if (res && res.then) res.then(done, fail);
+        })
+        .catch(fail);
+    }
+    function setTrimStart(sec) {
+      sec = Math.max(0, sec);
+      var te = trimEnd();
+      if (sec > te - 0.05) sec = Math.max(0, te - 0.05);
+      if (trimStartInput) trimStartInput.value = sec.toFixed(2);
+      layoutWave();
+    }
+    function setTrimEnd(sec) {
+      var d = dur();
+      sec = Math.min(d, sec);
+      var ts = trimStart();
+      if (sec < ts + 0.05) sec = Math.min(d, ts + 0.05);
+      if (trimEndInput) trimEndInput.value = sec.toFixed(2);
+      layoutWave();
+    }
+    if (waveWrap) {
+      var dragMode = null;
+      var dragView = null;
+      var dragStartX = 0, dragOrigStart = 0, dragOrigEnd = 0, dragMoved = false;
+      function timeFromEvent(e) {
+        var r = waveWrap.getBoundingClientRect();
+        var frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+        var vr = dragView || viewRange();
+        return vr[0] + frac * (vr[1] - vr[0]);
+      }
+      waveWrap.addEventListener("pointerdown", function (e) {
+        ensureWave();
+        if (!dur()) return;
+        var r = waveWrap.getBoundingClientRect();
+        var x = e.clientX - r.left;
+        var hs = handleStart ? handleStart.offsetLeft + handleStart.offsetWidth / 2 : 0;
+        var he = handleEnd ? handleEnd.offsetLeft + handleEnd.offsetWidth / 2 : r.width;
+        if (Math.abs(x - hs) <= 12) {
+          dragMode = "start";
+          dragView = viewRange();
+        } else if (Math.abs(x - he) <= 12) {
+          dragMode = "end";
+          dragView = viewRange();
+        } else {
+          dragMode = "maybe";
+          dragMoved = false;
+          dragStartX = e.clientX;
+          dragOrigStart = trimStart();
+          dragOrigEnd = trimEnd();
+          dragView = viewRange();
+        }
+        try { waveWrap.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+        if (dragMode !== "maybe") e.preventDefault();
+      });
+      waveWrap.addEventListener("pointermove", function (e) {
+        if (!dragMode) return;
+        if (dragMode === "start" || dragMode === "end") {
+          var sec = timeFromEvent(e);
+          if (dragMode === "start") setTrimStart(sec); else setTrimEnd(sec);
+          return;
+        }
+        if (dragMode === "maybe" && Math.abs(e.clientX - dragStartX) > 4) dragMode = "slide";
+        if (dragMode === "slide") {
+          dragMoved = true;
+          var r2 = waveWrap.getBoundingClientRect();
+          var len = Math.max(0, dragOrigEnd - dragOrigStart);
+          var dspan = dragView ? Math.max(0.001, dragView[1] - dragView[0]) : len;
+          var delta = (e.clientX - dragStartX) / Math.max(1, r2.width) * dspan;
+          var ns = Math.max(0, Math.min(Math.max(0, dur() - len), dragOrigStart + delta));
+          if (trimStartInput) trimStartInput.value = ns.toFixed(2);
+          if (trimEndInput) trimEndInput.value = (ns + len).toFixed(2);
+          layoutWave();
+          drawWave();
+        }
+      });
+      ["pointerup", "pointercancel"].forEach(function (ev) {
+        waveWrap.addEventListener(ev, function (e) {
+          if (dragMode === "maybe" && !dragMoved && ev === "pointerup") {
+            try { audio.currentTime = timeFromEvent(e); } catch (err) { /* not ready */ }
+            updatePlayhead();
+            drawWave();
+          }
+          if (dragMoved || dragMode === "start" || dragMode === "end" || dragMode === "slide") {
+            zoomView = null;
+            layoutWave();
+            drawWave();
+          }
+          dragMode = null;
+          dragView = null;
+        });
+      });
+      var btnStart = card.querySelector("[data-trim-start-btn]");
+      var btnEnd = card.querySelector("[data-trim-end-btn]");
+      var btnPlay = card.querySelector("[data-play-trim]");
+      var btnReset = card.querySelector("[data-trim-reset]");
+      if (btnStart) btnStart.addEventListener("click", function () {
+        audio.pause();
+        setTrimStart(audio.currentTime || 0);
+        zoomView = null;
+        layoutWave();
+        drawWave();
+      });
+      if (btnEnd) btnEnd.addEventListener("click", function () {
+        audio.pause();
+        setTrimEnd(audio.currentTime || 0);
+        zoomView = null;
+        layoutWave();
+        drawWave();
+      });
+      if (btnPlay) btnPlay.addEventListener("click", function () {
+        try { audio.currentTime = trimStart(); } catch (e) { /* not ready */ }
+        audio.play();
+      });
+      if (btnReset) btnReset.addEventListener("click", function () {
+        if (trimStartInput) trimStartInput.value = "0";
+        if (trimEndInput) trimEndInput.value = "";
+        zoomView = null;
+        layoutWave();
+        drawWave();
+      });
+      var btnZoomIn = card.querySelector("[data-zoom-in]");
+      var btnZoomOut = card.querySelector("[data-zoom-out]");
+      if (btnZoomIn) btnZoomIn.addEventListener("click", function () {
+        var c = audio.currentTime || 0;
+        var vr = viewRange();
+        applyZoom(1.6, (c >= vr[0] && c <= vr[1]) ? c : null);
+      });
+      if (btnZoomOut) btnZoomOut.addEventListener("click", function () { applyZoom(1 / 1.6, null); });
+      waveWrap.addEventListener("wheel", function (e) {
+        e.preventDefault();
+        applyZoom(e.deltaY < 0 ? 1.25 : 1 / 1.25, timeFromEvent(e));
+      }, { passive: false });
+      card.addEventListener("review:shown", function () {
+        ensureWave();
+        drawWave();
+        layoutWave();
+        drawSpectrumIdle();
+        updateTimeReadout();
+      });
+      window.addEventListener("resize", function () {
+        drawWave();
+        drawSpectrumIdle();
+      });
+    }
+
+    /* ---------------- presets ---------------- */
+    function setField(name, val) {
+      var el = editInput(name);
+      if (!el) return;
+      el.value = val;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    function setCheck(name, on) {
+      var el = editInput(name);
+      if (!el) return;
+      el.checked = on;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    function applyPreset(kind) {
+      if (kind === "reset") {
+        setField("hp_freq", 0); setField("lp_freq", 0);
+        setField("eq_low", 0); setField("eq_mid", 0); setField("eq_high", 0);
+        setField("comp_threshold", -18); setField("comp_ratio", 3);
+        setField("comp_attack", 20); setField("comp_release", 200);
+        setField("limiter_ceiling", -1.5);
+        setField("noise_nr", 12); setField("noise_floor", -50);
+        setField("gate_threshold", -45); setField("gate_ratio", 4);
+        setField("gate_attack", 10); setField("gate_release", 250);
+        setField("fade_in_ms", 0); setField("fade_out_ms", 0); setField("speed", 1);
+        ["silence_trim", "comp_enabled", "limiter_enabled", "noise_enabled", "gate_enabled"].forEach(function (n) { setCheck(n, false); });
+        if (trimStartInput) trimStartInput.value = "0";
+        if (trimEndInput) trimEndInput.value = "";
+        if (slider) {
+          slider.value = 0;
+          slider.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      } else if (kind === "voice") {
+        setField("hp_freq", 80);
+        setCheck("comp_enabled", true);
+        setField("comp_threshold", -18); setField("comp_ratio", 3);
+        setCheck("limiter_enabled", true);
+      } else if (kind === "denoise") {
+        setCheck("noise_enabled", true);
+        setField("noise_nr", 20); setField("noise_floor", -50);
+        setField("hp_freq", 60);
+      } else if (kind === "gate") {
+        setCheck("gate_enabled", true);
+        setField("gate_threshold", -45); setField("gate_ratio", 4);
+        setField("gate_attack", 10); setField("gate_release", 250);
+        setField("hp_freq", 60);
+      }
+      refreshReadouts();
+      applyEditPreview();
+      layoutWave();
+    }
+    var presetSel = card.querySelector("[data-preset-select]");
+    var presetReset = card.querySelector("[data-preset-reset]");
+    var LS_KEY = "soundtst-review-presets";
+    function loadSavedPresets() {
+      try { return JSON.parse(localStorage.getItem(LS_KEY) || "{}") || {}; } catch (e) { return {}; }
+    }
+    function collectConfig() {
+      var cfg = { fields: {}, checks: {} };
+      card.querySelectorAll("input[name^='edit_'], input[name='gain_db']").forEach(function (el) {
+        if (el.type === "checkbox") cfg.checks[el.name] = el.checked;
+        else cfg.fields[el.name] = el.value;
+      });
+      return cfg;
+    }
+    function applyConfig(cfg) {
+      if (!cfg) return;
+      Object.keys(cfg.fields || {}).forEach(function (name) {
+        var el = card.querySelector('[name="' + name + '"]');
+        if (!el) return;
+        el.value = cfg.fields[name];
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      Object.keys(cfg.checks || {}).forEach(function (name) {
+        var el = card.querySelector('[name="' + name + '"]');
+        if (!el) return;
+        el.checked = !!cfg.checks[name];
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      refreshReadouts();
+      applyEditPreview();
+      layoutWave();
+      drawWave();
+    }
+    function refreshPresetOptions() {
+      if (!presetSel) return;
+      Array.prototype.slice.call(presetSel.options).forEach(function (o) {
+        if (o.value.indexOf("saved:") === 0) presetSel.removeChild(o);
+      });
+      var saved = loadSavedPresets();
+      Object.keys(saved).forEach(function (name) {
+        var o = document.createElement("option");
+        o.value = "saved:" + name;
+        o.textContent = name;
+        presetSel.appendChild(o);
+      });
+    }
+    if (presetSel) {
+      refreshPresetOptions();
+      presetSel.addEventListener("click", function (e) { e.stopPropagation(); });
+      presetSel.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+      presetSel.addEventListener("change", function () {
+        var v = presetSel.value;
+        if (v === "save") {
+          var pname = window.prompt("Name for this preset (saved in this browser):");
+          if (pname && pname.trim()) {
+            var saved2 = loadSavedPresets();
+            saved2[pname.trim()] = collectConfig();
+            try { localStorage.setItem(LS_KEY, JSON.stringify(saved2)); } catch (e) { /* storage unavailable */ }
+            refreshPresetOptions();
+          }
+        } else if (v.indexOf("saved:") === 0) {
+          applyConfig(loadSavedPresets()[v.slice(6)]);
+        } else if (v) {
+          applyPreset(v);
+        }
+        presetSel.value = "";
+      });
+    }
+    if (presetReset) {
+      presetReset.addEventListener("click", function (e) {
+        e.stopPropagation();
+        applyPreset("reset");
+      });
+      presetReset.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+    }
+
+    /* ---------------- meter + playback ---------------- */
+    function drawSpectrum() {
+      if (!specCanvas || !analyser) return;
+      var w = specCanvas.clientWidth || 240;
+      var h = specCanvas.clientHeight || 54;
+      var dpr = window.devicePixelRatio || 1;
+      var cw = Math.round(w * dpr), chh = Math.round(h * dpr);
+      if (specCanvas.width !== cw || specCanvas.height !== chh) {
+        specCanvas.width = cw; specCanvas.height = chh;
+      }
+      var g = specCanvas.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, w, h);
+      var freq = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteFrequencyData(freq);
+      var bars = 48, bw = w / bars;
+      for (var i = 0; i < bars; i++) {
+        var t = i / bars;
+        var idx = Math.min(freq.length - 1, 1 + Math.floor(Math.pow(t, 2.1) * freq.length * 0.72));
+        var v = freq[idx] / 255;
+        var bh = Math.max(1, v * (h - 2));
+        g.fillStyle = "hsl(" + Math.round(115 - 115 * v) + ",85%,48%)";
+        g.fillRect(i * bw + 0.6, h - bh, Math.max(1.5, bw - 1.2), bh);
+      }
+    }
+    function drawSpectrumIdle() {
+      if (!specCanvas) return;
+      var w = specCanvas.clientWidth || 240;
+      var h = specCanvas.clientHeight || 54;
+      var dpr = window.devicePixelRatio || 1;
+      if (specCanvas.width !== Math.round(w * dpr) || specCanvas.height !== Math.round(h * dpr)) {
+        specCanvas.width = Math.round(w * dpr); specCanvas.height = Math.round(h * dpr);
+      }
+      var g = specCanvas.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, w, h);
+      g.fillStyle = "rgba(255,255,255,0.14)";
+      g.fillRect(0, h - 1, w, 1);
+    }
+    function fmtClock(sec) {
+      if (!isFinite(sec) || sec < 0) sec = 0;
+      var m = Math.floor(sec / 60);
+      var s2 = sec - m * 60;
+      return m + ":" + (s2 < 10 ? "0" : "") + s2.toFixed(1);
+    }
+    function updateTimeReadout() {
+      if (!timeReadout) return;
+      timeReadout.textContent = fmtClock(audio.currentTime || 0) + " / " + fmtClock(dur());
     }
     function tick() {
       if (!analyser || audio.paused || audio.ended) return;
@@ -366,30 +1049,76 @@
         var v = Math.abs(data[i] - 128) / 128;
         if (v > peak) peak = v;
       }
-      // Re-apply trims/fades/gain approximately while playing.
+      if (gateNode && editOn("gate_enabled")) {
+        var srcAnalyser = gateAnalyser || analyser;
+        var gd = new Uint8Array(srcAnalyser.fftSize);
+        srcAnalyser.getByteTimeDomainData(gd);
+        var sum = 0;
+        for (var j = 0; j < gd.length; j++) {
+          var gv = (gd[j] - 128) / 128;
+          sum += gv * gv;
+        }
+        var rms = Math.sqrt(sum / gd.length);
+        var levelDb = rms > 0 ? 20 * Math.log10(rms) : -90;
+        var above = levelDb > editVal("gate_threshold", -45);
+        var gTarget = above ? 1 : 1 / Math.max(1, editVal("gate_ratio", 4));
+        var gTc = above
+          ? Math.max(0.002, editVal("gate_attack", 10) / 1000)
+          : Math.max(0.01, editVal("gate_release", 250) / 1000);
+        gateNode.gain.setTargetAtTime(gTarget, sharedCtx.currentTime, gTc);
+      }
       if (gainNode) {
         gainNode.gain.setTargetAtTime(
           Math.pow(10, sliderDb() / 20) * fadeFactor(), sharedCtx.currentTime, 0.03);
       }
       var db = peak > 0 ? 20 * Math.log10(peak) : -60;
       var pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
-      if (fill) fill.style.width = pct + "%";
-      if (readout) readout.textContent = "Level now: " + db.toFixed(1) + " dBFS";
+      if (fill) fill.style.height = pct + "%";
+      if (pct > peakHold) peakHold = pct; else peakHold = Math.max(0, peakHold - 0.12);
+      if (meterPeakEl) meterPeakEl.style.bottom = peakHold + "%";
+      if (readout) readout.textContent = db.toFixed(1) + " dBFS";
+      drawSpectrum();
+      drawWave();
+      updatePlayhead();
+      updateTimeReadout();
       raf = requestAnimationFrame(tick);
     }
     function resetMeter() {
       if (raf) cancelAnimationFrame(raf);
       raf = null;
-      if (fill) fill.style.width = "0%";
+      if (fill) fill.style.height = "0%";
+      peakHold = 0;
+      if (meterPeakEl) meterPeakEl.style.bottom = "0%";
       if (readout && initialReadout) readout.textContent = initialReadout;
+      if (playToggle) playToggle.innerHTML = "&#9654; Play";
+      drawSpectrumIdle();
+      updatePlayhead();
+      updateTimeReadout();
+      drawWave();
     }
     audio.addEventListener("timeupdate", function () {
+      updatePlayhead();
+      updateTimeReadout();
+      drawWave();
       var te = trimEnd();
-      if (te > 0 && audio.currentTime >= te) audio.pause();
+      if (te > 0 && audio.currentTime >= te) {
+        if (loopTrim && loopTrim.checked && te > trimStart()) {
+          try { audio.currentTime = trimStart(); } catch (e) { audio.pause(); }
+        } else {
+          audio.pause();
+        }
+      }
+    });
+    audio.addEventListener("loadedmetadata", function () {
+      layoutWave();
+      updateTimeReadout();
+      drawSpectrumIdle();
     });
     audio.addEventListener("play", function () {
+      ensureWave();
+      if (playToggle) playToggle.innerHTML = "&#10074;&#10074; Pause";
       var ts = trimStart();
-      if (ts > 0.05 && audio.currentTime < ts && audio.currentTime < ts - 0.05) {
+      if (ts > 0.05 && audio.currentTime < ts) {
         try { audio.currentTime = ts; } catch (e) { /* metadata not ready yet */ }
       }
       if (ensureGraph()) {
@@ -400,10 +1129,24 @@
         tick();
       }
     });
+    if (playToggle) playToggle.addEventListener("click", function () {
+      if (audio.paused) { audio.play(); } else { audio.pause(); }
+    });
+    if (restartBtn) restartBtn.addEventListener("click", function () {
+      try { audio.currentTime = trimStart(); } catch (e) { /* not ready */ }
+      audio.play();
+    });
     audio.addEventListener("pause", resetMeter);
     audio.addEventListener("ended", resetMeter);
-    card.querySelectorAll("[data-edit-preview]").forEach(function (input) {
-      input.addEventListener("input", applyEditPreview);
+    card.querySelectorAll("input[type=range][data-edit-preview]").forEach(function (input) {
+      input.addEventListener("input", function () { updateReadout(input); applyEditPreview(); });
+      input.addEventListener("change", function () { updateReadout(input); applyEditPreview(); });
+    });
+    card.querySelectorAll("input[type=range]:not([data-edit-preview])").forEach(function (input) {
+      input.addEventListener("input", function () { updateReadout(input); });
+      input.addEventListener("change", function () { updateReadout(input); });
+    });
+    card.querySelectorAll('input[type="checkbox"][data-edit-preview]').forEach(function (input) {
       input.addEventListener("change", applyEditPreview);
     });
     if (slider) {
@@ -415,9 +1158,40 @@
         }
       });
     }
+    refreshReadouts();
+    applyEditPreview();
+    layoutWave();
   });
 })();
 </script>
+<script>
+(function () {
+  var cards = Array.prototype.slice.call(document.querySelectorAll(".review-stack .review-card"));
+  if (!cards.length) return;
+  var prev = document.getElementById("review-prev");
+  var next = document.getElementById("review-next");
+  var pos = document.getElementById("review-position");
+  var idx = 0;
+  function show(n) {
+    idx = Math.max(0, Math.min(cards.length - 1, n));
+    cards.forEach(function (c, j) {
+      c.style.display = j === idx ? "" : "none";
+      if (j !== idx) {
+        var a = c.querySelector("audio");
+        if (a && !a.paused) a.pause();
+      }
+    });
+    if (pos) pos.textContent = "Submission " + (idx + 1) + " of " + cards.length;
+    if (prev) prev.disabled = idx === 0;
+    if (next) next.disabled = idx === cards.length - 1;
+    cards[idx].dispatchEvent(new Event("review:shown"));
+  }
+  if (prev) prev.addEventListener("click", function () { show(idx - 1); });
+  if (next) next.addEventListener("click", function () { show(idx + 1); });
+  show(0);
+})();
+</script>
+{% if admin_view == 'all' %}
 <script>
   (function () {
     var search = document.getElementById("submission-search");
@@ -436,4 +1210,5 @@
     filter.addEventListener("change", apply);
   })();
 </script>
+{% endif %}
 {% endblock %}

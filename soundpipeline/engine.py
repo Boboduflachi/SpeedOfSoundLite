@@ -179,6 +179,11 @@ def build_edit_chain(edits: dict | None, duration: float | None = None) -> list[
       limiter_enabled             bool; limiter_ceiling (dBFS, default -1.5)
       gain_db                     overall gain applied BEFORE final loudnorm
       fade_in_ms, fade_out_ms     milliseconds
+      speed                       playback speed factor (atempo, 0.5-2.0)
+      hp_freq, lp_freq            high-pass / low-pass cutoff Hz (0 = off)
+      noise_enabled               bool; noise_nr (afftdn 0-97), noise_floor (dB)
+      gate_enabled                bool; gate_threshold (dB), gate_ratio,
+                                  gate_attack / gate_release (ms)
     """
     edits = edits or {}
     chain: list[str] = []
@@ -204,6 +209,18 @@ def build_edit_chain(edits: dict | None, duration: float | None = None) -> list[
         chain.append("areverse")
         chain.append("silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05")
         chain.append("areverse")
+    speed = _f(edits, "speed", 1.0)
+    if speed and abs(speed - 1.0) > 0.001:
+        speed = min(2.0, max(0.5, speed))
+        chain.append(f"atempo={speed:g}")
+        if effective is not None:
+            effective = effective / speed
+    hp_freq = _f(edits, "hp_freq")
+    if hp_freq > 0:
+        chain.append(f"highpass=f={hp_freq:g}")
+    lp_freq = _f(edits, "lp_freq")
+    if lp_freq > 0:
+        chain.append(f"lowpass=f={lp_freq:g}")
     eq_low = _f(edits, "eq_low")
     if abs(eq_low) > 0.01:
         chain.append(f"lowshelf=frequency=100:gain={eq_low:g}")
@@ -213,6 +230,19 @@ def build_edit_chain(edits: dict | None, duration: float | None = None) -> list[
     eq_high = _f(edits, "eq_high")
     if abs(eq_high) > 0.01:
         chain.append(f"highshelf=frequency=8000:gain={eq_high:g}")
+    if edits.get("noise_enabled"):
+        nr = int(round(min(97.0, max(0.0, _f(edits, "noise_nr", 12.0)))))
+        nf = min(-20.0, max(-80.0, _f(edits, "noise_floor", -50.0)))
+        chain.append(f"afftdn=nr={nr}:nf={nf:g}")
+    if edits.get("gate_enabled"):
+        thr_db = min(-20.0, max(-80.0, _f(edits, "gate_threshold", -45.0)))
+        thr = 10 ** (thr_db / 20.0)
+        gratio = min(20.0, max(1.0, _f(edits, "gate_ratio", 4.0) or 4.0))
+        gattack = min(2000.0, max(0.0, _f(edits, "gate_attack", 10.0)))
+        grelease = min(5000.0, max(1.0, _f(edits, "gate_release", 250.0) or 250.0))
+        chain.append(
+            f"agate=threshold={thr:.6f}:ratio={gratio:g}:attack={gattack:g}:release={grelease:g}"
+        )
     if edits.get("comp_enabled"):
         thr_db = _f(edits, "comp_threshold", -18.0)
         thr = 10 ** (thr_db / 20.0)

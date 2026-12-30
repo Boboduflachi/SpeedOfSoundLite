@@ -4,11 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Live recording spreadsheet</h1>
-    <p class="page-sub">The always-updated master recording of every submission — rewritten automatically on every submit, approval, edit and delete. This is separate from <a href="/admin/exports">Exports</a>: exports are one-off snapshots you generate and download (with their own layouts); this page controls the continuous recording.</p>
-  </div>
-  <div class="page-actions">
-    <a class="btn" href="/admin/exports">Exports &amp; layouts</a>
-    <a class="btn" href="/admin/settings">Settings</a>
+    <p class="page-sub">Auto-updated recording of every submission. Separate from <a href="/admin/exports">Exports</a> (one-off snapshots).</p>
   </div>
 </div>
 
@@ -23,6 +19,47 @@
   <form method="post" action="/admin/spreadsheet/regenerate" style="margin-top:12px;">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="btn" type="submit">Regenerate now</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2 class="section-title">Custom fields <span class="tip" tabindex="0" data-tip="Extra columns you define yourself. Templates can use {field} placeholders from the standard fields — for example !{command} or {submitter} — or be left empty for a blank column to fill in by hand. Tick a custom field in the Columns picker below to include it in the recording." aria-label="About custom fields: define extra spreadsheet columns with templates using standard field placeholders, or leave the template empty for a blank column.">?</span></h2>
+  {% if custom_fields %}
+  <table class="table">
+    <thead><tr><th>Label</th><th>Template</th><th>Field key</th><th></th></tr></thead>
+    <tbody>
+      {% for d in custom_fields %}
+      <tr>
+        <td><strong>{{ d.label }}</strong></td>
+        <td><code>{{ d.template or "(blank)" }}</code></td>
+        <td class="muted">{{ d.key }}</td>
+        <td>
+          <form method="post" action="/admin/spreadsheet/custom-fields/delete" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="key" value="{{ d.key }}">
+            <button class="link-btn danger" type="submit">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No custom fields yet.</p>
+  {% endif %}
+  <form method="post" action="/admin/spreadsheet/custom-fields" class="form" style="margin-top:14px;">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid-2">
+      <div class="field">
+        <label for="cf_label">New column label</label>
+        <input type="text" id="cf_label" name="label" required maxlength="60" placeholder="e.g. Chat command">
+      </div>
+      <div class="field">
+        <label for="cf_template">Value template <span class="tip" tabindex="0" data-tip="Use {field} placeholders: name, submitter, command, description, visibility, status, file_url, duration_seconds, loudness_lufs, created_at, reviewed_at. Text outside placeholders is copied literally. Leave empty for a blank column." aria-label="About value template: use field placeholders like {command}; empty means a blank column.">?</span></label>
+        <input type="text" id="cf_template" name="template" maxlength="500" placeholder="!{command}">
+      </div>
+    </div>
+    <button class="btn" type="submit">Add custom field</button>
   </form>
 </section>
 
@@ -72,13 +109,13 @@
     </div>
 
     <div class="backend-group" data-backend-group="web" {% if settings.spreadsheet_backend != 'web' %}hidden{% endif %}>
-      <p class="muted" style="margin:0;">No file is written. The recording is the on-site table — see <a href="/admin#all-submissions">All submissions</a> on the dashboard.</p>
+      <p class="muted" style="margin:0;">No file is written. The recording is the on-site table — see <a href="/admin/submissions">All submissions</a> on the dashboard.</p>
     </div>
   </section>
 
   <section class="card">
     <h2 class="section-title">Columns</h2>
-    <p class="section-sub">Tick the fields the recording should contain. Use the arrows to set their order — the header preview updates as you go.</p>
+    <p class="section-sub">Tick fields (custom fields are listed too); arrows set the order.</p>
     {% set selected_keys = columns | map(attribute=0) | list %}
     {% set ordered = [] %}
     {% for key, label in columns %}{% set _ = ordered.append((key, label)) %}{% endfor %}
