@@ -122,7 +122,7 @@ code {
   position: sticky;
   top: 0;
   height: 100vh;
-  overflow-y: auto;
+  overflow-y: hidden;
   padding: 0 0 18px;
   border-right: 1px solid var(--border);
   background: var(--bg-soft);
@@ -987,6 +987,37 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .side-actions .btn { flex: 1 1 0; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; padding: 6px 6px; white-space: nowrap; }
 .side-logout-form { flex: 1 1 0; display: flex; margin: 0; }
 .side-logout-form .btn { flex: 1; }
+
+/* Sidebar queue counts: permanent 2x2 block above the foot. Sharp
+   corners and hairline rules match the frame. The sidebar itself
+   never scrolls — at short viewport heights the block (and the nav)
+   compress instead of overflowing. */
+.side-stats { flex: none; padding: 14px 16px 6px; }
+.side-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.side-stat { border-radius: 0; padding: 8px 10px 7px; }
+.side-stat .num { font-size: 1.3rem; line-height: 1.15; }
+.side-stat .lbl { font-size: 0.66rem; }
+@media (max-height: 920px) {
+  .side-title { margin: 13px 18px 6px; }
+  .side-link { padding-top: 5px; padding-bottom: 5px; }
+  .side-link.sub { padding-top: 3px; padding-bottom: 3px; }
+  .side-stats { padding-top: 10px; }
+  .side-stat { padding: 6px 10px 5px; }
+  .side-stat .num { font-size: 1.15rem; }
+}
+@media (max-height: 740px) {
+  .side-brand { padding: 10px 18px; }
+  .side-link.sub { display: none; }
+  .side-stats { padding: 10px 12px 2px; }
+  .side-stats-grid { grid-template-columns: repeat(4, 1fr); }
+  .side-stat { padding: 5px 6px 4px; text-align: center; }
+  .side-stat .num { font-size: 1rem; }
+  .side-stat .lbl { font-size: 0.56rem; }
+}
+@media (max-width: 920px) {
+  .side-stats { flex: 1 1 100%; padding: 4px 14px 8px; }
+  .side-stats-grid { grid-template-columns: repeat(4, 1fr); }
+}
 .footer.admin-foot { text-align: left; padding-left: calc(276px + 34px); }
 .admin-main .card { padding: 16px 18px; margin-bottom: 14px; }
 .admin-main .page-head { margin-bottom: 8px; padding-bottom: 10px; }

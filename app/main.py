@@ -192,9 +192,12 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
         except Exception:  # noqa: BLE001 - sidebar label is decorative
             context.setdefault("admin_username", "")
         try:
-            context.setdefault("admin_pending_count", processing.stats().get("pending", 0))
-        except Exception:  # noqa: BLE001 - badge is decorative
+            _stats = processing.stats()
+            context.setdefault("admin_pending_count", _stats.get("pending", 0))
+            context.setdefault("admin_stats", _stats)
+        except Exception:  # noqa: BLE001 - sidebar counts are decorative
             context.setdefault("admin_pending_count", 0)
+            context.setdefault("admin_stats", {})
     # Popup notice: rejection notices are tied to the signed-in Twitch
     # account. If this visitor is signed in and their latest submission
     # was rejected (and not shown yet), attach it to the page once.

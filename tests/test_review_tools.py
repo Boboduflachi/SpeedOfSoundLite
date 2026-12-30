@@ -250,3 +250,21 @@ def test_errors_box_in_top_split_with_standalone_fallback(data_dir):
         page2 = client.get("/admin").text
         assert "errors-card" in page2
         assert "errors-box" not in page2
+
+
+def test_queue_counts_live_in_sidebar(data_dir):
+    """The Pending/Approved/Rejected/Errors counts are a permanent
+    sidebar block on every admin page, not a dashboard-only row."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    _sync_row("sidebarstats")
+    with TestClient(app, follow_redirects=False) as client:
+        _admin_login(client)
+        page = client.get("/admin").text
+        assert "side-stats-grid" in page
+        assert "stat stat-pending side-stat" in page
+        assert '<section class="stats"' not in page  # dashboard row removed
+        settings = client.get("/admin/settings").text
+        assert "side-stats-grid" in settings  # permanent across admin pages

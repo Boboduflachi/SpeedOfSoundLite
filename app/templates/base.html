@@ -66,6 +66,16 @@
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'remote' %} active{% endif %}" href="/admin/settings?section=remote">Remote &amp; identity</a>
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'exports' %} active{% endif %}" href="/admin/settings?section=exports">Exports / ZIP</a>
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'security' %} active{% endif %}" href="/admin/settings?section=security">Security</a>
+    {% if admin_stats %}
+    <section class="side-stats" aria-label="Submission counts">
+      <div class="side-stats-grid">
+        <div class="stat stat-pending side-stat"><span class="num">{{ admin_stats.get('pending', 0) }}</span><span class="lbl">Pending</span></div>
+        <div class="stat stat-approved side-stat"><span class="num">{{ admin_stats.get('approved', 0) }}</span><span class="lbl">Approved</span></div>
+        <div class="stat stat-rejected side-stat"><span class="num">{{ admin_stats.get('rejected', 0) }}</span><span class="lbl">Rejected</span></div>
+        <div class="stat stat-error side-stat"><span class="num">{{ admin_stats.get('error', 0) }}</span><span class="lbl">Errors</span></div>
+      </div>
+    </section>
+    {% endif %}
     <div class="side-foot">
       {% if admin_username %}<p class="side-user">Signed in as <strong>{{ admin_username }}</strong></p>{% endif %}
       <div class="side-actions">

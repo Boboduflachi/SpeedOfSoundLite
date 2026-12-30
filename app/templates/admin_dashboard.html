@@ -36,13 +36,6 @@
 {% endfor %}
 {% endif %}
 
-<section class="stats" aria-label="Submission counts">
-  <div class="stat stat-pending"><span class="num">{{ stats.get('pending', 0) }}</span><span class="lbl">Pending review</span></div>
-  <div class="stat stat-approved"><span class="num">{{ stats.get('approved', 0) }}</span><span class="lbl">Approved</span></div>
-  <div class="stat stat-rejected"><span class="num">{{ stats.get('rejected', 0) }}</span><span class="lbl">Rejected</span></div>
-  <div class="stat stat-error"><span class="num">{{ stats.get('error', 0) }}</span><span class="lbl">Processing errors</span></div>
-</section>
-
 {% if modules.module_review %}
 <h2 id="review-queue">Pending review {% if pending %}<span class="count-badge">{{ pending|length }}</span>{% endif %}</h2>
 {% if pending %}
