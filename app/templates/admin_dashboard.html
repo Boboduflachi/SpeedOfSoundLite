@@ -216,7 +216,7 @@
             </div>
           </div>
 
-          <div class="tool-group">
+          <div class="tool-group bottom-card">
             <h4>Fades &amp; speed</h4>
             <div class="ctl">
               <label for="fadein-{{ s.id }}">Fade in</label>
@@ -235,17 +235,17 @@
             </div>
           </div>
 
-          <div class="tool-group">
+          <div class="tool-group bottom-card">
             <h4>Trim options</h4>
             <div class="edit-checks stacked">
               <label class="radio-inline"><input type="checkbox" name="edit_silence_trim"> Trim leading/trailing silence</label>
               <label class="radio-inline"><input type="checkbox" data-loop-trim> Loop trim playback</label>
             </div>
-            <p class="edit-note">The waveform shows your trimmed range full-width — drag its body to slide the range, handles to resize, or click to seek. Silence trim refines the edges at render.</p>
+            <p class="edit-note">Drag the waveform body to slide, handles to resize, click to seek. Silence trim runs at render.</p>
           </div>
 
           {% if errored %}
-          <div class="tool-group errors-cell">
+          <div class="tool-group bottom-card errors-cell">
             <h4>Processing errors <span class="count-badge">{{ errored|length }}</span></h4>
             <div class="errors-list">
               {% for e in errored %}

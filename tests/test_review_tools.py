@@ -147,6 +147,7 @@ def test_review_page_pager_and_tools_markup(data_dir):
     assert 'value="save"' in page  # ...with a save-current-as-preset entry
     assert "data-preset-reset" in page  # thin Reset button beside the dropdown
     assert "data-zoom-in" in page and "data-zoom-out" in page
+    assert page.count("tool-group bottom-card") >= 3  # compact bottom row: fades/trim/errors
     assert 'id="cmd-' in page  # trigger word sits compactly in the EQ panel
     assert "trigger-ctl" in page
     assert 'type="number" id="trimstart' not in page

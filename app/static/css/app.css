@@ -740,12 +740,14 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 }
 .preset-reset { padding: 2px 9px; }
 .errors-cell h4 { color: var(--bad); }
-.errors-list { display: flex; flex-direction: column; gap: 10px; max-height: 238px; overflow-y: auto; }
-.error-item { border-top: 1px solid var(--border); padding-top: 8px; }
+.errors-list { display: flex; flex-direction: column; gap: 7px; max-height: 104px; overflow-y: auto; }
+.errors-card .errors-list { max-height: 190px; }
+.error-item { border-top: 1px solid var(--border); padding-top: 6px; }
 .error-item:first-child { border-top: none; padding-top: 0; }
 .error-item-head { font-size: 0.85rem; }
-.error-item .error-text { margin: 2px 0 0; font-size: 0.8rem; }
-.error-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+.error-item .error-text { margin: 1px 0 0; font-size: 0.76rem; line-height: 1.3; }
+.error-actions { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+.error-actions .btn { padding: 3px 8px; font-size: 0.72rem; }
 .errors-card h2 { margin-top: 0; }
 .hidden-form { display: none; }
 .preset-select {
@@ -764,22 +766,30 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .tool-groups {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 10px;
+  gap: 8px;
+  margin-top: 8px;
 }
 .tool-group {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: #171412;
-  padding: 10px 12px;
+  padding: 8px 11px;
 }
+/* Bottom row (fades / trim options / errors): kept short so the card
+   fits the viewport without scrolling. */
+.tool-group.bottom-card h4 { margin-bottom: 6px; }
+.tool-group.bottom-card .ctl { margin-bottom: 2px; }
+.tool-group.bottom-card .edit-checks { margin-bottom: 5px; }
+.tool-group.bottom-card .edit-checks.stacked { gap: 3px; }
+.tool-group.bottom-card .edit-note { margin: 5px 0 0; font-size: 0.78rem; line-height: 1.3; }
+.tool-group.errors-cell .errors-list { max-height: 92px; }
 .tool-group.wide { grid-column: 1 / -1; }
 .ctl {
   display: grid;
   grid-template-columns: 104px 1fr 60px;
   align-items: center;
   gap: 8px;
-  margin: 0 0 5px;
+  margin: 0 0 3px;
 }
 .ctl label {
   font-family: var(--mono);
@@ -802,9 +812,9 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .trigger-ctl select { width: auto; padding: 6px 8px; font-size: 0.85rem; }
 .edit-checks.stacked { flex-direction: column; gap: 6px; }
 .tool-group h4 {
-  margin: 0 0 10px;
+  margin: 0 0 7px;
   font-family: var(--mono);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -823,9 +833,9 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 }
 .edit-checks {
   display: flex;
-  gap: 8px 20px;
+  gap: 6px 16px;
   flex-wrap: wrap;
-  margin: 0 0 10px;
+  margin: 0 0 7px;
   font-family: var(--mono);
   font-size: 0.78rem;
 }
