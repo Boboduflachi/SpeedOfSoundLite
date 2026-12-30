@@ -54,13 +54,22 @@ APPEND_FIELDS = [
 
 _LOCATION_FIELDS = ("file_url", "file_path", "file_key")
 
+#: Canonical fields that exist on submission rows but not in the export
+#: catalogue — offered in the import mapping so a DB carrying e.g. the
+#: submitter's Twitch ID keeps it (and the one-primary-per-viewer rule
+#: can key off the name that sits beside it).
+IMPORT_FIELDS = [
+    ("twitch_id", "Twitch User ID"),
+    ("discord_id", "Discord User ID"),
+]
+
 _ALIASES = {
     "id": {"id", "idx", "rowid", "number", "no", "soundid", "entryid"},
     "name": {"name", "soundname", "title", "sound", "soundtitle"},
     "command": {"command", "trigger", "triggerword", "botcommand"},
     "original_name": {"originalfilename", "originalfile"},
     "submitter": {"submitter", "submittername", "username", "user", "twitch",
-                  "twitchusername", "author", "submittedby", "viewer"},
+                  "twitchusername", "twitchname", "author", "submittedby", "viewer"},
     "description": {"description", "desc", "details", "notes", "note",
                     "comment", "comments"},
     "visibility": {"visibility", "visible", "access", "publicprivate"},
@@ -81,6 +90,8 @@ _ALIASES = {
     "reviewed_by": {"reviewedby", "reviewer", "approvedby"},
     "citb": {"citb"},
     "edits_json": {"editsjson", "edits"},
+    "twitch_id": {"twitchid", "twitchuserid", "userid", "viewerid", "uid", "broadcasterid"},
+    "discord_id": {"discordid", "discorduserid", "discorduid"},
 }
 # Reverse map normalized alias -> canonical field (first field wins).
 _ALIAS_TO_FIELD: Dict[str, str] = {}
@@ -130,9 +141,10 @@ def suggest_mapping(headers: List[str]) -> Dict[str, str]:
     result: Dict[str, str] = {h: "" for h in headers}
     used: set[str] = set()
     # Pass 1: exact field-name matches ("name", "file_url", ...).
+    _candidates = FIELD_NAMES + [f for f, _ in IMPORT_FIELDS]
     for h in headers:
         n = _norm(h)
-        for field in FIELD_NAMES:
+        for field in _candidates:
             if _norm(field) == n and field not in used:
                 result[h] = field
                 used.add(field)
@@ -376,6 +388,20 @@ def list_imports() -> List[dict]:
     return out
 
 
+def confirmed_batches_pending() -> List[dict]:
+    """Confirmed imports with unfetched rows left (for the dashboard banner)."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT i.id AS import_id, i.filename, i.output_format, "
+            "COUNT(r.row_index) AS total, "
+            "SUM(CASE WHEN r.submission_id IS NULL THEN 1 ELSE 0 END) AS remaining "
+            "FROM lite_imports i JOIN lite_rows r ON r.import_id = i.id "
+            "WHERE i.status = 'confirmed' GROUP BY i.id "
+            "HAVING remaining > 0 ORDER BY i.id"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 def layout_or_default(rec: dict) -> dict:
     """Confirmed layout if saved, else the suggested mapping as a draft."""
     if rec.get("layout"):
@@ -388,6 +414,7 @@ def layout_or_default(rec: dict) -> dict:
             for h in headers
         ],
         "append_fields": list(APPEND_FIELDS),
+        "backup_rule": "settings",
     }
 
 
@@ -411,7 +438,7 @@ def save_layout(import_id: int, layout: dict, source_base_path: str = "",
     clean_cols = []
     for c in columns:
         field = str(c.get("field") or "").strip()
-        if field and field not in FIELD_NAMES:
+        if field and field not in FIELD_NAMES and field not in dict(IMPORT_FIELDS):
             raise ValueError(f"Unknown field mapping: {field}")
         label = str(c.get("label") or "").strip() or str(c.get("header") or "Column")
         clean_cols.append({
@@ -421,9 +448,12 @@ def save_layout(import_id: int, layout: dict, source_base_path: str = "",
             "include": bool(c.get("include")),
         })
     append_fields = [f for f in (layout.get("append_fields") or []) if f in FIELD_NAMES]
+    backup_rule = str(layout.get("backup_rule") or "settings").strip().lower()
+    if backup_rule not in ("settings", "on", "off"):
+        backup_rule = "settings"
     if output_format not in FORMAT_EXT:
         output_format = "csv"
-    doc = {"columns": clean_cols, "append_fields": append_fields}
+    doc = {"columns": clean_cols, "append_fields": append_fields, "backup_rule": backup_rule}
     with get_conn() as conn:
         conn.execute(
             "UPDATE lite_imports SET layout_json = ?, status = 'confirmed', "
@@ -574,8 +604,13 @@ def fetch_next_batch(import_id: int, limit: int = FETCH_BATCH) -> dict:
     columns = layout.get("columns") or []
     settings = get_all()
     proc_settings = dict(settings)
+    _backup_rule = str(layout.get("backup_rule") or "settings").strip().lower()
+    if _backup_rule == "off":
+        proc_settings["backups_enabled"] = "false"
+    elif _backup_rule == "on":
+        proc_settings["backups_enabled"] = "true"
+    # "settings" (default): keep the app's one-primary-per-viewer rule.
     proc_settings.update({
-        "backups_enabled": "false",
         "max_live_per_user": "0",
         "max_name_length": "64",
         "allowed_extensions": "mp3,wav,m4a,aac,ogg,flac,opus,webm,wma,aiff,m4b",

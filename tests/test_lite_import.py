@@ -308,6 +308,10 @@ def test_sample_import_and_continuous_export_file(data_dir):
         assert "Welcome — quick tour" in page2  # markup exists for the Tutorial button...
         assert 'data-auto-open="1"' not in page2  # ...but no longer pops up on its own
         assert 'id="tutorial-open-btn"' in page2
+        dash = client.get("/admin").text
+        assert "Fetch next 5 sounds" in dash  # next batch offered right on the review page
+        settings_page = client.get("/admin/settings?section=submissions").text
+        assert "Turning this off: every sound goes straight into the review queue" in settings_page
 
 
 def test_export_to_pc_only_skips_server_copy(data_dir):
@@ -333,3 +337,70 @@ def test_export_to_pc_only_skips_server_copy(data_dir):
         assert resp.status_code == 200
         assert "pcsound" in resp.content.decode("utf-8-sig")
         assert set(os.listdir(exports_mod.export_dir())) == before  # nothing saved server-side
+
+
+def test_suggest_mapping_twitch_and_discord_ids():
+    from app.lite_import import suggest_mapping
+
+    m = suggest_mapping(["Twitch ID", "Discord User ID", "Twitch Name"])
+    assert m["Twitch ID"] == "twitch_id"
+    assert m["Discord User ID"] == "discord_id"
+    assert m["Twitch Name"] == "submitter"
+
+
+def test_lite_fetch_respects_backup_rule_and_off_switch(data_dir, tmp_path):
+    """One primary per viewer holds (later sounds become held backups)
+    unless the import's backup rule is turned off."""
+    from app import lite_import
+    from app.config import set_settings
+    from app.processing import get_submissions
+
+    src = tmp_path / "src"
+    src.mkdir()
+    tone = tone_bytes(seconds=1)
+    headers = ["name", "submitter", "file_path"]
+    rows = [
+        {"name": "first", "submitter": "samename", "file_path": "a.mp3"},
+        {"name": "second", "submitter": "samename", "file_path": "b.mp3"},
+    ]
+    (src / "a.mp3").write_bytes(tone)
+    (src / "b.mp3").write_bytes(tone)
+
+    set_settings({"backups_enabled": "true"})
+    imp1 = lite_import.create_import("one.csv", "csv", headers, rows)
+    lite_import.save_layout(imp1, lite_import.layout_or_default(lite_import.get_import(imp1)),
+                            source_base_path=str(src))
+    lite_import.fetch_next_batch(imp1)
+    by_name = {r["name"]: r for r in get_submissions()}
+    assert by_name["first"]["status"] == "pending"
+    assert by_name["second"]["status"] == "backup" and by_name["second"]["is_backup"] == 1
+
+    # Rule off for this import: both go straight to the queue.
+    rows2 = [
+        {"name": "third", "submitter": "samename", "file_path": "a.mp3"},
+        {"name": "fourth", "submitter": "samename", "file_path": "b.mp3"},
+    ]
+    imp2 = lite_import.create_import("two.csv", "csv", headers, rows2)
+    layout2 = lite_import.layout_or_default(lite_import.get_import(imp2))
+    layout2["backup_rule"] = "off"
+    lite_import.save_layout(imp2, layout2, source_base_path=str(src))
+    lite_import.fetch_next_batch(imp2)
+    by_name = {r["name"]: r for r in get_submissions()}
+    assert by_name["third"]["status"] == "pending"
+    assert by_name["fourth"]["status"] == "pending"
+
+
+def test_five_band_eq_clean_form_and_chain():
+    from app.processing import clean_edits, edits_from_form
+    from soundpipeline import build_edit_chain
+
+    cleaned = clean_edits({"eq_60": -99, "eq_12k": 99, "eq_1k": 2})
+    assert cleaned["eq_60"] == -12.0 and cleaned["eq_12k"] == 12.0 and cleaned["eq_1k"] == 2.0
+    assert "eq_250" not in cleaned
+    form_edits = edits_from_form({"edit_eq_60": "-3", "edit_eq_4k": "4"})
+    assert form_edits["eq_60"] == -3.0 and form_edits["eq_4k"] == 4.0
+    chain = build_edit_chain({"eq_60": -3, "eq_12k": 5})
+    assert any("equalizer=frequency=60" in c for c in chain)
+    assert any("equalizer=frequency=12000" in c for c in chain)
+    # Legacy 3-band fields still render (saved presets from before).
+    assert any("lowshelf=frequency=100" in c for c in build_edit_chain({"eq_low": 2}))

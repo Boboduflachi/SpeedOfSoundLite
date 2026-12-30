@@ -68,6 +68,7 @@
 
 <section class="card" id="lite-imports">
   <h2 class="section-title"><span class="step-badge">3</span> Imports</h2>
+  <p class="section-sub">Fetching runs the <strong>same automatic processing pass as the full version</strong> — file/decode checks, duration limit, and loudness normalization to your Settings target — before each sound reaches the queue. The one-primary-per-viewer <strong>backup rule</strong> applies too (later sounds from a viewer who already has one waiting are held as backups); turn it off per-import on the confirm screen, or app-wide under <a href="/admin/settings?section=submissions#backup-settings">Settings → Submissions &amp; limits</a>, and every sound goes straight to review.</p>
   <p class="section-sub">Confirmed imports feed the review queue 5 files at a time. Each import keeps ONE current DB file (in Download DB &amp; Files → server copies) that updates itself after every batch and every review — it never makes a new file per batch.</p>
   {% if imports %}
   <div class="table-wrap">

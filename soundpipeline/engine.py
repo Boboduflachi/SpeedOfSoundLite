@@ -174,6 +174,8 @@ def build_edit_chain(edits: dict | None, duration: float | None = None) -> list[
       trim_start, trim_end        seconds (absolute; end omitted = to EOF)
       silence_trim                bool: strip leading/trailing silence
       eq_low, eq_mid, eq_high     dB gains for low shelf / peaking / high shelf
+      eq_60, eq_250, eq_1k, eq_4k, eq_12k
+                                  5-band EQ peaking gains (Hz) at approval
       comp_enabled                bool; comp_threshold (dB), comp_ratio,
                                   comp_attack (ms), comp_release (ms)
       limiter_enabled             bool; limiter_ceiling (dBFS, default -1.5)
@@ -221,6 +223,11 @@ def build_edit_chain(edits: dict | None, duration: float | None = None) -> list[
     lp_freq = _f(edits, "lp_freq")
     if lp_freq > 0:
         chain.append(f"lowpass=f={lp_freq:g}")
+    for _band_key, _band_freq in (("eq_60", 60), ("eq_250", 250), ("eq_1k", 1000),
+                                  ("eq_4k", 4000), ("eq_12k", 12000)):
+        _band_gain = _f(edits, _band_key)
+        if abs(_band_gain) > 0.01:
+            chain.append(f"equalizer=frequency={_band_freq}:width_type=o:width=1:gain={_band_gain:g}")
     eq_low = _f(edits, "eq_low")
     if abs(eq_low) > 0.01:
         chain.append(f"lowshelf=frequency=100:gain={eq_low:g}")

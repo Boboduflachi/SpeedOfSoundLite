@@ -23,6 +23,19 @@
 <div class="notice-bar" role="note"><strong>{{ processing_rows|length }} submission(s) currently processing:</strong> {{ processing_rows|map(attribute='name')|join(', ') }}. They move to the review queue automatically when finished.</div>
 {% endif %}
 
+{% if lite_batches %}
+{% for b in lite_batches %}
+<div class="notice-bar lite-next-bar" role="note">
+  <span><strong>More sounds waiting in the import:</strong> {{ b.filename }} — {{ b.remaining }} not fetched yet ({{ b.total - b.remaining }}/{{ b.total }} in so far).</span>
+  <form method="post" action="/admin/lite/fetch-next" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="import_id" value="{{ b.import_id }}">
+    <button class="btn primary btn-sm" type="submit">Fetch next 5 sounds</button>
+  </form>
+</div>
+{% endfor %}
+{% endif %}
+
 <section class="stats" aria-label="Submission counts">
   <div class="stat stat-pending"><span class="num">{{ stats.get('pending', 0) }}</span><span class="lbl">Pending review</span></div>
   <div class="stat stat-approved"><span class="num">{{ stats.get('approved', 0) }}</span><span class="lbl">Approved</span></div>
@@ -59,8 +72,21 @@
         <button type="button" class="btn play-btn" data-play-toggle aria-label="Play or pause">&#9654; Play</button>
         <button type="button" class="btn btn-sm" data-restart title="Back to trim start" aria-label="Back to trim start">&#9198;</button>
         <span class="time-readout muted" data-time-readout>0:00.0 / 0:00.0</span>
+        <label class="radio-inline loop-toggle" title="Loop the trimmed range while you tweak the EQ and tools"><input type="checkbox" data-loop-trim> Loop</label>
         <div class="analysis-cluster">
           <canvas class="spec-canvas" data-spectrum aria-hidden="true"></canvas>
+          {% if settings.edit_tools_enabled == 'true' %}
+          <div class="eq-strip" role="group" aria-label="Five-band EQ in Hertz — drag the sliders while playing to hear changes live">
+            <span class="eq-title">EQ</span>
+            {% for fid, fname, freq_label, tip in [('eq60', 'edit_eq_60', '60 Hz', '60 Hz band — rumble and thump. Cut it to clean up mud.'), ('eq250', 'edit_eq_250', '250 Hz', '250 Hz band — warmth and boxiness.'), ('eq1k', 'edit_eq_1k', '1 kHz', '1 kHz band — voice and honk presence.'), ('eq4k', 'edit_eq_4k', '4 kHz', '4 kHz band — clarity and bite.'), ('eq12k', 'edit_eq_12k', '12 kHz', '12 kHz band — hiss and sizzle. Cut to tame harsh highs.')] %}
+            <div class="eq-band">
+              <span class="ctl-val eq-val" data-val-for="{{ fid }}-{{ s.id }}"></span>
+              <div class="eq-slider-wrap"><input type="range" class="eq-vertical" id="{{ fid }}-{{ s.id }}" name="{{ fname }}" form="review-form-{{ s.id }}" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="{{ tip }}"></div>
+              <label for="{{ fid }}-{{ s.id }}">{{ freq_label }}</label>
+            </div>
+            {% endfor %}
+          </div>
+          {% endif %}
           <div class="vumeter" aria-hidden="true"><div class="vumeter-fill" data-meter></div><div class="vumeter-peak" data-meter-peak></div></div>
         </div>
         <span class="meter-readout muted" data-meter-readout>Press play.{% if s.loudness_lufs %} Stored: {{ '%.1f' % s.loudness_lufs }} LUFS.{% endif %}</span>
@@ -69,7 +95,7 @@
     {% if s.error %}
       <p class="error-callout">⚠ {{ s.error }}</p>
     {% endif %}
-    <form method="post" action="/admin/review" class="review-form">
+    <form method="post" action="/admin/review" class="review-form" id="review-form-{{ s.id }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="submission_id" value="{{ s.id }}">
 
@@ -105,11 +131,11 @@
       </div>
       {% if settings.edit_tools_enabled == 'true' %}
       <details class="edit-tools" open>
-        <summary>Edit tools — EQ · dynamics · noise &amp; gate · fades <select class="preset-select" data-preset-select aria-label="Apply a preset" title="Apply a preset"><option value="">Presets…</option><option value="voice">Clean voice</option><option value="denoise">De-noise</option><option value="gate">Gate hiss</option><option value="save">Save current as preset…</option></select> <button type="button" class="btn btn-sm preset-reset" data-preset-reset title="Reset all editing tools to their defaults">Reset</button> <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
+        <summary>Edit tools — 5-band EQ is by the spectrum · dynamics · noise &amp; gate · fades <select class="preset-select" data-preset-select aria-label="Apply a preset" title="Apply a preset"><option value="">Presets…</option><option value="voice">Clean voice</option><option value="denoise">De-noise</option><option value="gate">Gate hiss</option><option value="save">Save current as preset…</option></select> <button type="button" class="btn btn-sm preset-reset" data-preset-reset title="Reset all editing tools to their defaults">Reset</button> <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
 
         <div class="tool-groups">
           <div class="tool-group">
-            <h4>EQ &amp; filters</h4>
+            <h4>Filters &amp; trigger</h4>
             <div class="trigger-ctl">
               <label class="sr-only" for="cmd-{{ s.id }}">Trigger word</label>
               <input type="text" id="cmd-{{ s.id }}" name="command" value="{{ s.command or s.name }}" maxlength="32" title="Trigger word typed in chat after ! or # (letters, digits, hyphens, underscores)" aria-label="Trigger word">
@@ -122,21 +148,6 @@
               <label for="hpfreq-{{ s.id }}">High-pass</label>
               <input type="range" id="hpfreq-{{ s.id }}" name="edit_hp_freq" min="0" max="500" step="5" value="0" data-edit-preview data-off="off" data-unit=" Hz" title="Cuts everything below this frequency — 60–100 Hz cleans mic rumble/plosives">
               <span class="ctl-val" data-val-for="hpfreq-{{ s.id }}"></span>
-            </div>
-            <div class="ctl">
-              <label for="eqlow-{{ s.id }}">Low shelf</label>
-              <input type="range" id="eqlow-{{ s.id }}" name="edit_eq_low" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="Boost (+dB) or cut (−dB) the lows around 100 Hz">
-              <span class="ctl-val" data-val-for="eqlow-{{ s.id }}"></span>
-            </div>
-            <div class="ctl">
-              <label for="eqmid-{{ s.id }}">Mid</label>
-              <input type="range" id="eqmid-{{ s.id }}" name="edit_eq_mid" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="Boost or cut around 1 kHz — where voice and honk live">
-              <span class="ctl-val" data-val-for="eqmid-{{ s.id }}"></span>
-            </div>
-            <div class="ctl">
-              <label for="eqhigh-{{ s.id }}">High shelf</label>
-              <input type="range" id="eqhigh-{{ s.id }}" name="edit_eq_high" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="Boost or cut the highs around 8 kHz (hiss, sizzle)">
-              <span class="ctl-val" data-val-for="eqhigh-{{ s.id }}"></span>
             </div>
             <div class="ctl">
               <label for="lpfreq-{{ s.id }}">Low-pass</label>
@@ -239,9 +250,8 @@
             <h4>Trim options</h4>
             <div class="edit-checks stacked">
               <label class="radio-inline"><input type="checkbox" name="edit_silence_trim"> Trim leading/trailing silence</label>
-              <label class="radio-inline"><input type="checkbox" data-loop-trim> Loop trim playback</label>
             </div>
-            <p class="edit-note">Drag the waveform body to slide, handles to resize, click to seek. Silence trim runs at render.</p>
+            <p class="edit-note">Drag the waveform body to slide, handles to resize, click to seek. Silence trim runs at render. (Loop playback is the toggle beside Play.)</p>
           </div>
 
           {% if errored %}
@@ -405,7 +415,9 @@
     var gainVal = card.querySelector("[data-gain-val]");
     var initialReadout = readout ? readout.textContent : "";
     var gainNode = null, analyser = null, raf = null, graphReady = false;
-    var hpNode = null, lpNode = null, eqLow = null, eqMid = null, eqHigh = null;
+    var hpNode = null, lpNode = null, eqBands = [];
+    var EQ_BAND_KEYS = ["eq_60", "eq_250", "eq_1k", "eq_4k", "eq_12k"];
+    var EQ_BAND_FREQS = [60, 250, 1000, 4000, 12000];
     var gateNode = null, gateAnalyser = null, compNode = null, limiterNode = null;
 
     var waveWrap = card.querySelector("[data-wave-wrap]");
@@ -477,9 +489,9 @@
         var lp = editVal("lp_freq", 0);
         lpNode.frequency.setTargetAtTime(lp > 0 ? lp : 20000, t, 0.03);
       }
-      if (eqLow) eqLow.gain.setTargetAtTime(editVal("eq_low", 0), t, 0.03);
-      if (eqMid) eqMid.gain.setTargetAtTime(editVal("eq_mid", 0), t, 0.03);
-      if (eqHigh) eqHigh.gain.setTargetAtTime(editVal("eq_high", 0), t, 0.03);
+      eqBands.forEach(function (node, i) {
+        if (node) node.gain.setTargetAtTime(editVal(EQ_BAND_KEYS[i], 0), t, 0.03);
+      });
       if (gateNode && !editOn("gate_enabled")) {
         gateNode.gain.setTargetAtTime(1, t, 0.03);
       }
@@ -524,9 +536,11 @@
         var source = ctx.createMediaElementSource(audio);
         hpNode = ctx.createBiquadFilter(); hpNode.type = "highpass"; hpNode.frequency.value = 10;
         lpNode = ctx.createBiquadFilter(); lpNode.type = "lowpass"; lpNode.frequency.value = 20000;
-        eqLow = ctx.createBiquadFilter(); eqLow.type = "lowshelf"; eqLow.frequency.value = 100;
-        eqMid = ctx.createBiquadFilter(); eqMid.type = "peaking"; eqMid.frequency.value = 1000; eqMid.Q.value = 1;
-        eqHigh = ctx.createBiquadFilter(); eqHigh.type = "highshelf"; eqHigh.frequency.value = 8000;
+        eqBands = EQ_BAND_FREQS.map(function (f) {
+          var n = ctx.createBiquadFilter();
+          n.type = "peaking"; n.frequency.value = f; n.Q.value = 1; n.gain.value = 0;
+          return n;
+        });
         gateNode = ctx.createGain(); gateNode.gain.value = 1;
         gateAnalyser = ctx.createAnalyser(); gateAnalyser.fftSize = 1024;
         compNode = ctx.createDynamicsCompressor();
@@ -536,11 +550,10 @@
         analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
         source.connect(hpNode);
         hpNode.connect(lpNode);
-        lpNode.connect(eqLow);
-        eqLow.connect(eqMid);
-        eqMid.connect(eqHigh);
-        eqHigh.connect(gateNode);
-        eqHigh.connect(gateAnalyser);
+        lpNode.connect(eqBands[0]);
+        for (var bi = 0; bi < eqBands.length - 1; bi++) eqBands[bi].connect(eqBands[bi + 1]);
+        eqBands[eqBands.length - 1].connect(gateNode);
+        eqBands[eqBands.length - 1].connect(gateAnalyser);
         gateNode.connect(compNode);
         compNode.connect(limiterNode);
         limiterNode.connect(gainNode);
@@ -880,7 +893,7 @@
     function applyPreset(kind) {
       if (kind === "reset") {
         setField("hp_freq", 0); setField("lp_freq", 0);
-        setField("eq_low", 0); setField("eq_mid", 0); setField("eq_high", 0);
+        EQ_BAND_KEYS.forEach(function (k) { setField(k, 0); });
         setField("comp_threshold", -18); setField("comp_ratio", 3);
         setField("comp_attack", 20); setField("comp_release", 200);
         setField("limiter_ceiling", -1.5);
@@ -897,18 +910,19 @@
         }
       } else if (kind === "voice") {
         setField("hp_freq", 80);
+        setField("eq_250", 1); setField("eq_1k", 2); setField("eq_4k", 2);
         setCheck("comp_enabled", true);
         setField("comp_threshold", -18); setField("comp_ratio", 3);
         setCheck("limiter_enabled", true);
       } else if (kind === "denoise") {
         setCheck("noise_enabled", true);
         setField("noise_nr", 20); setField("noise_floor", -50);
-        setField("hp_freq", 60);
+        setField("hp_freq", 60); setField("eq_12k", -4);
       } else if (kind === "gate") {
         setCheck("gate_enabled", true);
         setField("gate_threshold", -45); setField("gate_ratio", 4);
         setField("gate_attack", 10); setField("gate_release", 250);
-        setField("hp_freq", 60);
+        setField("hp_freq", 60); setField("eq_12k", -3);
       }
       refreshReadouts();
       applyEditPreview();

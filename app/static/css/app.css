@@ -662,6 +662,14 @@ input[type="range"] { accent-color: var(--primary); }
   transition: height 0.05s linear;
 }
 .vumeter-peak { position: absolute; left: 0; right: 0; bottom: 0%; height: 2px; background: #fff; }
+.eq-strip { display: flex; align-items: flex-start; gap: 2px; border: 1px solid var(--border); border-radius: 6px; background: #100e0d; padding: 4px 6px; }
+.eq-title { align-self: center; font-family: var(--mono); font-size: 0.62rem; font-weight: 700; letter-spacing: 0.12em; color: var(--primary-soft); writing-mode: vertical-rl; transform: rotate(180deg); margin-right: 2px; }
+.eq-band { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 36px; }
+.eq-val { text-align: center; font-size: 0.62rem; min-height: 0.8rem; }
+.eq-slider-wrap { height: 72px; width: 22px; display: flex; align-items: center; justify-content: center; }
+.eq-vertical { width: 68px; flex: none; margin: 0; transform: rotate(-90deg); accent-color: var(--primary); }
+.eq-band label { font-family: var(--mono); font-size: 0.62rem; color: var(--muted); text-align: center; line-height: 1.15; white-space: nowrap; }
+.loop-toggle { font-size: 0.8rem; white-space: nowrap; }
 .meter-readout { font-size: 0.78rem; font-variant-numeric: tabular-nums; min-width: 78px; }
 
 .sr-only {
@@ -738,6 +746,8 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   color: var(--primary-soft);
   cursor: pointer;
 }
+.lite-next-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lite-next-bar form { margin-left: auto; }
 .lite-map-table select, .lite-map-table input[type="text"] { width: 100%; }
 .lite-sample { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tutorial-dialog { max-width: 560px; }
@@ -929,11 +939,18 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   font-family: var(--mono); font-size: 0.72rem; color: var(--muted);
   letter-spacing: 0.04em;
 }
-.side-actions { display: flex; gap: 8px; }
-.side-actions .btn { flex: 1; }
-.side-logout-form { flex: 1; display: flex; margin: 0; }
+.side-actions { display: flex; gap: 8px; align-items: stretch; }
+.side-actions .btn { flex: 1 1 0; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; padding: 6px 6px; white-space: nowrap; }
+.side-logout-form { flex: 1 1 0; display: flex; margin: 0; }
 .side-logout-form .btn { flex: 1; }
 .footer.admin-foot { text-align: left; padding-left: calc(276px + 34px); }
+.admin-main .card { padding: 16px 18px; margin-bottom: 14px; }
+.admin-main .page-head { margin-bottom: 8px; padding-bottom: 10px; }
+.admin-main .form .field { margin-bottom: 12px; }
+.admin-main .table th, .admin-main .table td { padding: 7px 10px; }
+.admin-main .section-title { margin-top: 0; }
+.admin-main h2 { margin-top: 18px; }
+.admin-main .grid-2, .admin-main .grid-3 { gap: 12px; }
 .admin-main .page-sub { max-width: 860px; }
 .admin-main fieldset.card,
 .admin-main section.card,

@@ -124,7 +124,7 @@ def clean_edits(raw: Optional[dict]) -> dict:
         out["trim_end"] = trim_end
     if _edit_on(raw, "silence_trim"):
         out["silence_trim"] = True
-    for key in ("eq_low", "eq_mid", "eq_high"):
+    for key in ("eq_low", "eq_mid", "eq_high", "eq_60", "eq_250", "eq_1k", "eq_4k", "eq_12k"):
         value = _clamp(_edit_num(raw, key), -12.0, 12.0)
         if abs(value) > 0.01:
             out[key] = value
@@ -186,6 +186,11 @@ def edits_from_form(form) -> dict:
         "eq_low": get("edit_eq_low"),
         "eq_mid": get("edit_eq_mid"),
         "eq_high": get("edit_eq_high"),
+        "eq_60": get("edit_eq_60"),
+        "eq_250": get("edit_eq_250"),
+        "eq_1k": get("edit_eq_1k"),
+        "eq_4k": get("edit_eq_4k"),
+        "eq_12k": get("edit_eq_12k"),
         "comp_enabled": get("edit_comp_enabled"),
         "comp_threshold": get("edit_comp_threshold"),
         "comp_ratio": get("edit_comp_ratio"),

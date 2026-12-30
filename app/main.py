@@ -1036,6 +1036,7 @@ def admin_dashboard(request: Request, session=Depends(get_admin_session)):
         stats=processing.stats(),
         settings=settings,
         submissions_open=processing.submissions_open_now(settings),
+        lite_batches=lite_import.confirmed_batches_pending(),
         admin_view="all" if request.url.path.startswith("/admin/submissions") else "review",
         sync_errors=processing.last_sync_errors(),
     )
@@ -1242,8 +1243,8 @@ def admin_lite_confirm_page(import_id: int, request: Request, session=Depends(ge
         rec=rec,
         layout=lite_import.layout_or_default(rec),
         sample=lite_import.first_row_sample(rec),
-        fields=exports.FIELDS,
-        field_labels=exports.FIELD_LABELS,
+        fields=list(exports.FIELDS) + lite_import.IMPORT_FIELDS,
+        field_labels={**exports.FIELD_LABELS, **dict(lite_import.IMPORT_FIELDS)},
         append_candidates=lite_import.APPEND_FIELDS,
         formats=exports.EXPORT_FORMATS,
     )
@@ -1275,7 +1276,8 @@ async def admin_lite_confirm(import_id: int, request: Request):
     try:
         lite_import.save_layout(
             import_id,
-            {"columns": columns, "append_fields": form.getlist("append_field")},
+            {"columns": columns, "append_fields": form.getlist("append_field"),
+             "backup_rule": str(form.get("backup_rule") or "settings")},
             source_base_path=str(form.get("source_base_path") or ""),
             source_base_url=str(form.get("source_base_url") or ""),
             output_format=str(form.get("output_format") or "csv"),

@@ -51,6 +51,20 @@
   </section>
 
   <section class="card">
+    <h2 class="section-title">Backup rule for this import</h2>
+    <p class="section-sub">The <strong>one primary sound per viewer</strong> rule: if a viewer already has a sound waiting or approved, their later sounds are <strong>held as backups</strong> — fully processed, but kept out of the review queue until the primary is rejected/deleted or you promote the backup. Viewers are matched by Twitch name (and ID, when your DB has one).</p>
+    <div class="field">
+      <label for="lite_backup_rule">Apply the backup rule…</label>
+      <select id="lite_backup_rule" name="backup_rule" style="max-width:340px;">
+        <option value="settings" {% if layout.backup_rule != 'off' and layout.backup_rule != 'on' %}selected{% endif %}>Follow the app setting (Settings → Submissions &amp; limits)</option>
+        <option value="on" {% if layout.backup_rule == 'on' %}selected{% endif %}>Always apply it for this import</option>
+        <option value="off" {% if layout.backup_rule == 'off' %}selected{% endif %}>Never — every sound goes straight to the review queue</option>
+      </select>
+      <small>Turning it off means <strong>no held backups and nothing waits behind a primary</strong>: every row in this DB is reviewed on its own. Use that when each row is an independent sound, or when your DB already marks which sound is each viewer's primary.</small>
+    </div>
+  </section>
+
+  <section class="card">
     <h2 class="section-title">Where the files live</h2>
     <p class="section-sub">Locations recorded in the DB may be full URLs, absolute server paths, or relative paths. If they're relative, say what they're relative to:</p>
     <div class="grid-2">
