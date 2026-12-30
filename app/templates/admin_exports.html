@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Exports — SpeedOfSound{% endblock %}
+{% block title %}Download DB & Files — SpeedOfSound{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Exports</h1>
-    <p class="page-sub">Generate the database file, bundle it with the sound files, and define reusable layouts — in that order.</p>
+    <h1>Download DB &amp; Files</h1>
+    <p class="page-sub">Make a DB file (CSV/XLSX/JSON/TSV) to download to your computer, bundle it with the sound files in a ZIP, define reusable layouts, and re-download files already saved on the server. (Your app's live log lives under Real-Time Recording Sheet; files you feed in arrive via Lite import.)</p>
   </div>
   <div class="page-actions">
     <a class="btn" href="/admin">Dashboard</a>
@@ -20,7 +20,7 @@
 
 <section class="card" id="export-database">
   <h2 class="section-title"><span class="step-badge">1</span> Export database</h2>
-  <p class="section-sub">Pick a format and layout, optionally filter, and download a fresh DB file.</p>
+  <p class="section-sub">Pick a format and layout, optionally filter, then save the DB file on the server and/or download it straight to your computer.</p>
   <form method="post" action="/admin/exports/generate" class="form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="grid-3">
@@ -72,6 +72,11 @@
         <label for="gen_q">Search (name / user)</label>
         <input type="text" id="gen_q" name="q" placeholder="optional">
       </div>
+    </div>
+    <div class="field">
+      <label>Where should the file go?</label>
+      <label class="radio"><input type="radio" name="dest" value="both" checked> Save a copy on this server <strong>and</strong> download to my computer</label>
+      <label class="radio"><input type="radio" name="dest" value="pc"> Download to my computer only (don't save on the server)</label>
     </div>
     <p class="notice-bar" id="gen-status-warn" hidden>Heads up: this selection includes sounds that are <strong>not approved</strong> (pending, rejected, processing, backup or errored). Their rows — and files, in a ZIP — will be included exactly as chosen.</p>
     <button class="btn primary" type="submit">Generate &amp; download</button>
@@ -152,6 +157,11 @@
         <input type="text" id="zip_q" name="q" placeholder="optional">
       </div>
     </div>
+    <div class="field">
+      <label>Where should the file go?</label>
+      <label class="radio"><input type="radio" name="dest" value="both" checked> Save a copy on this server <strong>and</strong> download to my computer</label>
+      <label class="radio"><input type="radio" name="dest" value="pc"> Download to my computer only (don't save on the server)</label>
+    </div>
     <p class="notice-bar" id="zip-status-warn" hidden>Heads up: this selection includes sounds that are <strong>not approved</strong> (pending, rejected, processing, backup or errored). Their rows and files will be included exactly as chosen.</p>
     <button class="btn primary" type="submit">Create ZIP &amp; download</button>
   </form>
@@ -216,7 +226,7 @@
 
 <section class="card" id="generated-files">
   <h2 class="section-title"><span class="step-badge">4</span> Generated files</h2>
-  <p class="section-sub">Everything you've generated so far, ready to re-download any time.</p>
+  <p class="section-sub">Copies saved on this server, ready to re-download any time. (Lite imports also keep their one up-to-date DB file here.)</p>
   {% if files %}
   <table class="table">
     <thead><tr><th>File</th><th>Size</th><th></th></tr></thead>

@@ -1,15 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Live spreadsheet — Admin{% endblock %}
+{% block title %}Real-Time Recording Sheet — Admin{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Live recording spreadsheet</h1>
-    <p class="page-sub">Auto-updated recording of every submission. Separate from <a href="/admin/exports">Exports</a> (one-off snapshots).</p>
+    <h1>Real-Time Recording Sheet</h1>
+    <p class="page-sub">This app's own live log — it fills in by itself as submissions are processed and reviewed. <strong>This is not the DB file you import</strong> (that's <a href="/admin/lite">Lite import</a>), and it's not a download either — for a file to keep or send on, use <a href="/admin/exports">Download DB &amp; Files</a>.</p>
   </div>
 </div>
 
 <section class="card">
-  <h2 class="section-title">Current recording</h2>
+  <h2 class="section-title">Live log status</h2>
   <p style="margin:0;">{{ status }}</p>
   {% if sync_error %}
   <p class="error-text" style="margin-top:8px;">Last sync failed: {{ sync_error }}</p>

@@ -8,7 +8,7 @@
 </div>
 
 <nav class="settings-tabs" aria-label="Settings sections">
-  {% for key, label in [('general', 'General'), ('audio', 'Audio'), ('submissions', 'Submissions'), ('storage', 'Storage'), ('bots', 'Bot index'), ('discord', 'Discord bot'), ('modules', 'Modules'), ('remote', 'Remote & identity'), ('exports', 'Exports'), ('security', 'Security')] %}
+  {% for key, label in [('general', 'General'), ('audio', 'Audio'), ('submissions', 'Submissions'), ('storage', 'Storage'), ('bots', 'Twitch Bot Index setup'), ('discord', 'Discord bot'), ('modules', 'Modules'), ('remote', 'Remote & identity'), ('exports', 'Download DB & Files'), ('security', 'Security')] %}
   <a href="/admin/settings?section={{ key }}"{% if settings_section == key %} class="active"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>
@@ -135,15 +135,15 @@
   </fieldset>
 
   <fieldset class="card span2">
-    <legend id="spreadsheet-settings">Live recording spreadsheet <span class="tip" tabindex="0" data-tip="The always-updated master recording of every submission (CSV, Excel file or Google Sheet) is configured on its own page, so backend and column changes save independently of the rest of settings." aria-label="Help: The always-updated master recording of every submission (CSV, Excel file or Google Sheet) is configured on its own page, so backend and column changes save independently of the rest of settings.">?</span></legend>
+    <legend id="spreadsheet-settings">Real-Time Recording Sheet <span class="tip" tabindex="0" data-tip="The always-updated master recording of every submission (CSV, Excel file or Google Sheet) is configured on its own page, so backend and column changes save independently of the rest of settings." aria-label="Help: The always-updated master recording of every submission (CSV, Excel file or Google Sheet) is configured on its own page, so backend and column changes save independently of the rest of settings.">?</span></legend>
 
-    <a class="btn" href="/admin/spreadsheet">Open spreadsheet settings</a>
+    <a class="btn" href="/admin/spreadsheet">Open Real-Time Recording Sheet settings</a>
   </fieldset>
 {% endif %}
 
   {% if settings_section == 'bots' %}
   <fieldset class="card span2">
-    <legend id="bot-settings">Bot index</legend>
+    <legend id="bot-settings">Twitch Bot Index setup</legend>
     <div class="grid-2">
       <div class="field">
         <label>Twitch bot index generation <span class="tip" tabindex="0" data-tip="Controlled by the Twitch bot index generation toggle under Deployment profile &amp; modules below." aria-label="Help: Controlled by the Twitch bot index generation toggle under Deployment profile &amp; modules below.">?</span></label>
@@ -383,7 +383,7 @@
         </select>
       </div>
       <div class="field">
-        <label for="module_bot_index">Twitch bot index generation <span class="tip" tabindex="0" data-tip="The single switch for index generation (the Bot index section below only sets the file path)." aria-label="Help: The single switch for index generation (the Bot index section below only sets the file path).">?</span></label>
+        <label for="module_bot_index">Twitch bot index generation <span class="tip" tabindex="0" data-tip="The single switch for index generation (the Twitch Bot Index setup section below only sets the file path)." aria-label="Help: The single switch for index generation (the Twitch Bot Index setup section below only sets the file path).">?</span></label>
         <select id="module_bot_index" name="module_bot_index" class="module-toggle">
           <option value="true" {% if settings.module_bot_index == 'true' %}selected{% endif %}>Enabled</option>
           <option value="false" {% if settings.module_bot_index != 'true' %}selected{% endif %}>Disabled</option>

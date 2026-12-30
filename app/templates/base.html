@@ -20,7 +20,7 @@
     <a class="nav-link{% if path == '/faq' %} current{% endif %}" href="/faq"{% if path == '/faq' %} aria-current="page"{% endif %}>FAQ</a>
     {% if admin %}
       <a class="nav-link" href="/admin">Admin</a>
-      <form method="post" action="/admin/logout" class="inline">
+      <form method="post" action="/admin/logout" class="inline" onsubmit="return confirm('Log out now?\n\nMake sure you have saved or exported anything you need first — unsaved work on this screen will be lost.');">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="link-btn" type="submit">Log out</button>
       </form>
@@ -46,11 +46,11 @@
     {% if modules.module_exports or modules.module_spreadsheet %}
     <p class="side-title">Output</p>
     {% if modules.module_exports %}
-    <a class="side-link{% if path == '/admin/exports' %} active{% endif %}" href="/admin/exports"{% if path == '/admin/exports' %} aria-current="page"{% endif %}>Exports</a>
+    <a class="side-link{% if path == '/admin/exports' %} active{% endif %}" href="/admin/exports"{% if path == '/admin/exports' %} aria-current="page"{% endif %}>Download DB &amp; Files</a>
     <a class="side-link sub" href="/admin/exports#generated-files">Generated files</a>
     {% endif %}
     {% if modules.module_spreadsheet %}
-    <a class="side-link{% if path == '/admin/spreadsheet' %} active{% endif %}" href="/admin/spreadsheet"{% if path == '/admin/spreadsheet' %} aria-current="page"{% endif %}>Recording spreadsheet</a>
+    <a class="side-link{% if path == '/admin/spreadsheet' %} active{% endif %}" href="/admin/spreadsheet"{% if path == '/admin/spreadsheet' %} aria-current="page"{% endif %}>Real-Time Recording Sheet</a>
     {% endif %}
     {% endif %}
     <p class="side-title">Configure</p>
@@ -69,8 +69,9 @@
     <div class="side-foot">
       {% if admin_username %}<p class="side-user">Signed in as <strong>{{ admin_username }}</strong></p>{% endif %}
       <div class="side-actions">
+        <button type="button" class="btn btn-sm" id="tutorial-open-btn" title="Show the quick tutorial again">Tutorial</button>
         <a class="btn btn-sm" href="/submit">View site</a>
-        <form method="post" action="/admin/logout" class="side-logout-form">
+        <form method="post" action="/admin/logout" class="side-logout-form" onsubmit="return confirm('Log out now?\n\nMake sure you have saved or exported anything you need first — unsaved work on this screen will be lost.');">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn btn-sm" type="submit">Log out</button>
         </form>
@@ -108,6 +109,41 @@
 </footer>
 {% endif %}
 
+
+{% if admin_area %}
+<dialog id="tutorial-dialog" class="notice-dialog tutorial-dialog" {% if show_tutorial %}data-auto-open="1"{% endif %} aria-labelledby="tutorial-title">
+  <h2 id="tutorial-title">Welcome — quick tour</h2>
+  <p class="muted">Here's the whole job in five steps. You only see this once.</p>
+  <ol class="tutorial-steps">
+    <li><strong>Feed in the DB file.</strong> Admin → <a href="/admin/lite">Lite import</a>: upload the database/spreadsheet the other site made from its submissions.</li>
+    <li><strong>Check the layout.</strong> Lite reads the file and asks you to confirm which column is which. Nothing downloads until you confirm.</li>
+    <li><strong>Review 5 at a time.</strong> Sounds are pulled in batches of five into the review queue, where you play, edit, approve or reject them as usual.</li>
+    <li><strong>Finals upload back.</strong> Approved sounds are sent to the destination you set under Lite import → Upload-back (or stay in this app's storage).</li>
+    <li><strong>Download the finished DB.</strong> One DB file keeps updating as you work — grab it anytime from Lite import or Download DB &amp; Files. The Real-Time Recording Sheet is this app's own live log; it's <em>not</em> the file you import.</li>
+  </ol>
+  <p class="muted">Stuck later? The <strong>Tutorial</strong> button at the bottom of the sidebar brings this back.</p>
+  <div class="notice-actions tutorial-actions">
+    <button type="button" class="btn" id="tutorial-later-btn">Remind me later</button>
+    <form method="post" action="/admin/tutorial/dismiss" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ request.path }}">
+      <button class="btn primary" type="submit">Got it — don't show again</button>
+    </form>
+  </div>
+</dialog>
+<script>
+(function () {
+  var td = document.getElementById("tutorial-dialog");
+  if (!td) return;
+  var openBtn = document.getElementById("tutorial-open-btn");
+  var laterBtn = document.getElementById("tutorial-later-btn");
+  function openTutorial() { if (!td.open && td.showModal) td.showModal(); else if (!td.open) td.setAttribute("open", ""); }
+  if (openBtn) openBtn.addEventListener("click", openTutorial);
+  if (laterBtn) laterBtn.addEventListener("click", function () { td.close(); });
+  if (td.dataset.autoOpen === "1") openTutorial();
+})();
+</script>
+{% endif %}
 
 {% if rejection_notice %}
 <dialog class="notice-dialog" id="rejection-notice" aria-labelledby="rejection-title">

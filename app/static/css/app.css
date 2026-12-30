@@ -116,7 +116,7 @@ code {
   align-items: start;
   width: 100%;
 }
-.admin-main { padding: 28px 34px 70px; min-width: 0; width: 100%; }
+.admin-main { padding: 22px 28px 56px; min-width: 0; width: 100%; }
 
 .admin-sidebar {
   position: sticky;
@@ -740,6 +740,11 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 }
 .lite-map-table select, .lite-map-table input[type="text"] { width: 100%; }
 .lite-sample { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tutorial-dialog { max-width: 560px; }
+.tutorial-steps { margin: 10px 0 4px; padding-left: 22px; color: var(--text); }
+.tutorial-steps li { margin-bottom: 9px; line-height: 1.45; }
+.tutorial-actions { align-items: center; gap: 10px; flex-wrap: wrap; }
+.tutorial-actions form { margin: 0; }
 .preset-reset { padding: 2px 9px; }
 .errors-cell h4 { color: var(--bad); }
 .errors-list { display: flex; flex-direction: column; gap: 7px; max-height: 104px; overflow-y: auto; }
@@ -940,7 +945,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .settings-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  gap: 14px;
   align-items: start;
 }
 .settings-form fieldset.card { margin-bottom: 0; }

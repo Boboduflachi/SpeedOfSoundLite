@@ -179,6 +179,7 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
         context.setdefault("modules", _modules)
         context.setdefault("deployment_profile", _settings.get("deployment_profile", "full"))
         context.setdefault("public_form_enabled", _modules["module_public_form"])
+        context.setdefault("show_tutorial", bool(session) and str(_settings.get("tutorial_dismissed", "false")).strip().lower() not in ("true", "1", "yes", "on"))
         context.setdefault("show_header_branding", str(_settings.get("show_header_branding", "true")).strip().lower() not in ("false", "0", "off", "no"))
     except Exception:  # noqa: BLE001 - nav flags are decorative if settings unavailable
         context.setdefault("modules", {})
@@ -304,8 +305,10 @@ def public_csrf_ok(request: Request, token: str) -> bool:
 # ---------------------------------------------------------------------------
 @app.get("/")
 def index(request: Request):
-    # No landing page: the submit form is the front door.
-    return RedirectResponse(url="/submit", status_code=303)
+    # Lite version: no public landing/submit front door — admins land on
+    # the admin login (the submit page itself is removed in the later
+    # strip pass; until then it remains reachable at /submit).
+    return RedirectResponse(url="/admin/login", status_code=303)
 
 
 @app.get("/submit", response_class=HTMLResponse)
@@ -1331,6 +1334,49 @@ async def admin_lite_upload_options(request: Request):
     return RedirectResponse(url="/admin/lite?msg=Upload-back+options+saved.", status_code=303)
 
 
+@app.post("/admin/lite/sample")
+async def admin_lite_sample(request: Request):
+    """Create a practice import (generated sounds in data/lite-sample/)."""
+    session, redirect = _lite_gate(request)
+    if redirect:
+        return redirect
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/lite?err=Invalid+request.", status_code=303)
+    import_id = lite_import.create_sample_import()
+    return RedirectResponse(url=f"/admin/lite/{import_id}/confirm?msg=" + _quote("Sample test import created — check the layout, then fetch the first 5."), status_code=303)
+
+
+@app.get("/admin/lite/sample.zip")
+def admin_lite_sample_zip(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    return Response(
+        lite_import.build_sample_zip(),
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="lite-sample-pack.zip"'},
+    )
+
+
+@app.post("/admin/tutorial/dismiss")
+async def admin_tutorial_dismiss(request: Request):
+    """Dismiss the first-run tutorial for good (per this app's settings)."""
+    session, redirect = require_admin(request)
+    if redirect:
+        return redirect
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
+    from .config import set_settings
+
+    set_settings({"tutorial_dismissed": "true"})
+    nxt = str(form.get("next") or "/admin")
+    if not (nxt == "/admin" or nxt.startswith("/admin/")) or "//" in nxt:
+        nxt = "/admin"
+    sep = "&" if "?" in nxt else "?"
+    return RedirectResponse(url=f"{nxt}{sep}msg=" + _quote("Tutorial dismissed. Reopen it anytime with the Tutorial button in the sidebar."), status_code=303)
+
+
 @app.get("/admin/lite/{import_id}/export")
 def admin_lite_export(import_id: int, request: Request, format: str = "", session=Depends(get_admin_session)):
     if session is None:
@@ -1711,6 +1757,10 @@ async def admin_exports_generate(request: Request, session=Depends(get_admin_ses
     )
     db_basename = str(form.get("db_basename") or get_all().get("export_db_basename", "submissions")).strip() or "submissions"
     data, filename = exports.export(submissions, layout, fmt, db_basename=db_basename)
+    if str(form.get("dest") or "both") == "pc":
+        # Download to the admin's computer only — no copy kept on the server.
+        return Response(data, media_type=exports.FORMAT_MIME[fmt],
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
     saved = exports.save_export_file(data, filename)
     return FileResponse(saved, filename=filename, media_type=exports.FORMAT_MIME[fmt])
 
@@ -1743,6 +1793,9 @@ async def admin_exports_zip(request: Request, session=Depends(get_admin_session)
     if error:
         return RedirectResponse(url=f"/admin/exports?err={_quote(error)}", status_code=303)
     filename = f"{db_basename}.zip"
+    if str(form.get("dest") or "both") == "pc":
+        return Response(data, media_type=exports.FORMAT_MIME["zip"],
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
     saved = exports.save_export_file(data, filename)
     return FileResponse(saved, filename=filename, media_type=exports.FORMAT_MIME["zip"])
 

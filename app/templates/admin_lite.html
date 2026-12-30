@@ -8,7 +8,7 @@
   </div>
   <div class="page-actions">
     <a class="btn" href="/admin">Review queue</a>
-    <a class="btn" href="/admin/exports">Exports</a>
+    <a class="btn" href="/admin/exports">Download DB &amp; Files</a>
   </div>
 </div>
 
@@ -24,6 +24,13 @@
     </div>
     <button class="btn primary" type="submit">Detect &amp; read file</button>
   </form>
+  <hr>
+  <p class="muted">No DB file or hosted sounds handy to test with? Generate a practice import — 7 sounds are created inside this app and the sample DB points at them, so the whole flow works right here in Codespace.</p>
+  <form method="post" action="/admin/lite/sample" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" type="submit">Create sample test import (7 practice sounds)</button>
+  </form>
+  <a class="btn" href="/admin/lite/sample.zip">Download sample pack (.zip)</a>
 </section>
 
 <section class="card" id="lite-upload-back">
@@ -61,11 +68,11 @@
 
 <section class="card" id="lite-imports">
   <h2 class="section-title"><span class="step-badge">3</span> Imports</h2>
-  <p class="section-sub">Confirmed imports feed the review queue 5 files at a time; export the finished DB when done.</p>
+  <p class="section-sub">Confirmed imports feed the review queue 5 files at a time. Each import keeps ONE current DB file (in Download DB &amp; Files → server copies) that updates itself after every batch and every review — it never makes a new file per batch.</p>
   {% if imports %}
   <div class="table-wrap">
   <table class="table">
-    <thead><tr><th>File</th><th>Detected</th><th>Rows</th><th>Fetched</th><th>Status</th><th>Actions</th></tr></thead>
+    <thead><tr><th>File</th><th>Detected</th><th>Rows</th><th>Fetched</th><th>Current DB file</th><th>Status</th><th>Actions</th></tr></thead>
     <tbody>
       {% for imp in imports %}
       <tr>
@@ -73,6 +80,7 @@
         <td>{{ imp.detected_format|upper }}</td>
         <td>{{ imp.total_rows }}</td>
         <td>{{ imp.fetched_rows }}</td>
+        <td class="muted">{{ imp.export_filename if imp.status == 'confirmed' else '— (created once you confirm)' }}</td>
         <td><span class="badge {{ 'approved' if imp.status == 'confirmed' else 'pending' }}">{{ imp.status }}</span></td>
         <td>
           <a class="btn btn-sm" href="/admin/lite/{{ imp.id }}/confirm">Layout</a>

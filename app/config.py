@@ -81,7 +81,7 @@ DEFAULTS: Dict[str, str] = {
 
     # Submission options
     "citb_enabled": "false",           # show the CITB checkbox on the submit form
-    "twitch_auth_required": "true",    # require Twitch sign-in (OAuth) to submit — disable via identity mode below
+    "twitch_auth_required": "false",   # Lite default (classic typed username): Twitch sign-in NOT required
     "twitch_client_id": "",
     "twitch_client_secret": "",
     "twitch_redirect_uri": "",         # blank = this site's /auth/twitch/callback
@@ -135,8 +135,11 @@ DEFAULTS: Dict[str, str] = {
     # typed = trust a typed Twitch username | twitch_oauth = this site's Twitch
     # sign-in | trusted_assertion = their page already logged the user in with
     # Twitch and signs an assertion we verify (remote jobs only).
-    "auth_mode": "twitch_oauth",  # typed | twitch_oauth | trusted_assertion (default: Twitch OAuth)
+    "auth_mode": "typed",  # typed | twitch_oauth | trusted_assertion (Lite default: classic typed Twitch username)
     "trusted_assertion_secret": "",
+
+    # First-run tutorial overlay in the admin panel (dismissed for good)
+    "tutorial_dismissed": "false",
 
     # Security
     "session_ttl_days": "7",

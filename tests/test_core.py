@@ -300,7 +300,7 @@ def test_default_loudness_is_quieter():
 
     assert DEFAULTS["loudness_lufs"] == "-23"  # quieter shipped default
     assert DEFAULTS["citb_enabled"] == "false"
-    assert DEFAULTS["twitch_auth_required"] == "true"  # Twitch OAuth is the shipped default
+    assert DEFAULTS["twitch_auth_required"] == "false"  # Lite: classic typed username, no Twitch sign-in by default
     assert DEFAULTS["intake_url_enabled"] == "true"   # pasted links on by default
     assert DEFAULTS["intake_upload_enabled"] == "true"   # direct uploads on by default
     assert DEFAULTS["show_header_branding"] == "true"

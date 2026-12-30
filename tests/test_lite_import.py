@@ -234,3 +234,102 @@ def test_lite_import_requires_login(data_dir):
     from app.lite_import import list_imports
 
     assert list_imports() == []
+
+
+def test_lite_defaults_are_classic_typed_identity():
+    from app.config import DEFAULTS
+
+    assert DEFAULTS["auth_mode"] == "typed"
+    assert DEFAULTS["twitch_auth_required"] == "false"
+
+
+def test_sample_import_and_continuous_export_file(data_dir):
+    """Practice data needs no hosted files, and the import's DB file is a
+    single file refreshed after batches/reviews — never one per batch."""
+    from fastapi.testclient import TestClient
+
+    from app import exports as exports_mod
+    from app import lite_import
+    from app.main import app
+    from app.processing import get_submissions
+
+    before = set(os.listdir(exports_mod.export_dir()))
+    import_id = lite_import.create_sample_import()
+    rec = lite_import.get_import(import_id)
+    assert rec["detected_format"] == "csv"
+    assert rec["total_rows"] == 7
+    assert rec["source_base_path"]  # points at the generated sounds
+
+    lite_import.save_layout(import_id, lite_import.layout_or_default(rec),
+                            source_base_path=rec["source_base_path"], output_format="csv")
+    summary = lite_import.fetch_next_batch(import_id)
+    assert summary["fetched"] == 5 and summary["ready"] == 5
+    names_now = {exports_mod.export_dir() and f for f in os.listdir(exports_mod.export_dir())}
+    new_files = names_now - before
+    assert len(new_files) == 1  # ONE current DB file, not one per batch/file
+    current_name = summary["export_filename"]
+    assert current_name in new_files
+    current_path = os.path.join(exports_mod.export_dir(), current_name)
+    text1 = open(current_path, encoding="utf-8-sig").read()
+    assert "pending" in text1
+
+    # Review one sound: the same file updates in place with the result.
+    row = [r for r in get_submissions(status="pending") if r["name"] == "sample1"][0]
+    from app.processing import review as proc_review
+    updated = proc_review(row["id"], "reject", "test no", "admin")
+    lite_import.on_submission_reviewed(updated)
+    text2 = open(current_path, encoding="utf-8-sig").read()
+    assert "rejected" in text2
+    assert set(os.listdir(exports_mod.export_dir())) == before | {current_name}
+
+    # Sample pack downloads as a zip with the CSV + all 7 WAVs.
+    import zipfile as _zip
+    pack = _zip.ZipFile(io.BytesIO(lite_import.build_sample_zip()))
+    assert "sample-submissions.csv" in pack.namelist()
+    assert sum(1 for n in pack.namelist() if n.endswith(".wav")) == 7
+
+    with TestClient(app, follow_redirects=False) as client:
+        _admin_login(client)
+        page = client.get("/admin/lite").text
+        assert "Create sample test import" in page
+        assert "Real-Time Recording Sheet" in page
+        assert "Download DB &amp; Files" in page
+        assert "Twitch Bot Index setup" in page or "/admin/settings?section=bots" in page
+        # Logout asks first (save-your-work reminder).
+        assert "Make sure you have saved or exported" in page
+        assert 'onsubmit="return confirm(' in page
+        # First-run tutorial is showing until dismissed for good.
+        assert "Welcome — quick tour" in page
+        assert 'id="tutorial-dialog"' in page
+        resp = client.post("/admin/tutorial/dismiss", data={
+            "csrf": _csrf_from(client.get("/admin").text), "next": "/admin"})
+        assert resp.status_code == 303
+        page2 = client.get("/admin/lite").text
+        assert "Welcome — quick tour" in page2  # markup exists for the Tutorial button...
+        assert 'data-auto-open="1"' not in page2  # ...but no longer pops up on its own
+        assert 'id="tutorial-open-btn"' in page2
+
+
+def test_export_to_pc_only_skips_server_copy(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app import exports as exports_mod
+    from app.main import app
+    from conftest import tone_bytes as _tb
+    from app.processing import process_submission
+
+    process_submission(name="pcsound", submitter="fan", description="d",
+                       visibility="public", filename="x.mp3", data=_tb(seconds=1),
+                       background=False)
+    with TestClient(app, follow_redirects=False) as client:
+        _admin_login(client)
+        before = set(os.listdir(exports_mod.export_dir()))
+        resp = client.post("/admin/exports/generate", data={
+            "csrf": _csrf_from(client.get("/admin/exports").text),
+            "format": "csv", "layout_id": "1", "db_basename": "submissions",
+            "status_form": "1", "status": ["pending"],
+            "dest": "pc",
+        })
+        assert resp.status_code == 200
+        assert "pcsound" in resp.content.decode("utf-8-sig")
+        assert set(os.listdir(exports_mod.export_dir())) == before  # nothing saved server-side

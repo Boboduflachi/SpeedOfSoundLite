@@ -1,5 +1,8 @@
 # SpeedOfSound
 
+> **Lite branch:** this checkout is the review-only Lite edition — start
+> with [README_LITE.md](README_LITE.md). The full version lives on `main`.
+
 **Viewer clips go in. Stream-ready, level-matched sounds come out.**
 
 Submissions can keep arriving through your existing site. SpeedOfSound

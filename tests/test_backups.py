@@ -251,11 +251,11 @@ def test_faq_closed_section_gone_and_discord_conditional(data_dir):
 # Final decisions: OAuth default + guard, backups toggle, promote-on-delete,
 # identity is the Twitch username on every surface
 # ---------------------------------------------------------------------------
-def test_twitch_oauth_is_the_default_without_credentials_guard(data_dir):
+def test_typed_identity_is_the_default_without_credentials_guard(data_dir):
     from app.config import DEFAULTS, get_all, validate_settings
 
-    assert DEFAULTS["auth_mode"] == "twitch_oauth"
-    assert DEFAULTS["twitch_auth_required"] == "true"
+    assert DEFAULTS["auth_mode"] == "typed"  # Lite default: classic typed Twitch username
+    assert DEFAULTS["twitch_auth_required"] == "false"
     current = get_all()  # conftest seeds typed mode + no Twitch creds
     # Missing credentials are warning-only, never a validation block.
     assert validate_settings({"auth_mode": "twitch_oauth"}, current) == ""
@@ -337,7 +337,8 @@ def test_identity_is_twitch_username_across_discord_ids(data_dir):
         assert second["is_backup"] == 1
 
 
-def test_root_redirects_to_submit(data_dir):
+def test_root_redirects_to_admin_login(data_dir):
+    """Lite edition: the front door is the admin login, not a submit page."""
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -345,10 +346,10 @@ def test_root_redirects_to_submit(data_dir):
     with TestClient(app, follow_redirects=False) as client:
         resp = client.get("/")
         assert resp.status_code == 303
-        assert resp.headers.get("location") == "/submit"
+        assert resp.headers.get("location") == "/admin/login"
         landed = client.get("/", follow_redirects=True)
         assert landed.status_code == 200
-        assert "Submit a sound" in landed.text or "submit" in landed.text.lower()
+        assert "admin" in landed.text.lower()
 
 
 def test_submit_page_shows_form_with_inline_signin(data_dir):
