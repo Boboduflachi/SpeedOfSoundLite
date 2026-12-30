@@ -59,8 +59,9 @@
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'audio' %} active{% endif %}" href="/admin/settings?section=audio">Audio pipeline</a>
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'submissions' %} active{% endif %}" href="/admin/settings?section=submissions">Submissions &amp; limits</a>
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'storage' %} active{% endif %}" href="/admin/settings?section=storage">Storage &amp; spreadsheet</a>
-    <a class="side-link sub{% if path == '/admin/settings' and _sec == 'bots' %} active{% endif %}" href="/admin/settings?section=bots">Bots</a>
-    <a class="side-link sub{% if path == '/admin/settings' and _sec == 'modules' %} active{% endif %}" href="/admin/settings?section=modules">Modules &amp; intake</a>
+    <a class="side-link sub{% if path == '/admin/settings' and _sec == 'bots' %} active{% endif %}" href="/admin/settings?section=bots">Bot index</a>
+    <a class="side-link sub{% if path == '/admin/settings' and _sec == 'discord' %} active{% endif %}" href="/admin/settings?section=discord">Discord bot</a>
+    <a class="side-link sub{% if path == '/admin/settings' and _sec == 'modules' %} active{% endif %}" href="/admin/settings?section=modules">Modules</a>
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'remote' %} active{% endif %}" href="/admin/settings?section=remote">Remote &amp; identity</a>
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'exports' %} active{% endif %}" href="/admin/settings?section=exports">Exports / ZIP</a>
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'security' %} active{% endif %}" href="/admin/settings?section=security">Security</a>
@@ -128,5 +129,17 @@
   }
 </script>
 {% endif %}
+<script>
+  // Tooltips near the top of the viewport flip below their marker so the
+  // first lines never slide under the header / off-screen.
+  document.querySelectorAll(".tip").forEach(function (tip) {
+    function place() {
+      var r = tip.getBoundingClientRect();
+      tip.classList.toggle("tip--below", r.top < 300);
+    }
+    tip.addEventListener("mouseenter", place);
+    tip.addEventListener("focus", place);
+  });
+</script>
 </body>
 </html>

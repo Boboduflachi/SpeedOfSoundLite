@@ -8,7 +8,7 @@
 </div>
 
 <nav class="settings-tabs" aria-label="Settings sections">
-  {% for key, label in [('general', 'General'), ('audio', 'Audio'), ('submissions', 'Submissions'), ('storage', 'Storage'), ('bots', 'Bots'), ('modules', 'Modules & intake'), ('remote', 'Remote & identity'), ('exports', 'Exports'), ('security', 'Security')] %}
+  {% for key, label in [('general', 'General'), ('audio', 'Audio'), ('submissions', 'Submissions'), ('storage', 'Storage'), ('bots', 'Bot index'), ('discord', 'Discord bot'), ('modules', 'Modules'), ('remote', 'Remote & identity'), ('exports', 'Exports'), ('security', 'Security')] %}
   <a href="/admin/settings?section={{ key }}"{% if settings_section == key %} class="active"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>
@@ -161,7 +161,6 @@
   {% if settings_section == 'submissions' %}
   <fieldset class="card span2">
     <legend id="submission-settings">Submissions & limits</legend>
-    {% if not settings.twitch_client_id or not settings.twitch_client_secret %}<p class="notice-bar">Twitch Client ID/Secret aren&rsquo;t set — sign-in stays inactive until added. Saving still works.</p>{% endif %}
     <div class="grid-2">
       <div class="field">
         <label for="submissions_open">New submissions <span class="tip" tabindex="0" data-tip="Master switch for intake (website, Discord bot and API). Close it outside submission windows — status checks and rejection notices keep working." aria-label="Help: Master switch for intake (website, Discord bot and API). Close it outside submission windows — status checks and rejection notices keep working.">?</span></label>
@@ -179,6 +178,31 @@
       <div class="field">
         <label for="submissions_closes_at">Automatically close at (UTC, optional) <span class="tip" tabindex="0" data-tip="Times are UTC . Leave blank for manual control with the switch above." aria-label="Help: Times are UTC . Leave blank for manual control with the switch above.">?</span></label>
         <input type="datetime-local" id="submissions_closes_at" name="submissions_closes_at" value="{{ settings.submissions_closes_at }}">
+
+      </div>
+<div class="field">
+        <label for="intake_upload_enabled">Intake: direct file uploads</label>
+        <select id="intake_upload_enabled" name="intake_upload_enabled" class="module-toggle">
+          <option value="true" {% if settings.intake_upload_enabled == 'true' %}selected{% endif %}>Enabled</option>
+          <option value="false" {% if settings.intake_upload_enabled != 'true' %}selected{% endif %}>Disabled</option>
+        </select>
+      </div>
+<div class="field">
+        <label for="intake_url_enabled">Intake: pasted audio links (e.g. sndup.net) <span class="tip" tabindex="0" data-tip="Viewers can paste a link instead of uploading. Links are downloaded immediately, HTTPS-only, size-capped, and only from the hosts below." aria-label="Help: Viewers can paste a link instead of uploading. Links are downloaded immediately, HTTPS-only, size-capped, and only from the hosts below.">?</span></label>
+        <select id="intake_url_enabled" name="intake_url_enabled" class="module-toggle">
+          <option value="false" {% if settings.intake_url_enabled != 'true' %}selected{% endif %}>Disabled</option>
+          <option value="true" {% if settings.intake_url_enabled == 'true' %}selected{% endif %}>Enabled</option>
+        </select>
+
+      </div>
+<div class="field span2">
+        <label for="intake_url_hosts">Allowed link hosts <span class="tip" tabindex="0" data-tip="An entry is an exact host ( sndup.net ) or a suffix starting with a dot ( .sndup.net = any subdomain). Links are downloaded over HTTPS (an http:// sndup link is upgraded automatically). Private/local addresses are always refused." aria-label="Help: An entry is an exact host ( sndup.net ) or a suffix starting with a dot ( .sndup.net = any subdomain). Links are downloaded over HTTPS (an http:// sndup link is upgraded automatically). Private/local addresses are always refused.">?</span></label>
+        <div class="tag-editor" data-tag-editor="intake_url_hosts">
+          <div class="tag-list"></div>
+          <input type="text" class="tag-input" placeholder="type a host and press Enter" autocomplete="off">
+        </div>
+        <noscript><input type="text" name="intake_url_hosts" value="{{ settings.intake_url_hosts }}"></noscript>
+        <input type="hidden" name="intake_url_hosts" id="intake_url_hosts" value="{{ settings.intake_url_hosts }}">
 
       </div>
       <div class="field">
@@ -212,29 +236,10 @@
         <input type="hidden" name="allowed_extensions_form" value="1">
         <input type="text" id="allowed_extensions_other" name="allowed_extensions_other" value="{{ extension_other }}" placeholder="extra extensions, comma-separated (e.g. kaa, xyz)">
       </div>
-      <div class="field">
-        <label for="twitch_auth_required">Require Twitch sign-in to submit <span class="tip" tabindex="0" data-tip="Viewers must sign in with Twitch before they can submit a sound, and their username is taken from their account." aria-label="Help: Viewers must sign in with Twitch before they can submit a sound, and their username is taken from their account.">?</span></label>
-        <select id="twitch_auth_required" name="twitch_auth_required">
-          <option value="false" {% if settings.twitch_auth_required != 'true' %}selected{% endif %}>Not required</option>
-          <option value="true" {% if settings.twitch_auth_required == 'true' %}selected{% endif %}>Required</option>
-        </select>
-
-      </div>
-      <div class="field">
-        <label for="twitch_client_id">Twitch Client ID <span class="tip" tabindex="0" data-tip="From your app at dev.twitch.tv/console — needed only when Twitch sign-in is required." aria-label="Help: From your app at dev.twitch.tv/console — needed only when Twitch sign-in is required.">?</span></label>
-        <input type="text" id="twitch_client_id" name="twitch_client_id" value="{{ settings.twitch_client_id }}" autocomplete="off">
-
-      </div>
-      <div class="field">
-        <label for="twitch_client_secret">Twitch Client Secret <span class="tip" tabindex="0" data-tip="Keep this private. It also signs the viewer session cookie." aria-label="Help: Keep this private. It also signs the viewer session cookie.">?</span></label>
-        <input type="password" id="twitch_client_secret" name="twitch_client_secret" value="{{ settings.twitch_client_secret }}" autocomplete="off">
-
-      </div>
-      <div class="field">
-        <label for="twitch_redirect_uri">Twitch redirect URI (optional) <span class="tip" tabindex="0" data-tip="Leave blank to use this site&#x27;s own /auth/twitch/callback address. Whatever you use must also be registered in the Twitch app settings." aria-label="Help: Leave blank to use this site&#x27;s own /auth/twitch/callback address. Whatever you use must also be registered in the Twitch app settings.">?</span></label>
-        <input type="text" id="twitch_redirect_uri" name="twitch_redirect_uri" value="{{ settings.twitch_redirect_uri }}" placeholder="https://your-site.example/auth/twitch/callback">
-
-      </div>
+      
+      
+      
+      
     </div>
   </fieldset>
 
@@ -261,9 +266,9 @@
   </fieldset>
 {% endif %}
 
-  {% if settings_section == 'bots' %}
+  {% if settings_section == 'discord' %}
   <fieldset class="card span2">
-    <legend id="discord-settings">Discord bot <span class="tip" tabindex="0" data-tip="The optional Discord bot (`bot/discord_bot.py`) is a stateless DM assistant: viewers submit sounds and check statuses there instead of the website. It runs wherever you deploy it (same server as this site, a free bot host, anywhere with HTTPS access to this site) and talks to this site through the token below. It stores nothing locally. See the README for setup." aria-label="Help: The optional Discord bot (`bot/discord_bot.py`) is a stateless DM assistant: viewers submit sounds and check statuses there instead of the website. It runs wherever you deploy it (same server as this site, a free bot host, anywhere with HTTPS access to this site) and talks to this site through the token below. It stores nothing locally. See the README for setup.">?</span></legend>
+    <legend id="discord-settings">Discord bot <span class="tip" tabindex="0" data-tip="Optional stateless DM bot (bot/discord_bot.py): viewers submit and check statuses in Discord DMs via the token below. The bot process is deployed separately; see the README." aria-label="About the Discord bot: optional DM assistant using the token below.">?</span></legend>
 
     <div class="grid-2">
       <div class="field">
@@ -310,7 +315,7 @@
         <input type="hidden" name="discord_admin_user_ids" id="discord_admin_user_ids" value="{{ settings.discord_admin_user_ids }}">
 
       </div>
-      <div class="field">
+      <div class="field" data-cond="discord-admin" style="{% if not (settings.discord_admin_commands_enabled == 'true') %}display:none;{% endif %}">
         <label for="discord_admin_api_token">Admin bot API token <span class="tip" tabindex="0" data-tip="Separate secret for bot admin commands — copy into the bot&#x27;s DISCORD_ADMIN_API_TOKEN . Keep it different from the viewer token above." aria-label="Help: Separate secret for bot admin commands — copy into the bot&#x27;s DISCORD_ADMIN_API_TOKEN . Keep it different from the viewer token above.">?</span></label>
         <div class="token-row">
           <input type="password" id="discord_admin_api_token" name="discord_admin_api_token" value="{{ settings.discord_admin_api_token }}" autocomplete="off">
@@ -324,7 +329,7 @@
 
   {% if settings_section == 'modules' %}
   <fieldset class="card span2">
-    <legend id="deployment-settings">Deployment profile &amp; modules <span class="tip" tabindex="0" data-tip="SpeedOfSound is modular: pick a profile for one-click presets, then flip individual modules. Disabled modules disappear from the admin navigation and stop running (spreadsheet/bot-index syncs, public form, exports page). Full SpeedOfSound is the familiar all-in-one site. Pipeline backend serves another site&#x27;s submission page (remote job API on, public form off). Batch processor trims the web UI to intake + archive. Changing any toggle below switches the profile to Custom so your choices stick." aria-label="Help: SpeedOfSound is modular: pick a profile for one-click presets, then flip individual modules. Disabled modules disappear from the admin navigation and stop running (spreadsheet/bot-index syncs, public form, exports page). Full SpeedOfSound is the familiar all-in-one site. Pipeline backend serves another site&#x27;s submission page (remote job API on, public form off). Batch processor trims the web UI to intake + archive. Changing any toggle below switches the profile to Custom so your choices stick.">?</span></legend>
+    <legend id="deployment-settings">Deployment profile &amp; modules <span class="tip" tabindex="0" data-tip="Profiles are one-click presets over the module toggles. Saving with a preset applies its combination; flipping any toggle switches the profile to Custom." aria-label="About profiles: presets over the toggles; flipping a toggle makes it Custom.">?</span></legend>
 
     <div class="grid-2">
       <div class="field">
@@ -375,31 +380,9 @@
         </select>
 
       </div>
-      <div class="field">
-        <label for="intake_upload_enabled">Intake: direct file uploads</label>
-        <select id="intake_upload_enabled" name="intake_upload_enabled" class="module-toggle">
-          <option value="true" {% if settings.intake_upload_enabled == 'true' %}selected{% endif %}>Enabled</option>
-          <option value="false" {% if settings.intake_upload_enabled != 'true' %}selected{% endif %}>Disabled</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="intake_url_enabled">Intake: pasted audio links (e.g. sndup.net) <span class="tip" tabindex="0" data-tip="Viewers can paste a link instead of uploading. Links are downloaded immediately, HTTPS-only, size-capped, and only from the hosts below." aria-label="Help: Viewers can paste a link instead of uploading. Links are downloaded immediately, HTTPS-only, size-capped, and only from the hosts below.">?</span></label>
-        <select id="intake_url_enabled" name="intake_url_enabled" class="module-toggle">
-          <option value="false" {% if settings.intake_url_enabled != 'true' %}selected{% endif %}>Disabled</option>
-          <option value="true" {% if settings.intake_url_enabled == 'true' %}selected{% endif %}>Enabled</option>
-        </select>
-
-      </div>
-      <div class="field span2">
-        <label for="intake_url_hosts">Allowed link hosts <span class="tip" tabindex="0" data-tip="An entry is an exact host ( sndup.net ) or a suffix starting with a dot ( .sndup.net = any subdomain). Links are downloaded over HTTPS (an http:// sndup link is upgraded automatically). Private/local addresses are always refused." aria-label="Help: An entry is an exact host ( sndup.net ) or a suffix starting with a dot ( .sndup.net = any subdomain). Links are downloaded over HTTPS (an http:// sndup link is upgraded automatically). Private/local addresses are always refused.">?</span></label>
-        <div class="tag-editor" data-tag-editor="intake_url_hosts">
-          <div class="tag-list"></div>
-          <input type="text" class="tag-input" placeholder="type a host and press Enter" autocomplete="off">
-        </div>
-        <noscript><input type="text" name="intake_url_hosts" value="{{ settings.intake_url_hosts }}"></noscript>
-        <input type="hidden" name="intake_url_hosts" id="intake_url_hosts" value="{{ settings.intake_url_hosts }}">
-
-      </div>
+      
+      
+      
       <div class="field">
         <label for="edit_tools_enabled">Manual edit tools at approval <span class="tip" tabindex="0" data-tip="Trim, silence trim, 3-band EQ, compression, limiter and fades on each review card — rendered from the preserved original with loudnorm last, on either storage backend (see File storage above)." aria-label="Help: Trim, silence trim, 3-band EQ, compression, limiter and fades on each review card — rendered from the preserved original with loudnorm last, on either storage backend (see File storage above).">?</span></label>
         <select id="edit_tools_enabled" name="edit_tools_enabled" class="module-toggle">
@@ -414,7 +397,8 @@
 
   {% if settings_section == 'remote' %}
   <fieldset class="card span2">
-    <legend id="remote-settings">Remote backend &amp; identity <span class="tip" tabindex="0" data-tip="For split hosting: the submission page lives on your existing site host (which already requires Twitch login), and this pipeline runs anywhere else — e.g. a temporary VPS that only exists during submission windows. The default integration is the job API below ( POST /api/jobs , poll GET /api/jobs/&lt;job_id&gt; , fetch GET /api/jobs/&lt;job_id&gt;/file , signed webhooks) — but it is not set in stone . Configure the parts that suit the partner page: which token header it sends, which webhook events (if any) it receives, whether it must send its own job id ( external_id ), whether finished files are fetched via the API or handed back as a direct URL, which intake it uses (uploads and/or pasted links, in Deployment profile &amp; modules), and how submitter identity is established (below). Polling stays available whatever you choose. Full integration notes are in the README." aria-label="Help: For split hosting: the submission page lives on your existing site host (which already requires Twitch login), and this pipeline runs anywhere else — e.g. a temporary VPS that only exists during submission windows. The default integration is the job API below ( POST /api/jobs , poll GET /api/jobs/&lt;job_id&gt; , fetch GET /api/jobs/&lt;job_id&gt;/file , signed webhooks) — but it is not set in stone . Configure the parts that suit the partner page: which token header it sends, which webhook events (if any) it receives, whether it must send its own job id ( external_id ), whether finished files are fetched via the API or handed back as a direct URL, which intake it uses (uploads and/or pasted links, in Deployment profile &amp; modules), and how submitter identity is established (below). Polling stays available whatever you choose. Full integration notes are in the README.">?</span></legend>
+    <legend id="remote-settings">Remote backend &amp; identity <span class="tip" tabindex="0" data-tip="Split hosting: the partner page submits jobs to this pipeline over the API. Configure token header, webhooks, external IDs, and file delivery here; polling always works." aria-label="About remote backend: partner submits jobs over the API; configure token, webhooks, and file delivery.">?</span></legend>
+    {% if settings.deployment_profile != 'remote_backend' and (settings.twitch_auth_required == 'true' or settings.auth_mode == 'twitch_oauth') and (not settings.twitch_client_id or not settings.twitch_client_secret) %}<p class="notice-bar">Twitch Client ID/Secret aren&rsquo;t set &mdash; sign-in stays inactive until added. Saving still works.</p>{% endif %}
 
     <div class="grid-2">
       <div class="field">
@@ -457,12 +441,12 @@
         </select>
 
       </div>
-      <div class="field">
+      <div class="field" data-cond="remote" style="{% if not (settings.remote_api_enabled == 'true') %}display:none;{% endif %}">
         <label for="remote_callback_url">Callback URL (their webhook endpoint) <span class="tip" tabindex="0" data-tip="Signed JSON is POSTed here for the events selected below. Leave blank for polling-only integration." aria-label="Help: Signed JSON is POSTed here for the events selected below. Leave blank for polling-only integration.">?</span></label>
         <input type="text" id="remote_callback_url" name="remote_callback_url" value="{{ settings.remote_callback_url }}" placeholder="https://partner.example/webhooks/speedofsound">
 
       </div>
-      <div class="field">
+      <div class="field" data-cond="remote" style="{% if not (settings.remote_api_enabled == 'true') %}display:none;{% endif %}">
         <label for="remote_callback_events">Webhook events to send <span class="tip" tabindex="0" data-tip="Events: submission.processed and submission.reviewed , signed with the secret below ( X-SpeedOfSound-Signature: sha256=… over the raw body; jobs must carry an external_id ). Polling GET /api/jobs/&lt;job_id&gt; works regardless of this setting." aria-label="Help: Events: submission.processed and submission.reviewed , signed with the secret below ( X-SpeedOfSound-Signature: sha256=… over the raw body; jobs must carry an external_id ). Polling GET /api/jobs/&lt;job_id&gt; works regardless of this setting.">?</span></label>
         <select id="remote_callback_events" name="remote_callback_events">
           <option value="both" {% if settings.remote_callback_events in ('both', '', None) %}selected{% endif %}>Both — processed + reviewed (default)</option>
@@ -472,7 +456,7 @@
         </select>
 
       </div>
-      <div class="field">
+      <div class="field" data-cond="remote" style="{% if not (settings.remote_api_enabled == 'true') %}display:none;{% endif %}">
         <label for="remote_callback_secret">Callback signing secret <span class="tip" tabindex="0" data-tip="Shared only with the partner server. If blank, the remote API token above is used to sign instead." aria-label="Help: Shared only with the partner server. If blank, the remote API token above is used to sign instead.">?</span></label>
         <div class="token-row">
           <input type="password" id="remote_callback_secret" name="remote_callback_secret" value="{{ settings.remote_callback_secret }}" autocomplete="off">
@@ -481,7 +465,7 @@
 
       </div>
       <div class="field">
-        <label for="auth_mode">Submitter identity mode <span class="tip" tabindex="0" data-tip="Default is Twitch sign-in (OAuth) — viewers must log in with Twitch to submit. To allow plain typed usernames instead, choose “Typed Twitch username” above (and turn off “Require Twitch sign-in” under Submissions &amp; limits). Trusted assertion: the partner page (already Twitch-logged-in) sends twitch_login , twitch_user_id and asserted_at (unix seconds) plus assertion_signature = hex HMAC-SHA256 of &quot;login\nuser_id\ntimestamp&quot; under the secret below. We verify signature + 5-minute freshness and never redo OAuth." aria-label="Help: Default is Twitch sign-in (OAuth) — viewers must log in with Twitch to submit. To allow plain typed usernames instead, choose “Typed Twitch username” above (and turn off “Require Twitch sign-in” under Submissions &amp; limits). Trusted assertion: the partner page (already Twitch-logged-in) sends twitch_login , twitch_user_id and asserted_at (unix seconds) plus assertion_signature = hex HMAC-SHA256 of &quot;login\nuser_id\ntimestamp&quot; under the secret below. We verify signature + 5-minute freshness and never redo OAuth.">?</span></label>
+        <label for="auth_mode">Submitter identity mode <span class="tip" tabindex="0" data-tip="How submitter identity is proved: typed username, this site's Twitch sign-in, or a partner-signed assertion (secret below; signature and freshness verified)." aria-label="About identity mode: typed, Twitch sign-in, or trusted assertion.">?</span></label>
         <select id="auth_mode" name="auth_mode">
           <option value="typed" {% if settings.auth_mode == 'typed' %}selected{% endif %}>Typed Twitch username (classic)</option>
           <option value="twitch_oauth" {% if settings.auth_mode == 'twitch_oauth' %}selected{% endif %}>This site's Twitch sign-in</option>
@@ -489,7 +473,30 @@
         </select>
 
       </div>
-      <div class="field">
+<div class="field">
+        <label for="twitch_auth_required">Require Twitch sign-in to submit <span class="tip" tabindex="0" data-tip="Viewers must sign in with Twitch before they can submit a sound, and their username is taken from their account." aria-label="Help: Viewers must sign in with Twitch before they can submit a sound, and their username is taken from their account.">?</span></label>
+        <select id="twitch_auth_required" name="twitch_auth_required">
+          <option value="false" {% if settings.twitch_auth_required != 'true' %}selected{% endif %}>Not required</option>
+          <option value="true" {% if settings.twitch_auth_required == 'true' %}selected{% endif %}>Required</option>
+        </select>
+
+      </div>
+<div class="field" data-cond="twitch-creds" style="{% if not (settings.twitch_auth_required == 'true' or settings.auth_mode == 'twitch_oauth') %}display:none;{% endif %}">
+        <label for="twitch_client_id">Twitch Client ID <span class="tip" tabindex="0" data-tip="From your app at dev.twitch.tv/console — needed only when Twitch sign-in is required." aria-label="Help: From your app at dev.twitch.tv/console — needed only when Twitch sign-in is required.">?</span></label>
+        <input type="text" id="twitch_client_id" name="twitch_client_id" value="{{ settings.twitch_client_id }}" autocomplete="off">
+
+      </div>
+<div class="field" data-cond="twitch-creds" style="{% if not (settings.twitch_auth_required == 'true' or settings.auth_mode == 'twitch_oauth') %}display:none;{% endif %}">
+        <label for="twitch_client_secret">Twitch Client Secret <span class="tip" tabindex="0" data-tip="Keep this private. It also signs the viewer session cookie." aria-label="Help: Keep this private. It also signs the viewer session cookie.">?</span></label>
+        <input type="password" id="twitch_client_secret" name="twitch_client_secret" value="{{ settings.twitch_client_secret }}" autocomplete="off">
+
+      </div>
+<div class="field" data-cond="twitch-creds" style="{% if not (settings.twitch_auth_required == 'true' or settings.auth_mode == 'twitch_oauth') %}display:none;{% endif %}">
+        <label for="twitch_redirect_uri">Twitch redirect URI (optional) <span class="tip" tabindex="0" data-tip="Leave blank to use this site&#x27;s own /auth/twitch/callback address. Whatever you use must also be registered in the Twitch app settings." aria-label="Help: Leave blank to use this site&#x27;s own /auth/twitch/callback address. Whatever you use must also be registered in the Twitch app settings.">?</span></label>
+        <input type="text" id="twitch_redirect_uri" name="twitch_redirect_uri" value="{{ settings.twitch_redirect_uri }}" placeholder="https://your-site.example/auth/twitch/callback">
+
+      </div>
+      <div class="field" data-cond="trusted" style="{% if not (settings.auth_mode == 'trusted_assertion') %}display:none;{% endif %}">
         <label for="trusted_assertion_secret">Trusted assertion secret <span class="tip" tabindex="0" data-tip="Shared only with the partner server. Only used when the identity mode above is “Trusted assertion”." aria-label="Help: Shared only with the partner server. Only used when the identity mode above is “Trusted assertion”.">?</span></label>
         <div class="token-row">
           <input type="password" id="trusted_assertion_secret" name="trusted_assertion_secret" value="{{ settings.trusted_assertion_secret }}" autocomplete="off">
@@ -570,6 +577,33 @@
 </fieldset>
 {% endif %}
 
+<script>
+  // Show/hide dependent settings fields based on their controlling selects.
+  function applyConditions() {
+    var req = document.getElementById("twitch_auth_required");
+    var mode = document.getElementById("auth_mode");
+    var twitchOn = (req && req.value === "true") || (mode && mode.value === "twitch_oauth");
+    var trustedOn = !!(mode && mode.value === "trusted_assertion");
+    var dAdmin = document.getElementById("discord_admin_commands_enabled");
+    var discordAdminOn = !!(dAdmin && dAdmin.value === "true");
+    var remote = document.getElementById("remote_api_enabled");
+    var remoteOn = !!(remote && remote.value === "true");
+    function setAll(attr, show) {
+      document.querySelectorAll('[data-cond="' + attr + '"]').forEach(function (el) {
+        el.style.display = show ? "" : "none";
+      });
+    }
+    setAll("twitch-creds", twitchOn);
+    setAll("trusted", trustedOn);
+    setAll("discord-admin", discordAdminOn);
+    setAll("remote", remoteOn);
+  }
+  ["twitch_auth_required", "auth_mode", "discord_admin_commands_enabled", "remote_api_enabled"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener("change", applyConditions);
+  });
+  applyConditions();
+</script>
 <script>
   document.querySelectorAll(".module-toggle").forEach(function (toggle) {
     toggle.addEventListener("change", function () {

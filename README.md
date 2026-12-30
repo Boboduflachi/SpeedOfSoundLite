@@ -224,10 +224,10 @@ stored in the database, applied immediately — no redeploys, no config files):
 
 | Panel | What it controls |
 |---|---|
-| **Audio pipeline** | Loudness target, true-peak ceiling, loudness range, output format/bitrate/sample rate/channels, max clip length, upload size cap, allowed input types |
+| **Audio pipeline** | Loudness target, true-peak ceiling, loudness range, output format/bitrate/sample rate/channels, max clip length, upload size cap, allowed input types (MP3 only by default — allow more here) |
 | **File storage** | Local directory or S3-compatible bucket (bucket, endpoint, region, keys, public base URL). Switching is non-destructive: reads fall back to the other backend, so old files stay reachable |
 | **Spreadsheet** | Backend: CSV, XLSX, Google Sheets, or web table — plus paths/IDs and which columns appear, in which order (`spreadsheet_columns`) |
-| **Bot index** | Output path for the approved-sounds JSON index (on/off is the Deployment module toggle) |
+| **Bot index** | Output path for the approved-sounds JSON index (off by default; on/off is the Deployment module toggle) |
 | **Submissions & limits** | Seasonal open/close switch and **UTC** datetimes, Twitch sign-in requirement and OAuth credentials, public site base URL for generated links |
 | **Discord bot** | Bot API on/off, tokens, per-user cooldown and pending caps, admin-command toggle and allowlist |
 | **Deployment profile & modules** | Profile preset plus 10 individual module toggles (below) |

@@ -28,6 +28,10 @@ def data_dir(tmp_path, monkeypatch):
         # opt back into the upload path explicitly.
         "intake_upload_enabled": "true",
         "intake_url_enabled": "false",
+        # Shipped defaults now have bot-index generation off and mp3-only
+        # input; legacy tests opt back in explicitly.
+        "module_bot_index": "true",
+        "allowed_extensions": "mp3,wav,m4a,aac,ogg,flac,opus,webm,wma,aiff,m4b",
     })
     return tmp_path / "data"
 

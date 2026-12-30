@@ -363,7 +363,7 @@ def test_submit_page_shows_form_with_inline_signin(data_dir):
 
     secret = "page-secret"
     set_settings({"auth_mode": "twitch_oauth", "twitch_client_secret": secret,
-                  "submissions_open": "true"})
+                  "twitch_auth_required": "true", "submissions_open": "true"})
     with TestClient(app, follow_redirects=False) as client:
         page = client.get("/submit")
         assert page.status_code == 200
@@ -384,6 +384,10 @@ def test_submit_page_shows_form_with_inline_signin(data_dir):
             "description": "d", "visibility": "public"},
             files={"file": ("a.mp3", tone_bytes(seconds=1), "audio/mpeg")})
         assert "Please sign in with Twitch" in resp.text
+
+        # Require off: no button and no gate, even in OAuth mode (uploads testable).
+        set_settings({"twitch_auth_required": "false"})
+        assert "/auth/twitch/login" not in client.get("/submit").text
 
         # Signed in: prompt gone, identity chip shown.
         client.cookies.set("soundtst_twitch_user", cookie_value("ViewerOne", secret))

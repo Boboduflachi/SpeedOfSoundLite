@@ -322,8 +322,20 @@ def test_settings_page_renders_one_section_at_a_time(data_dir):
         assert 'id="loudness_lufs"' in audio
         assert 'id="twitch_client_id"' not in audio
         subs = client.get("/admin/settings?section=submissions").text
-        assert 'id="twitch_client_id"' in subs
+        # Intake moved into Submissions; Twitch identity fields did not.
+        assert 'id="intake_upload_enabled"' in subs
+        assert 'id="intake_url_hosts"' in subs
+        assert 'id="twitch_client_id"' not in subs
         assert 'id="loudness_lufs"' not in subs
+        remote = client.get("/admin/settings?section=remote").text
+        assert 'id="twitch_client_id"' in remote
+        assert 'id="auth_mode"' in remote
+        discord = client.get("/admin/settings?section=discord").text
+        assert 'id="discord_api_token"' in discord
+        assert 'id="bot_index_path"' not in discord
+        bots = client.get("/admin/settings?section=bots").text
+        assert 'id="bot_index_path"' in bots
+        assert 'id="discord_api_token"' not in bots
         general = client.get("/admin/settings").text
         assert 'id="show_header_branding"' in general
 

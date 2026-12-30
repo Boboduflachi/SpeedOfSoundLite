@@ -70,13 +70,13 @@ def _sync_row(**kw):
 def test_effective_modules_matrix():
     from app.config import effective_modules
 
-    # Defaults: public form/review/exports/spreadsheet/bot index on,
+    # Defaults: public form/review/exports/spreadsheet on, bot index off,
     # pasted-link intake on, direct uploads off, remote + discord off.
     from app.config import DEFAULTS
 
     m = effective_modules({})
     assert m["module_public_form"] and m["module_review"] and m["module_exports"]
-    assert m["module_spreadsheet"] and m["module_bot_index"]
+    assert m["module_spreadsheet"] and not m["module_bot_index"]
     assert m["intake_url_enabled"] and not m["remote_api_enabled"]
     assert not m["discord_bot_enabled"] and not m["intake_upload_enabled"]
     assert DEFAULTS["intake_url_enabled"] == "true"
@@ -574,7 +574,7 @@ def test_web_identity_matrix(data_dir, auth_mode, required, signed_in):
     secret = "test-oauth-secret"
     set_settings({"auth_mode": auth_mode, "twitch_auth_required": required,
                   "twitch_client_id": "cid", "twitch_client_secret": secret})
-    gated = required == "true" or auth_mode == "twitch_oauth"
+    gated = required == "true"  # auth_mode alone never gates; Require is the gate
     # Names are slugified (lowercased) on submission; keep the probe name
     # slug-safe so wait_for_status can find the row.
     probe = f"idm-{auth_mode}-{required}-{'signedin' if signed_in else 'anon'}"
@@ -599,7 +599,7 @@ def test_web_identity_matrix(data_dir, auth_mode, required, signed_in):
         resp = _submit_web(client, probe, submitter="typed-name")
         assert "processing" in resp.text
         row = wait_for_status(probe)
-        if signed_in and gated:
+        if signed_in:
             # Signed-in account is authoritative (logins are lowercased).
             assert row["submitter"].lower() == "viewerone"
 

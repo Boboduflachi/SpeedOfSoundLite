@@ -32,7 +32,7 @@ DEFAULTS: Dict[str, str] = {
     "backup_promote_on_delete": "false", # deleting an approved primary auto-promotes a backup
     "max_live_per_user": "10",          # max sounds waiting per viewer (processing/pending/backup); 0 = unlimited
     "max_upload_mb": "5",          # max raw upload size (a 10s clip fits easily)
-    "allowed_extensions": "mp3,wav,m4a,aac,ogg,flac,opus,webm,wma,aiff,m4b",
+    "allowed_extensions": "mp3",  # mp3 only by default; admin can allow more in settings
 
     # Storage backend: local | s3
     "storage_backend": "local",
@@ -70,7 +70,7 @@ DEFAULTS: Dict[str, str] = {
     "show_header_branding": "true",  # compact site name in the public header; off = nav only
 
     # Bot-ready index of approved sounds
-    "bot_index_enabled": "true",
+    "bot_index_enabled": "false",
     "bot_index_path": "bot_index/sounds.json",
 
     # Export / ZIP bundles
@@ -107,7 +107,7 @@ DEFAULTS: Dict[str, str] = {
     "module_review": "true",           # admin review queue + web approve/reject
     "module_exports": "true",          # exports page (DB files / ZIP bundles / layouts)
     "module_spreadsheet": "true",      # spreadsheet recording sync
-    "module_bot_index": "true",        # Twitch bot index generation
+    "module_bot_index": "false",       # Twitch bot index generation (off by default)
     "intake_upload_enabled": "false",  # direct file uploads (off by default)
     "intake_url_enabled": "true",      # pasted audio links (e.g. sndup.net) (on by default)
     "intake_url_hosts": "sndup.net",   # comma-separated allowed link hosts
@@ -153,7 +153,7 @@ PROFILE_PRESETS: Dict[str, Dict[str, str]] = {
         "module_review": "true",
         "module_exports": "true",
         "module_spreadsheet": "true",
-        "module_bot_index": "true",
+        "module_bot_index": "false",
         "intake_upload_enabled": "false",
         "intake_url_enabled": "true",
         "edit_tools_enabled": "true",

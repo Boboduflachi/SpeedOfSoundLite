@@ -257,7 +257,9 @@ def _submit_context(request: Request) -> dict:
         "settings": settings,
         "modules": modules,
         "auth_mode": auth_mode,
-        "twitch_required": auth_mode == "twitch_oauth" or _setting_on(settings, "twitch_auth_required"),
+        # The Require toggle alone gates submission; auth_mode only picks
+        # how identity is established when sign-in is used.
+        "twitch_required": _setting_on(settings, "twitch_auth_required"),
         "twitch_user": _twitch_user(request, settings),
         "submissions_open": processing.submissions_open_now(settings),
         "public_form_enabled": modules["module_public_form"],
@@ -326,12 +328,11 @@ def submit(
         return render(request, "submit.html", err="Your session expired — please try again.", **_submit_context(request))
 
     settings = get_all()
-    # auth_mode=twitch_oauth implies required sign-in (the template context
-    # already treats it that way); enforce the same rule here so a direct
-    # POST can't bypass it with a typed name.
-    _auth_mode = (settings.get("auth_mode") or "typed").strip().lower()
-    twitch_required = _setting_on(settings, "twitch_auth_required") or _auth_mode == "twitch_oauth"
-    viewer = _twitch_user(request, settings) if twitch_required else None
+    # The Require toggle is the gate. auth_mode=twitch_oauth on its own
+    # must not block typed submissions (admins turn Require off to test
+    # uploads); a valid Twitch cookie, when present, is authoritative.
+    twitch_required = _setting_on(settings, "twitch_auth_required")
+    viewer = _twitch_user(request, settings)
     if twitch_required and not viewer:
         return render(
             request, "submit.html",
@@ -1144,7 +1145,7 @@ def admin_settings_form(request: Request, section: str = "general", session=Depe
     _known_exts = ["mp3", "wav", "m4a", "aac", "ogg", "flac", "opus",
                    "webm", "wma", "aiff", "m4b"]
     _current_exts = [e.strip().lower() for e in get_all().get("allowed_extensions", "").split(",") if e.strip()]
-    _section = section if section in ("general", "audio", "submissions", "storage", "bots", "modules", "remote", "exports", "security") else "general"
+    _section = section if section in ("general", "audio", "submissions", "storage", "bots", "discord", "modules", "remote", "exports", "security") else "general"
     return render(request, "admin_settings.html", settings=get_all(), settings_section=_section,
                   known_extensions=_known_exts,
                   selected_extensions=_current_exts,
@@ -1157,7 +1158,7 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
         return RedirectResponse(url="/admin/login", status_code=303)
     form = await request.form()
     _section = str(form.get("settings_section") or "general").strip().lower()
-    if _section not in ("general", "audio", "submissions", "storage", "bots", "modules", "remote", "exports", "security"):
+    if _section not in ("general", "audio", "submissions", "storage", "bots", "discord", "modules", "remote", "exports", "security"):
         _section = "general"
     _settings_url = f"/admin/settings?section={_section}"
     if not auth.csrf_valid(session, form.get("csrf", "")):
@@ -1257,7 +1258,8 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
     set_settings(updates)
     _effective = dict(_current_settings)
     _effective.update(updates)
-    if (str(_effective.get("auth_mode", "")).strip().lower() == "twitch_oauth"
+    if (str(_effective.get("deployment_profile", "")).strip().lower() != "remote_backend"
+            and str(_effective.get("auth_mode", "")).strip().lower() == "twitch_oauth"
             and (not str(_effective.get("twitch_client_id", "")).strip()
                  or not str(_effective.get("twitch_client_secret", "")).strip())):
         return RedirectResponse(url=f"{_settings_url}?msg=" + _quote(
