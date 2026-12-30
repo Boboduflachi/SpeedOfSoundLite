@@ -471,13 +471,10 @@ audio { width: 100%; margin: 10px 0; height: 42px; }
 .review-position { font-family: var(--mono); font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; }
 .review-stack .review-card { width: 100%; padding: 16px 20px; }
 .review-actions {
-  position: sticky;
-  bottom: 0;
   background: var(--surface);
   border-top: 1px solid var(--border);
   padding: 10px 2px 2px;
   margin-top: 2px;
-  z-index: 5;
 }
 .review-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 2px; font-size: 0.88rem; }
 
@@ -729,12 +726,28 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   padding: 12px 14px;
 }
 .edit-tools summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
   font-family: var(--mono);
   font-size: 0.76rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--primary-soft);
+  cursor: pointer;
+}
+.preset-select {
+  background: #171412;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: none;
   cursor: pointer;
 }
 .edit-note { color: var(--muted); font-size: 0.82rem; margin: 10px 0 0; }
@@ -768,7 +781,15 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   margin: 0;
 }
 .ctl input[type="range"] { margin: 0; }
-.preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.trigger-ctl { display: flex; gap: 6px; margin: 0 0 9px; }
+.trigger-ctl input[type="text"] {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 0.88rem;
+}
+.trigger-ctl select { width: auto; padding: 6px 8px; font-size: 0.85rem; }
 .edit-checks.stacked { flex-direction: column; gap: 6px; }
 .tool-group h4 {
   margin: 0 0 10px;

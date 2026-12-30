@@ -143,7 +143,9 @@ def test_review_page_pager_and_tools_markup(data_dir):
     assert 'name="edit_noise_nr"' in page
     assert 'name="edit_speed"' in page
     assert 'name="edit_hp_freq"' in page
-    assert 'data-preset="voice"' in page
+    assert "data-preset-select" in page  # presets live in the header dropdown
+    assert 'id="cmd-' in page  # trigger word sits compactly in the EQ panel
+    assert "trigger-ctl" in page
     assert 'type="number" id="trimstart' not in page
     assert 'type="number" id="eqlow' not in page
 

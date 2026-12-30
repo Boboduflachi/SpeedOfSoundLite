@@ -103,19 +103,19 @@
       </div>
       {% if settings.edit_tools_enabled == 'true' %}
       <details class="edit-tools" open>
-        <summary>Edit tools — EQ · dynamics · noise &amp; gate · fades <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
-
-        <div class="edit-presets">
-          <span class="muted">Presets:</span>
-          <button type="button" class="btn btn-sm" data-preset="reset">Reset all</button>
-          <button type="button" class="btn btn-sm" data-preset="voice">Clean voice</button>
-          <button type="button" class="btn btn-sm" data-preset="denoise">De-noise</button>
-          <button type="button" class="btn btn-sm" data-preset="gate">Gate hiss</button>
-        </div>
+        <summary>Edit tools — EQ · dynamics · noise &amp; gate · fades <select class="preset-select" data-preset-select aria-label="Apply a preset" title="Apply a preset"><option value="">Presets…</option><option value="reset">Reset all</option><option value="voice">Clean voice</option><option value="denoise">De-noise</option><option value="gate">Gate hiss</option></select> <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
 
         <div class="tool-groups">
           <div class="tool-group">
             <h4>EQ &amp; filters</h4>
+            <div class="trigger-ctl">
+              <label class="sr-only" for="cmd-{{ s.id }}">Trigger word</label>
+              <input type="text" id="cmd-{{ s.id }}" name="command" value="{{ s.command or s.name }}" maxlength="32" title="Trigger word typed in chat after ! or # (letters, digits, hyphens, underscores)" aria-label="Trigger word">
+              <select name="command_visibility" aria-label="Trigger prefix" title="! = anyone can play it · # = only the submitter">
+                <option value="public" {% if s.visibility == 'public' %}selected{% endif %}>! public</option>
+                <option value="private" {% if s.visibility == 'private' %}selected{% endif %}># private</option>
+              </select>
+            </div>
             <div class="ctl">
               <label for="hpfreq-{{ s.id }}">High-pass</label>
               <input type="range" id="hpfreq-{{ s.id }}" name="edit_hp_freq" min="0" max="500" step="5" value="0" data-edit-preview data-off="off" data-unit=" Hz" title="Cuts everything below this frequency — 60–100 Hz cleans mic rumble/plosives">
@@ -239,35 +239,14 @@
               <label class="radio-inline"><input type="checkbox" name="edit_silence_trim"> Trim leading/trailing silence</label>
               <label class="radio-inline"><input type="checkbox" data-loop-trim> Loop trim playback</label>
             </div>
-            <p class="edit-note">Waveform handles + “In/Out at playhead” above set the trim; silence trim refines the edges at render.</p>
+            <p class="edit-note">The waveform shows your trimmed range full-width — drag its body to slide the range, handles to resize, or click to seek. Silence trim refines the edges at render.</p>
           </div>
 
-          <div class="tool-group">
-            <h4>Presets</h4>
-            <div class="preset-grid">
-              <button type="button" class="btn btn-sm" data-preset="reset">Reset all</button>
-              <button type="button" class="btn btn-sm" data-preset="voice">Clean voice</button>
-              <button type="button" class="btn btn-sm" data-preset="denoise">De-noise</button>
-              <button type="button" class="btn btn-sm" data-preset="gate">Gate hiss</button>
-            </div>
-            <p class="edit-note">Presets only move sliders — tweak freely after.</p>
-          </div>
         </div>
-
         <p class="edit-note">Everything renders at approval from the preserved original (nothing is baked in until then, and re-editing later starts from the original again). Final loudness normalization always runs last.</p>
       </details>
       {% endif %}
       {% endif %}
-      <div class="form-row">
-        <label class="sr-only" for="cmd-{{ s.id }}">Trigger word</label>
-        <input type="text" id="cmd-{{ s.id }}" name="command" value="{{ s.command or s.name }}" maxlength="32"
-               title="Trigger word typed in chat after ! or # (letters, digits, hyphens, underscores)">
-        <select name="command_visibility" aria-label="Trigger prefix" title="! = anyone can play it · # = only the submitter">
-          <option value="public" {% if s.visibility == 'public' %}selected{% endif %}>! public</option>
-          <option value="private" {% if s.visibility == 'private' %}selected{% endif %}># private</option>
-        </select>
-      </div>
-
       <div class="form-row review-actions">
         <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
         <input type="text" name="note" placeholder="Reject reason (shown to the submitter)" maxlength="200" title="If you reject, this reason is shown to the submitter as a popup on their next visit (Twitch sign-in required for the popup)">
@@ -556,10 +535,22 @@
 
     /* ---------------- waveform trim ---------------- */
     function fmtSec(v) { return v.toFixed(2) + "s"; }
-    function updatePlayhead() {
+    function viewRange() {
+      var ts = trimStart();
+      var te = trimEnd();
       var d = dur();
-      if (!playheadEl || !d) return;
-      playheadEl.style.left = (Math.min(d, audio.currentTime || 0) / d * 100) + "%";
+      if (!te || te <= ts) te = d || ts;
+      if (d && te > d) te = d;
+      if (te <= ts) te = ts + 0.001;
+      return [ts, te];
+    }
+    function updatePlayhead() {
+      if (!playheadEl) return;
+      var vr = viewRange();
+      var span = vr[1] - vr[0];
+      if (!span) return;
+      var pct = Math.min(100, Math.max(0, ((audio.currentTime || 0) - vr[0]) / span * 100));
+      playheadEl.style.left = pct + "%";
     }
     function layoutWave() {
       if (!waveWrap) return;
@@ -571,8 +562,10 @@
       var ts = trimStart(), te = trimEnd();
       if (shadeL) { shadeL.style.left = "0%"; shadeL.style.width = (ts / d * 100) + "%"; }
       if (shadeR) { shadeR.style.left = (te / d * 100) + "%"; shadeR.style.width = Math.max(0, (1 - te / d) * 100) + "%"; }
-      if (handleStart) handleStart.style.left = (ts / d * 100) + "%";
-      if (handleEnd) handleEnd.style.left = (te / d * 100) + "%";
+      var vr2 = viewRange();
+      var span2 = Math.max(0.001, vr2[1] - vr2[0]);
+      if (handleStart) handleStart.style.left = ((ts - vr2[0]) / span2 * 100) + "%";
+      if (handleEnd) handleEnd.style.left = ((te - vr2[0]) / span2 * 100) + "%";
       updatePlayhead();
       if (trimReadout) {
         trimReadout.textContent = "In " + fmtSec(ts) + " · Out " + fmtSec(te) + " · " + fmtSec(Math.max(0, te - ts)) + " selected";
@@ -591,16 +584,20 @@
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, w, h);
       var d = dur() || waveDuration || 1;
+      var vr = viewRange();
+      var vs = vr[0], ve = vr[1];
       var n = waveMax.length, mid = h / 2;
       function wavePath() {
         g.beginPath();
         for (var x = 0; x <= w; x += 2) {
-          var idx = Math.min(n - 1, Math.floor(x / w * n));
+          var t = vs + (x / w) * (ve - vs);
+          var idx = Math.min(n - 1, Math.max(0, Math.floor(t / d * n)));
           var y = mid - waveMax[idx] * (mid - 3);
           if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
         }
         for (var x2 = w; x2 >= 0; x2 -= 2) {
-          var idx2 = Math.min(n - 1, Math.floor(x2 / w * n));
+          var t2 = vs + (x2 / w) * (ve - vs);
+          var idx2 = Math.min(n - 1, Math.max(0, Math.floor(t2 / d * n)));
           g.lineTo(x2, mid - waveMin[idx2] * (mid - 3));
         }
         g.closePath();
@@ -608,7 +605,7 @@
       wavePath();
       g.fillStyle = "#8a7156";
       g.fill();
-      var px = Math.min(w, Math.max(0, (audio.currentTime || 0) / d * w));
+      var px = Math.min(w, Math.max(0, (audio.currentTime - vs) / (ve - vs) * w));
       if (px > 0) {
         g.save();
         g.beginPath(); g.rect(0, 0, px, h); g.clip();
@@ -617,10 +614,6 @@
         g.fill();
         g.restore();
       }
-      var tsx = trimStart() / d * w, tex = trimEnd() / d * w;
-      g.fillStyle = "rgba(6,4,3,0.55)";
-      if (tsx > 0) g.fillRect(0, 0, tsx, h);
-      if (tex < w) g.fillRect(tex, 0, w - tex, h);
       g.fillStyle = "#ffd166";
       g.fillRect(px - 1, 0, 2, h);
     }
@@ -693,35 +686,67 @@
     }
     if (waveWrap) {
       var dragMode = null;
-      function fracFromEvent(e) {
+      var dragView = null;
+      var dragStartX = 0, dragOrigStart = 0, dragOrigEnd = 0, dragMoved = false;
+      function timeFromEvent(e) {
         var r = waveWrap.getBoundingClientRect();
-        return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+        var frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+        var vr = dragView || viewRange();
+        return vr[0] + frac * (vr[1] - vr[0]);
       }
       waveWrap.addEventListener("pointerdown", function (e) {
         ensureWave();
-        var d = dur();
-        if (!d) return;
+        if (!dur()) return;
         var r = waveWrap.getBoundingClientRect();
         var x = e.clientX - r.left;
-        var hs = handleStart ? handleStart.offsetLeft : 0;
-        var he = handleEnd ? handleEnd.offsetLeft : r.width;
-        if (Math.abs(x - hs) <= 12) dragMode = "start";
-        else if (Math.abs(x - he) <= 12) dragMode = "end";
-        else {
-          try { audio.currentTime = fracFromEvent(e) * d; } catch (err) { /* not ready */ }
-          updatePlayhead();
-          return;
+        var hs = handleStart ? handleStart.offsetLeft + handleStart.offsetWidth / 2 : 0;
+        var he = handleEnd ? handleEnd.offsetLeft + handleEnd.offsetWidth / 2 : r.width;
+        if (Math.abs(x - hs) <= 12) {
+          dragMode = "start";
+          dragView = viewRange();
+        } else if (Math.abs(x - he) <= 12) {
+          dragMode = "end";
+          dragView = viewRange();
+        } else {
+          dragMode = "maybe";
+          dragMoved = false;
+          dragStartX = e.clientX;
+          dragOrigStart = trimStart();
+          dragOrigEnd = trimEnd();
         }
         try { waveWrap.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
-        e.preventDefault();
+        if (dragMode !== "maybe") e.preventDefault();
       });
       waveWrap.addEventListener("pointermove", function (e) {
         if (!dragMode) return;
-        var sec = fracFromEvent(e) * dur();
-        if (dragMode === "start") setTrimStart(sec); else setTrimEnd(sec);
+        if (dragMode === "start" || dragMode === "end") {
+          var sec = timeFromEvent(e);
+          if (dragMode === "start") setTrimStart(sec); else setTrimEnd(sec);
+          return;
+        }
+        if (dragMode === "maybe" && Math.abs(e.clientX - dragStartX) > 4) dragMode = "slide";
+        if (dragMode === "slide") {
+          dragMoved = true;
+          var r2 = waveWrap.getBoundingClientRect();
+          var len = Math.max(0, dragOrigEnd - dragOrigStart);
+          var delta = (e.clientX - dragStartX) / Math.max(1, r2.width) * len;
+          var ns = Math.max(0, Math.min(Math.max(0, dur() - len), dragOrigStart + delta));
+          if (trimStartInput) trimStartInput.value = ns.toFixed(2);
+          if (trimEndInput) trimEndInput.value = (ns + len).toFixed(2);
+          layoutWave();
+          drawWave();
+        }
       });
       ["pointerup", "pointercancel"].forEach(function (ev) {
-        waveWrap.addEventListener(ev, function () { dragMode = null; });
+        waveWrap.addEventListener(ev, function (e) {
+          if (dragMode === "maybe" && !dragMoved && ev === "pointerup") {
+            try { audio.currentTime = timeFromEvent(e); } catch (err) { /* not ready */ }
+            updatePlayhead();
+            drawWave();
+          }
+          dragMode = null;
+          dragView = null;
+        });
       });
       var btnStart = card.querySelector("[data-trim-start-btn]");
       var btnEnd = card.querySelector("[data-trim-end-btn]");
@@ -808,9 +833,15 @@
       applyEditPreview();
       layoutWave();
     }
-    card.querySelectorAll("[data-preset]").forEach(function (btn) {
-      btn.addEventListener("click", function () { applyPreset(btn.getAttribute("data-preset")); });
-    });
+    var presetSel = card.querySelector("[data-preset-select]");
+    if (presetSel) {
+      presetSel.addEventListener("click", function (e) { e.stopPropagation(); });
+      presetSel.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+      presetSel.addEventListener("change", function () {
+        if (presetSel.value) applyPreset(presetSel.value);
+        presetSel.value = "";
+      });
+    }
 
     /* ---------------- meter + playback ---------------- */
     function drawSpectrum() {
