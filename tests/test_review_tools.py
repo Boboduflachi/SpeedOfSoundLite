@@ -144,6 +144,9 @@ def test_review_page_pager_and_tools_markup(data_dir):
     assert 'name="edit_speed"' in page
     assert 'name="edit_hp_freq"' in page
     assert "data-preset-select" in page  # presets live in the header dropdown
+    assert 'value="save"' in page  # ...with a save-current-as-preset entry
+    assert "data-preset-reset" in page  # thin Reset button beside the dropdown
+    assert "data-zoom-in" in page and "data-zoom-out" in page
     assert 'id="cmd-' in page  # trigger word sits compactly in the EQ panel
     assert "trigger-ctl" in page
     assert 'type="number" id="trimstart' not in page
@@ -217,3 +220,32 @@ def test_return_to_queue_route_from_all_submissions(data_dir):
         assert resp2.status_code == 303
         assert "err=" in resp2.headers.get("location", "")
         assert get_submission(row["id"])["status"] == "pending"
+
+
+
+def test_errors_cell_in_rack_with_standalone_fallback(data_dir):
+    """Processing errors live in the rack's bottom-right cell while a
+    review card is on screen, and fall back to a compact standalone
+    card when the queue is empty."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.processing import process_submission, review
+
+    pending_row = _sync_row("rackpending")
+    bad = process_submission(name="brokensound", submitter="fan", description="d",
+                             visibility="public", filename="bad.mp3",
+                             data=b"definitely not audio", background=False)
+    assert bad["status"] == "error"
+    with TestClient(app, follow_redirects=False) as client:
+        _admin_login(client)
+        page = client.get("/admin").text
+        assert "errors-cell" in page
+        assert 'id="retry-form-' in page  # rack buttons link to hidden forms
+        assert "errors-card" not in page  # no duplicate standalone card
+        assert "brokensound" in page
+        # Empty the queue: the compact standalone card takes over.
+        review(pending_row["id"], "approve", "", "admin")
+        page2 = client.get("/admin").text
+        assert "errors-card" in page2
+        assert "errors-cell" not in page2

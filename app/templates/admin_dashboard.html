@@ -88,6 +88,8 @@
           <button type="button" class="btn btn-sm" data-trim-end-btn>&#9986; Out at playhead</button>
           <button type="button" class="btn btn-sm" data-play-trim>&#9654; Play trim</button>
           <button type="button" class="btn btn-sm" data-trim-reset>Reset</button>
+          <button type="button" class="btn btn-sm" data-zoom-in title="Zoom the waveform in (mouse-wheel over the waveform works too)">+ Zoom</button>
+          <button type="button" class="btn btn-sm" data-zoom-out title="Zoom the waveform out">− Zoom</button>
           <span class="muted wave-readout" data-trim-readout></span>
         </div>
       </div>
@@ -103,7 +105,7 @@
       </div>
       {% if settings.edit_tools_enabled == 'true' %}
       <details class="edit-tools" open>
-        <summary>Edit tools — EQ · dynamics · noise &amp; gate · fades <select class="preset-select" data-preset-select aria-label="Apply a preset" title="Apply a preset"><option value="">Presets…</option><option value="reset">Reset all</option><option value="voice">Clean voice</option><option value="denoise">De-noise</option><option value="gate">Gate hiss</option></select> <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
+        <summary>Edit tools — EQ · dynamics · noise &amp; gate · fades <select class="preset-select" data-preset-select aria-label="Apply a preset" title="Apply a preset"><option value="">Presets…</option><option value="voice">Clean voice</option><option value="denoise">De-noise</option><option value="gate">Gate hiss</option><option value="save">Save current as preset…</option></select> <button type="button" class="btn btn-sm preset-reset" data-preset-reset title="Reset all editing tools to their defaults">Reset</button> <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
 
         <div class="tool-groups">
           <div class="tool-group">
@@ -242,6 +244,25 @@
             <p class="edit-note">The waveform shows your trimmed range full-width — drag its body to slide the range, handles to resize, or click to seek. Silence trim refines the edges at render.</p>
           </div>
 
+          {% if errored %}
+          <div class="tool-group errors-cell">
+            <h4>Processing errors <span class="count-badge">{{ errored|length }}</span></h4>
+            <div class="errors-list">
+              {% for e in errored %}
+              <div class="error-item">
+                <div class="error-item-head"><strong>{{ e.name }}</strong> <span class="muted">by {{ e.submitter }}</span></div>
+                <p class="error-text">{{ e.error }}</p>
+                <div class="error-actions">
+                  {% if e.original_key %}<a class="btn btn-sm" href="/admin/submissions/{{ e.id }}/original">Original</a>{% endif %}
+                  {% if modules.module_review and (e.original_key or e.file_key) %}<button type="submit" class="btn btn-sm" form="retry-form-{{ e.id }}">Retry</button>{% endif %}
+                  {% if e._has_backup %}<button type="submit" class="btn btn-sm" form="promote-form-{{ e.id }}">Promote backup</button>{% endif %}
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% endif %}
+
         </div>
         <p class="edit-note">Everything renders at approval from the preserved original (nothing is baked in until then, and re-editing later starts from the original again). Final loudness normalization always runs last.</p>
       </details>
@@ -253,6 +274,12 @@
         <button class="btn danger" name="action" value="reject" type="submit">Reject</button>
       </div>
     </form>
+    {% if errored and modules.module_review %}
+    {% for e in errored %}
+      {% if e.original_key or e.file_key %}<form id="retry-form-{{ e.id }}" method="post" action="/admin/retry" class="hidden-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="submission_id" value="{{ e.id }}"></form>{% endif %}
+      {% if e._has_backup %}<form id="promote-form-{{ e.id }}" method="post" action="/admin/promote-backup" class="hidden-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="submission_id" value="{{ e.id }}"></form>{% endif %}
+    {% endfor %}
+    {% endif %}
   </div>
   {% endfor %}
 </div>
@@ -261,39 +288,33 @@
 {% endif %}
 {% endif %}
 
-{% if errored %}
-<h2>Processing errors</h2>
-<div class="card">
-  <div class="table-wrap">
-  <table class="table">
-    <thead><tr><th>Name</th><th>Submitter</th><th>Error</th><th>Original audio</th><th></th></tr></thead>
-    <tbody>
-      {% for s in errored %}
-      <tr>
-        <td><strong>{{ s.name }}</strong>{% if s.source_url %}<br><span class="muted">from <a href="{{ s.source_url }}" rel="noopener" target="_blank">{{ s.source_url }}</a></span>{% endif %}</td>
-        <td>{{ s.submitter }}</td>
-        <td class="error-text">{{ s.error }}</td>
-        <td>{% if s.original_key %}<a href="/admin/submissions/{{ s.id }}/original">Download original</a>{% else %}<span class="muted">not stored</span>{% endif %}</td>
-        <td>
-          {% if modules.module_review and (s.original_key or s.file_key) %}
-          <form method="post" action="/admin/retry" style="display:inline">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <input type="hidden" name="submission_id" value="{{ s.id }}">
-            <button class="btn btn-sm" type="submit">Retry processing</button>
-          </form>
-          {% endif %}
-          {% if s._has_backup %}
-          <form method="post" action="/admin/promote-backup" style="display:inline">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <input type="hidden" name="submission_id" value="{{ s.id }}">
-            <button class="btn btn-sm" type="submit">Promote earliest backup</button>
-          </form>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+{% if errored and not (modules.module_review and pending) %}
+<div class="card errors-card">
+  <h2>Processing errors <span class="count-badge">{{ errored|length }}</span></h2>
+  <div class="errors-list">
+    {% for e in errored %}
+    <div class="error-item">
+      <div class="error-item-head"><strong>{{ e.name }}</strong> <span class="muted">by {{ e.submitter }}</span>{% if e.source_url %} <span class="muted">from <a href="{{ e.source_url }}" rel="noopener" target="_blank">{{ e.source_url }}</a></span>{% endif %}</div>
+      <p class="error-text">{{ e.error }}</p>
+      <div class="error-actions">
+        {% if e.original_key %}<a class="btn btn-sm" href="/admin/submissions/{{ e.id }}/original">Download original</a>{% else %}<span class="muted">original not stored</span>{% endif %}
+        {% if modules.module_review and (e.original_key or e.file_key) %}
+        <form method="post" action="/admin/retry" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="submission_id" value="{{ e.id }}">
+          <button class="btn btn-sm" type="submit">Retry processing</button>
+        </form>
+        {% endif %}
+        {% if e._has_backup %}
+        <form method="post" action="/admin/promote-backup" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="submission_id" value="{{ e.id }}">
+          <button class="btn btn-sm" type="submit">Promote earliest backup</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
   </div>
 </div>
 {% endif %}
@@ -535,7 +556,15 @@
 
     /* ---------------- waveform trim ---------------- */
     function fmtSec(v) { return v.toFixed(2) + "s"; }
+    var zoomView = null;
     function viewRange() {
+      if (zoomView && zoomView[1] > zoomView[0]) {
+        var zs = Math.max(0, zoomView[0]);
+        var ze = zoomView[1];
+        var d0 = dur();
+        if (d0 && ze > d0) ze = d0;
+        if (ze > zs) return [zs, ze];
+      }
       var ts = trimStart();
       var te = trimEnd();
       var d = dur();
@@ -543,6 +572,26 @@
       if (d && te > d) te = d;
       if (te <= ts) te = ts + 0.001;
       return [ts, te];
+    }
+    function applyZoom(factor, centerSec) {
+      var d = dur();
+      if (!d) return;
+      var vr = viewRange();
+      var span = vr[1] - vr[0];
+      if (!(span > 0)) return;
+      var c = (centerSec !== null && centerSec !== undefined && isFinite(centerSec)) ? centerSec : (vr[0] + vr[1]) / 2;
+      c = Math.max(vr[0], Math.min(vr[1], c));
+      var ns = span / factor;
+      if (ns < 0.05) ns = 0.05;
+      if (factor > 1 && ns >= span) return;
+      var zs2 = c - ns / 2, ze2 = c + ns / 2;
+      if (zs2 < 0) { ze2 -= zs2; zs2 = 0; }
+      if (ze2 > d) { zs2 -= (ze2 - d); ze2 = d; }
+      if (zs2 < 0) zs2 = 0;
+      if (ze2 - zs2 >= d - 0.001) { zoomView = null; }
+      else { zoomView = [zs2, ze2]; }
+      layoutWave();
+      drawWave();
     }
     function updatePlayhead() {
       if (!playheadEl) return;
@@ -614,6 +663,11 @@
         g.fill();
         g.restore();
       }
+      var tsx = (trimStart() - vs) / (ve - vs) * w;
+      var tex = (trimEnd() - vs) / (ve - vs) * w;
+      g.fillStyle = "rgba(6,4,3,0.55)";
+      if (tsx > 0) g.fillRect(0, 0, Math.min(w, tsx), h);
+      if (tex < w) g.fillRect(Math.max(0, tex), 0, w - Math.max(0, tex), h);
       g.fillStyle = "#ffd166";
       g.fillRect(px - 1, 0, 2, h);
     }
@@ -713,6 +767,7 @@
           dragStartX = e.clientX;
           dragOrigStart = trimStart();
           dragOrigEnd = trimEnd();
+          dragView = viewRange();
         }
         try { waveWrap.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
         if (dragMode !== "maybe") e.preventDefault();
@@ -729,7 +784,8 @@
           dragMoved = true;
           var r2 = waveWrap.getBoundingClientRect();
           var len = Math.max(0, dragOrigEnd - dragOrigStart);
-          var delta = (e.clientX - dragStartX) / Math.max(1, r2.width) * len;
+          var dspan = dragView ? Math.max(0.001, dragView[1] - dragView[0]) : len;
+          var delta = (e.clientX - dragStartX) / Math.max(1, r2.width) * dspan;
           var ns = Math.max(0, Math.min(Math.max(0, dur() - len), dragOrigStart + delta));
           if (trimStartInput) trimStartInput.value = ns.toFixed(2);
           if (trimEndInput) trimEndInput.value = (ns + len).toFixed(2);
@@ -744,6 +800,11 @@
             updatePlayhead();
             drawWave();
           }
+          if (dragMoved || dragMode === "start" || dragMode === "end" || dragMode === "slide") {
+            zoomView = null;
+            layoutWave();
+            drawWave();
+          }
           dragMode = null;
           dragView = null;
         });
@@ -755,10 +816,16 @@
       if (btnStart) btnStart.addEventListener("click", function () {
         audio.pause();
         setTrimStart(audio.currentTime || 0);
+        zoomView = null;
+        layoutWave();
+        drawWave();
       });
       if (btnEnd) btnEnd.addEventListener("click", function () {
         audio.pause();
         setTrimEnd(audio.currentTime || 0);
+        zoomView = null;
+        layoutWave();
+        drawWave();
       });
       if (btnPlay) btnPlay.addEventListener("click", function () {
         try { audio.currentTime = trimStart(); } catch (e) { /* not ready */ }
@@ -767,8 +834,22 @@
       if (btnReset) btnReset.addEventListener("click", function () {
         if (trimStartInput) trimStartInput.value = "0";
         if (trimEndInput) trimEndInput.value = "";
+        zoomView = null;
         layoutWave();
+        drawWave();
       });
+      var btnZoomIn = card.querySelector("[data-zoom-in]");
+      var btnZoomOut = card.querySelector("[data-zoom-out]");
+      if (btnZoomIn) btnZoomIn.addEventListener("click", function () {
+        var c = audio.currentTime || 0;
+        var vr = viewRange();
+        applyZoom(1.6, (c >= vr[0] && c <= vr[1]) ? c : null);
+      });
+      if (btnZoomOut) btnZoomOut.addEventListener("click", function () { applyZoom(1 / 1.6, null); });
+      waveWrap.addEventListener("wheel", function (e) {
+        e.preventDefault();
+        applyZoom(e.deltaY < 0 ? 1.25 : 1 / 1.25, timeFromEvent(e));
+      }, { passive: false });
       card.addEventListener("review:shown", function () {
         ensureWave();
         drawWave();
@@ -834,13 +915,80 @@
       layoutWave();
     }
     var presetSel = card.querySelector("[data-preset-select]");
+    var presetReset = card.querySelector("[data-preset-reset]");
+    var LS_KEY = "soundtst-review-presets";
+    function loadSavedPresets() {
+      try { return JSON.parse(localStorage.getItem(LS_KEY) || "{}") || {}; } catch (e) { return {}; }
+    }
+    function collectConfig() {
+      var cfg = { fields: {}, checks: {} };
+      card.querySelectorAll("input[name^='edit_'], input[name='gain_db']").forEach(function (el) {
+        if (el.type === "checkbox") cfg.checks[el.name] = el.checked;
+        else cfg.fields[el.name] = el.value;
+      });
+      return cfg;
+    }
+    function applyConfig(cfg) {
+      if (!cfg) return;
+      Object.keys(cfg.fields || {}).forEach(function (name) {
+        var el = card.querySelector('[name="' + name + '"]');
+        if (!el) return;
+        el.value = cfg.fields[name];
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      Object.keys(cfg.checks || {}).forEach(function (name) {
+        var el = card.querySelector('[name="' + name + '"]');
+        if (!el) return;
+        el.checked = !!cfg.checks[name];
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      refreshReadouts();
+      applyEditPreview();
+      layoutWave();
+      drawWave();
+    }
+    function refreshPresetOptions() {
+      if (!presetSel) return;
+      Array.prototype.slice.call(presetSel.options).forEach(function (o) {
+        if (o.value.indexOf("saved:") === 0) presetSel.removeChild(o);
+      });
+      var saved = loadSavedPresets();
+      Object.keys(saved).forEach(function (name) {
+        var o = document.createElement("option");
+        o.value = "saved:" + name;
+        o.textContent = name;
+        presetSel.appendChild(o);
+      });
+    }
     if (presetSel) {
+      refreshPresetOptions();
       presetSel.addEventListener("click", function (e) { e.stopPropagation(); });
       presetSel.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
       presetSel.addEventListener("change", function () {
-        if (presetSel.value) applyPreset(presetSel.value);
+        var v = presetSel.value;
+        if (v === "save") {
+          var pname = window.prompt("Name for this preset (saved in this browser):");
+          if (pname && pname.trim()) {
+            var saved2 = loadSavedPresets();
+            saved2[pname.trim()] = collectConfig();
+            try { localStorage.setItem(LS_KEY, JSON.stringify(saved2)); } catch (e) { /* storage unavailable */ }
+            refreshPresetOptions();
+          }
+        } else if (v.indexOf("saved:") === 0) {
+          applyConfig(loadSavedPresets()[v.slice(6)]);
+        } else if (v) {
+          applyPreset(v);
+        }
         presetSel.value = "";
       });
+    }
+    if (presetReset) {
+      presetReset.addEventListener("click", function (e) {
+        e.stopPropagation();
+        applyPreset("reset");
+      });
+      presetReset.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
     }
 
     /* ---------------- meter + playback ---------------- */

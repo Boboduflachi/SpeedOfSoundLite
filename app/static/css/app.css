@@ -738,6 +738,16 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   color: var(--primary-soft);
   cursor: pointer;
 }
+.preset-reset { padding: 2px 9px; }
+.errors-cell h4 { color: var(--bad); }
+.errors-list { display: flex; flex-direction: column; gap: 10px; max-height: 238px; overflow-y: auto; }
+.error-item { border-top: 1px solid var(--border); padding-top: 8px; }
+.error-item:first-child { border-top: none; padding-top: 0; }
+.error-item-head { font-size: 0.85rem; }
+.error-item .error-text { margin: 2px 0 0; font-size: 0.8rem; }
+.error-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+.errors-card h2 { margin-top: 0; }
+.hidden-form { display: none; }
 .preset-select {
   background: #171412;
   color: var(--text);

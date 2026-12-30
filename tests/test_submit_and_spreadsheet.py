@@ -322,3 +322,41 @@ def test_settings_extensions_picker_assembly(data_dir):
         assert resp.status_code == 303
         assert "at+least+one+allowed+file+type" in resp.headers.get("location", "")
         assert get_setting("allowed_extensions") == "mp3,wav,kaa,xyz"
+
+
+def test_web_submit_too_long_rejected_on_page_nothing_recorded(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.config import set_settings
+    from app.main import app
+    from app.processing import get_submissions
+
+    set_settings({"max_duration_seconds": "10"})
+    with TestClient(app, follow_redirects=False) as client:
+        page = client.get("/submit")
+        resp = client.post("/submit", data={
+            "csrf": _csrf_from(page.text), "name": "too-long",
+            "submitter": "fan", "description": "d", "visibility": "public",
+        }, files={"file": ("long.mp3", tone_bytes(seconds=13), "audio/mpeg")})
+        assert resp.status_code == 200
+        body = resp.text.lower()
+        assert "nothing was submitted" in body
+        assert "limit is 10s" in body
+    assert all(r["name"] != "too-long" for r in get_submissions())
+
+
+def test_web_submit_within_limits_still_accepted(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        page = client.get("/submit")
+        resp = client.post("/submit", data={
+            "csrf": _csrf_from(page.text), "name": "fits-fine",
+            "submitter": "fan", "description": "d", "visibility": "public",
+        }, files={"file": ("ok.mp3", tone_bytes(seconds=3), "audio/mpeg")})
+        assert resp.status_code == 200
+        assert "received" in resp.text.lower()
+    row = wait_for_status("fits-fine")
+    assert row["status"] == "pending"

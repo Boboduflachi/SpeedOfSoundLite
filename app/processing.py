@@ -314,6 +314,32 @@ def _preserve_original(storer, name: str, filename: str, data: bytes):
         return None, str(exc)
 
 
+def probe_upload_duration(data: bytes, filename: str) -> Optional[float]:
+    """Header-first duration probe of in-memory upload bytes.
+
+    Returns seconds, or None when the duration cannot be determined
+    (unreadable/corrupt input) — callers treat None as "let the normal
+    pipeline/recorded-error path deal with it". Never raises, stores
+    nothing; the temp file is removed immediately.
+    """
+    if not data:
+        return None
+    in_ext = re.sub(
+        r"[^a-z0-9]", "",
+        (filename.rsplit(".", 1)[-1].lower() if "." in filename else "mp3"),
+    ) or "mp3"
+    path = processed_path(f"{uuid.uuid4().hex}.{in_ext}")
+    try:
+        with open(path, "wb") as fh:
+            fh.write(data)
+        return audio.probe_duration(path)
+    except Exception:  # noqa: BLE001 - probe is best-effort preflight only
+        return None
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+
+
 def _run_pipeline(filename: str, data: bytes, settings: dict) -> dict:
     """Run the ffmpeg pipeline over in-memory audio bytes.
 

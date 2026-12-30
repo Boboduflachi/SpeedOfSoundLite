@@ -142,7 +142,7 @@ async def upload_size_middleware(request: Request, call_next):
             declared = 0
         if declared > 0:
             cap_mb = _float_setting(get_all(), "max_upload_mb", 5.0)
-            limit = int(cap_mb * 1024 * 1024) * 2 + 5 * 1024 * 1024
+            limit = int(cap_mb * 1024 * 1024) + 2 * 1024 * 1024
             if declared > limit:
                 return JSONResponse({"error": "Upload too large."}, status_code=413)
     return await call_next(request)
@@ -360,10 +360,8 @@ def submit(
             **_submit_context(request),
         )
 
-    try:
-        max_bytes = int(_float_setting(settings, "max_upload_mb", 5.0) * 1024 * 1024)
-    except ValueError:
-        max_bytes = 5 * 1024 * 1024
+    max_mb = _float_setting(settings, "max_upload_mb", 5.0)
+    max_bytes = int(max_mb * 1024 * 1024)
     submitted_url = (audio_url or "").strip()
     data: Optional[bytes] = None
     filename = ""
@@ -388,11 +386,25 @@ def submit(
             return render(request, "submit.html", err="Direct uploads are not enabled on this site — please paste an audio link instead.", **_submit_context(request))
         # Bounded read at the configured limit (+1 byte to detect overflow):
         # validation below turns an oversized file into an error row.
-        data, _too_big = _read_capped(file.file, max_bytes)
+        data, too_big = _read_capped(file.file, max_bytes)
         filename = file.filename or "upload.bin"
+        if too_big:
+            return render(request, "submit.html", err=f"That file is too large — the limit is {max_mb:g} MB. Nothing was submitted; please send a smaller file.", **_submit_context(request))
     else:
         hint = "paste an audio link or choose a sound file" if modules["intake_url_enabled"] else "choose a sound file"
         return render(request, "submit.html", err=f"Please {hint} to submit.", **_submit_context(request))
+
+    # Upfront length/size rejection for the web form: the viewer sees a
+    # clear error on this page and nothing is stored or recorded. (The
+    # upload branch already rejects oversized files above; the size line
+    # here covers link downloads. Unknown duration (corrupt header)
+    # falls through to the recorded-error path for admin retry.)
+    if data is not None and len(data) > max_bytes:
+        return render(request, "submit.html", err=f"That file is too large — the limit is {max_mb:g} MB. Nothing was submitted; please send a smaller file.", **_submit_context(request))
+    _dur_limit = _float_setting(settings, "max_duration_seconds", 10.0)
+    _dur = processing.probe_upload_duration(data or b"", filename)
+    if _dur is not None and _dur > _dur_limit:
+        return render(request, "submit.html", err=f"That clip is {_dur:.1f}s long \u2014 the limit is {_dur_limit:g}s. Nothing was submitted; please trim it to {_dur_limit:g}s or less and try again.", **_submit_context(request))
 
     try:
         row = processing.process_submission(
@@ -602,6 +614,8 @@ async def bot_submit(
     except ValueError:
         max_mb = 5.0
     data, _too_big = _read_capped(file.file, int(max_mb * 1024 * 1024))
+    if _too_big:
+        return JSONResponse({"error": f"File is too large (limit {max_mb:g} MB). Nothing was submitted."}, status_code=413)
     citb_on = False  # CITB disabled: it belongs to the streamer's external bot; flag kept dormant
     try:
         row = processing.process_submission(
@@ -812,6 +826,8 @@ async def remote_create_job(request: Request):
             return JSONResponse({"error": "Direct uploads are not enabled on this deployment."}, status_code=403)
         data, _too_big = _read_capped(upload.file, max_bytes)
         filename = upload.filename or "upload.bin"
+        if _too_big:
+            return JSONResponse({"error": f"File is too large (limit {max_bytes / 1048576:g} MB). Nothing was submitted."}, status_code=413)
     else:
         return JSONResponse({"error": "Provide either a file upload or an audio URL."}, status_code=400)
 
