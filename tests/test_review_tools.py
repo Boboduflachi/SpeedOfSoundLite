@@ -224,10 +224,10 @@ def test_return_to_queue_route_from_all_submissions(data_dir):
 
 
 
-def test_errors_cell_in_rack_with_standalone_fallback(data_dir):
-    """Processing errors live in the rack's bottom-right cell while a
-    review card is on screen, and fall back to a compact standalone
-    card when the queue is empty."""
+def test_errors_box_in_top_split_with_standalone_fallback(data_dir):
+    """Processing errors live in the errors box at the top-right of
+    the review card while one is on screen, and fall back to a compact
+    standalone card when the queue is empty."""
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -241,7 +241,7 @@ def test_errors_cell_in_rack_with_standalone_fallback(data_dir):
     with TestClient(app, follow_redirects=False) as client:
         _admin_login(client)
         page = client.get("/admin").text
-        assert "errors-cell" in page
+        assert "errors-box cell-errors" in page
         assert 'id="retry-form-' in page  # rack buttons link to hidden forms
         assert "errors-card" not in page  # no duplicate standalone card
         assert "brokensound" in page
@@ -249,4 +249,4 @@ def test_errors_cell_in_rack_with_standalone_fallback(data_dir):
         review(pending_row["id"], "approve", "", "admin")
         page2 = client.get("/admin").text
         assert "errors-card" in page2
-        assert "errors-cell" not in page2
+        assert "errors-box" not in page2

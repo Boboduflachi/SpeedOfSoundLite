@@ -73,24 +73,6 @@
         <button type="button" class="btn btn-sm" data-restart title="Back to trim start" aria-label="Back to trim start">&#9198;</button>
         <span class="time-readout muted" data-time-readout>0:00.0 / 0:00.0</span>
         <label class="radio-inline loop-toggle" title="Loop the trimmed range while you tweak the EQ and tools"><input type="checkbox" data-loop-trim> Loop</label>
-        <div class="analysis-cluster">
-          <div class="spec-stack">
-          <canvas class="spec-canvas" data-spectrum aria-hidden="true"></canvas>
-          {% if settings.edit_tools_enabled == 'true' %}
-          <div class="eq-strip" role="group" aria-label="Five-band EQ in Hertz — drag the sliders while playing to hear changes live">
-            <span class="eq-title">EQ</span>
-            {% for fid, fname, freq_label, tip in [('eq60', 'edit_eq_60', '60 Hz', '60 Hz band — rumble and thump. Cut it to clean up mud.'), ('eq250', 'edit_eq_250', '250 Hz', '250 Hz band — warmth and boxiness.'), ('eq1k', 'edit_eq_1k', '1 kHz', '1 kHz band — voice and honk presence.'), ('eq4k', 'edit_eq_4k', '4 kHz', '4 kHz band — clarity and bite.'), ('eq12k', 'edit_eq_12k', '12 kHz', '12 kHz band — hiss and sizzle. Cut to tame harsh highs.')] %}
-            <div class="eq-band">
-              <span class="ctl-val eq-val" data-val-for="{{ fid }}-{{ s.id }}"></span>
-              <div class="eq-slider-wrap"><input type="range" class="eq-vertical" id="{{ fid }}-{{ s.id }}" name="{{ fname }}" form="review-form-{{ s.id }}" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="{{ tip }}"></div>
-              <label for="{{ fid }}-{{ s.id }}">{{ freq_label }}</label>
-            </div>
-            {% endfor %}
-          </div>
-          {% endif %}
-          </div>
-          <div class="vumeter" aria-hidden="true"><div class="vumeter-fill" data-meter></div><div class="vumeter-peak" data-meter-peak></div></div>
-        </div>
         <span class="meter-readout muted" data-meter-readout>Press play.{% if s.loudness_lufs %} Stored: {{ '%.1f' % s.loudness_lufs }} LUFS.{% endif %}</span>
       </div>
     {% endif %}
@@ -104,7 +86,11 @@
       {% if s.file_url and settings.edit_tools_enabled == 'true' %}
       <input type="hidden" id="trimstart-{{ s.id }}" name="edit_trim_start" value="0">
       <input type="hidden" id="trimend-{{ s.id }}" name="edit_trim_end" value="">
-      <div class="wave-block">
+      {% endif %}
+      {% if s.file_url or errored %}
+      <div class="review-top-split">
+        {% if s.file_url and settings.edit_tools_enabled == 'true' %}
+      <div class="wave-block cell-wave">
         <div class="wave-wrap" data-wave-wrap>
           <canvas class="wave-canvas" data-wave aria-label="Waveform: click to seek, drag the handles to trim"></canvas>
           <div class="wave-handle" data-handle-start title="Drag to move the trim start"></div>
@@ -121,19 +107,44 @@
           <span class="muted wave-readout" data-trim-readout></span>
         </div>
       </div>
-      {% endif %}
-
-      {% if s.file_url %}
-      <div class="tune-row">
+        {% endif %}
+        {% if errored %}
+          <div class="tool-group errors-box cell-errors">
+            <h4>Processing errors <span class="count-badge">{{ errored|length }}</span></h4>
+            <div class="errors-list">
+              {% for e in errored %}
+              <div class="error-item">
+                <div class="error-item-head"><strong>{{ e.name }}</strong> <span class="muted">by {{ e.submitter }}</span></div>
+                <p class="error-text">{{ e.error }}</p>
+                <div class="error-actions">
+                  {% if e.original_key %}<a class="btn btn-sm" href="/admin/submissions/{{ e.id }}/original">Original</a>{% endif %}
+                  {% if modules.module_review and (e.original_key or e.file_key) %}<button type="submit" class="btn btn-sm" form="retry-form-{{ e.id }}">Retry</button>{% endif %}
+                  {% if e._has_backup %}<button type="submit" class="btn btn-sm" form="promote-form-{{ e.id }}">Promote backup</button>{% endif %}
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+        {% endif %}
+        {% if s.file_url %}
+      <div class="tune-row cell-tune">
         <label for="gain-{{ s.id }}">Fine-tune loudness <span class="gain-val" data-gain-val>+0.0 dB</span></label>
         <input type="range" class="gain-slider" id="gain-{{ s.id }}" name="gain_db"
                min="-12" max="12" step="0.5" value="0"
                title="Preview louder/quieter now; the adjustment is baked into the file when you approve">
         <span class="muted tune-scale"><span>-12 dB quieter</span><span>louder +12 dB</span></span>
       </div>
-      {% if settings.edit_tools_enabled == 'true' %}
+        <div class="spec-box cell-spec" aria-label="Spectrum analyzer and level meter">
+          <canvas class="spec-canvas" data-spectrum aria-hidden="true"></canvas>
+          <div class="vumeter" aria-hidden="true"><div class="vumeter-fill" data-meter></div><div class="vumeter-peak" data-meter-peak></div></div>
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if s.file_url and settings.edit_tools_enabled == 'true' %}
       <details class="edit-tools" open>
-        <summary>Edit tools — 5-band EQ is by the spectrum · dynamics · noise &amp; gate · fades <select class="preset-select" data-preset-select aria-label="Apply a preset" title="Apply a preset"><option value="">Presets…</option><option value="voice">Clean voice</option><option value="denoise">De-noise</option><option value="gate">Gate hiss</option><option value="save">Save current as preset…</option></select> <button type="button" class="btn btn-sm preset-reset" data-preset-reset title="Reset all editing tools to their defaults">Reset</button> <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
+        <summary>Edit tools — filters &amp; trigger · dynamics · 5-band EQ · fades &amp; speed · trim · noise &amp; gate <select class="preset-select" data-preset-select aria-label="Apply a preset" title="Apply a preset"><option value="">Presets…</option><option value="voice">Clean voice</option><option value="denoise">De-noise</option><option value="gate">Gate hiss</option><option value="save">Save current as preset…</option></select> <button type="button" class="btn btn-sm preset-reset" data-preset-reset title="Reset all editing tools to their defaults">Reset</button> <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
 
         <div class="tool-groups">
           <div class="tool-group">
@@ -191,6 +202,48 @@
             </div>
           </div>
 
+          <div class="tool-group eq-card">
+            <h4>5-band EQ <span class="muted eq-hint">drag while playing — heard live</span></h4>
+            <div class="eq-bands" role="group" aria-label="Five-band EQ in Hertz">
+              {% for fid, fname, freq_label, tip in [('eq60', 'edit_eq_60', '60 Hz', '60 Hz band — rumble and thump. Cut it to clean up mud.'), ('eq250', 'edit_eq_250', '250 Hz', '250 Hz band — warmth and boxiness.'), ('eq1k', 'edit_eq_1k', '1 kHz', '1 kHz band — voice and honk presence.'), ('eq4k', 'edit_eq_4k', '4 kHz', '4 kHz band — clarity and bite.'), ('eq12k', 'edit_eq_12k', '12 kHz', '12 kHz band — hiss and sizzle. Cut to tame harsh highs.')] %}
+              <div class="eq-band">
+                <span class="ctl-val eq-val" data-val-for="{{ fid }}-{{ s.id }}"></span>
+                <div class="eq-slider-wrap"><input type="range" class="eq-vertical" id="{{ fid }}-{{ s.id }}" name="{{ fname }}" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="{{ tip }}"></div>
+                <label for="{{ fid }}-{{ s.id }}">{{ freq_label }}</label>
+              </div>
+              {% endfor %}
+            </div>
+            <p class="edit-note">Peaking bands, 60 Hz to 12 kHz. Applied at approval; loudness normalization runs last.</p>
+          </div>
+
+          <div class="tool-group bottom-card">
+            <h4>Fades &amp; speed</h4>
+            <div class="ctl">
+              <label for="fadein-{{ s.id }}">Fade in</label>
+              <input type="range" id="fadein-{{ s.id }}" name="edit_fade_in_ms" min="0" max="5000" step="10" value="0" data-unit=" ms" title="Fade-in length">
+              <span class="ctl-val" data-val-for="fadein-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="fadeout-{{ s.id }}">Fade out</label>
+              <input type="range" id="fadeout-{{ s.id }}" name="edit_fade_out_ms" min="0" max="5000" step="10" value="0" data-unit=" ms" title="Fade-out length">
+              <span class="ctl-val" data-val-for="fadeout-{{ s.id }}"></span>
+            </div>
+            <div class="ctl">
+              <label for="speedctl-{{ s.id }}">Speed</label>
+              <input type="range" id="speedctl-{{ s.id }}" name="edit_speed" min="0.5" max="2" step="0.01" value="1" data-edit-preview data-prefix="&times;" data-decimals="2" title="Playback speed, pitch preserved (0.50×–2.00×)">
+              <span class="ctl-val" data-val-for="speedctl-{{ s.id }}"></span>
+            </div>
+          </div>
+
+          <div class="tool-group bottom-card">
+            <h4>Trim options</h4>
+            <div class="edit-checks stacked">
+              <label class="radio-inline"><input type="checkbox" name="edit_silence_trim"> Trim leading/trailing silence</label>
+            </div>
+            <p class="edit-note">Drag the waveform body to slide, handles to resize, click to seek. Silence trim runs at render. (Loop playback is the toggle beside Play.)</p>
+          </div>
+
+
           <div class="tool-group">
             <h4>Noise &amp; gate</h4>
             <div class="edit-checks">
@@ -229,56 +282,9 @@
             </div>
           </div>
 
-          <div class="tool-group bottom-card">
-            <h4>Fades &amp; speed</h4>
-            <div class="ctl">
-              <label for="fadein-{{ s.id }}">Fade in</label>
-              <input type="range" id="fadein-{{ s.id }}" name="edit_fade_in_ms" min="0" max="5000" step="10" value="0" data-unit=" ms" title="Fade-in length">
-              <span class="ctl-val" data-val-for="fadein-{{ s.id }}"></span>
-            </div>
-            <div class="ctl">
-              <label for="fadeout-{{ s.id }}">Fade out</label>
-              <input type="range" id="fadeout-{{ s.id }}" name="edit_fade_out_ms" min="0" max="5000" step="10" value="0" data-unit=" ms" title="Fade-out length">
-              <span class="ctl-val" data-val-for="fadeout-{{ s.id }}"></span>
-            </div>
-            <div class="ctl">
-              <label for="speedctl-{{ s.id }}">Speed</label>
-              <input type="range" id="speedctl-{{ s.id }}" name="edit_speed" min="0.5" max="2" step="0.01" value="1" data-edit-preview data-prefix="&times;" data-decimals="2" title="Playback speed, pitch preserved (0.50×–2.00×)">
-              <span class="ctl-val" data-val-for="speedctl-{{ s.id }}"></span>
-            </div>
-          </div>
-
-          <div class="tool-group bottom-card">
-            <h4>Trim options</h4>
-            <div class="edit-checks stacked">
-              <label class="radio-inline"><input type="checkbox" name="edit_silence_trim"> Trim leading/trailing silence</label>
-            </div>
-            <p class="edit-note">Drag the waveform body to slide, handles to resize, click to seek. Silence trim runs at render. (Loop playback is the toggle beside Play.)</p>
-          </div>
-
-          {% if errored %}
-          <div class="tool-group bottom-card errors-cell">
-            <h4>Processing errors <span class="count-badge">{{ errored|length }}</span></h4>
-            <div class="errors-list">
-              {% for e in errored %}
-              <div class="error-item">
-                <div class="error-item-head"><strong>{{ e.name }}</strong> <span class="muted">by {{ e.submitter }}</span></div>
-                <p class="error-text">{{ e.error }}</p>
-                <div class="error-actions">
-                  {% if e.original_key %}<a class="btn btn-sm" href="/admin/submissions/{{ e.id }}/original">Original</a>{% endif %}
-                  {% if modules.module_review and (e.original_key or e.file_key) %}<button type="submit" class="btn btn-sm" form="retry-form-{{ e.id }}">Retry</button>{% endif %}
-                  {% if e._has_backup %}<button type="submit" class="btn btn-sm" form="promote-form-{{ e.id }}">Promote backup</button>{% endif %}
-                </div>
-              </div>
-              {% endfor %}
-            </div>
-          </div>
-          {% endif %}
-
         </div>
         <p class="edit-note">Everything renders at approval from the preserved original (nothing is baked in until then, and re-editing later starts from the original again). Final loudness normalization always runs last.</p>
       </details>
-      {% endif %}
       {% endif %}
       <div class="form-row review-actions">
         <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
