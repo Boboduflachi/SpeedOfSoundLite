@@ -101,6 +101,41 @@ def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
+def _clean_segment_list(raw) -> list:
+    """Validate kept-range segments from the review form.
+
+    Accepts a JSON string or a list of [start, end] second pairs; returns
+    sorted, merged, rounded ranges (possibly empty). Invalid entries are
+    dropped rather than failing the whole review.
+    """
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (ValueError, TypeError):
+            return []
+    if not isinstance(raw, (list, tuple)):
+        return []
+    ranges = []
+    for item in raw:
+        try:
+            start = max(0.0, float(item[0]))
+            end = float(item[1])
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        if end > start:
+            ranges.append((start, end))
+    if not ranges:
+        return []
+    ranges.sort()
+    merged = [list(ranges[0])]
+    for start, end in ranges[1:]:
+        if start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return [[round(s, 3), round(e, 3)] for s, e in merged]
+
+
 def clean_edits(raw: Optional[dict]) -> dict:
     """Validate/clamp raw edit settings into the engine's edit dict.
 
@@ -122,6 +157,9 @@ def clean_edits(raw: Optional[dict]) -> dict:
         out["trim_start"] = trim_start
     if trim_end is not None:
         out["trim_end"] = trim_end
+    segments = _clean_segment_list(raw.get("segments"))
+    if segments:
+        out["segments"] = segments
     if _edit_on(raw, "silence_trim"):
         out["silence_trim"] = True
     for key in ("eq_low", "eq_mid", "eq_high", "eq_60", "eq_250", "eq_1k", "eq_4k", "eq_12k"):
@@ -182,6 +220,7 @@ def edits_from_form(form) -> dict:
     raw = {
         "trim_start": get("edit_trim_start"),
         "trim_end": get("edit_trim_end"),
+        "segments": get("edit_segments"),
         "silence_trim": get("edit_silence_trim"),
         "eq_low": get("edit_eq_low"),
         "eq_mid": get("edit_eq_mid"),

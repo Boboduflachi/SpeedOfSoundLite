@@ -167,11 +167,74 @@ def _f(edits: dict, key: str, default: float = 0.0) -> float:
         return default
 
 
+def _clean_segments(raw, duration: float | None) -> list[tuple[float, float | None]]:
+    """Sanitize kept-range segments [[start, end], ...] in seconds.
+
+    Ranges are clamped to [0, duration] when known, sorted, and merged
+    where they overlap. A single full-range segment means "no cuts" and
+    yields []. `end=None` means "to EOF".
+    """
+    if not isinstance(raw, (list, tuple)):
+        return []
+    inf = float("inf")
+    ranges: list[tuple[float, float]] = []
+    for item in raw:
+        try:
+            s = float(item[0])
+            e = float(item[1]) if item[1] not in (None, "") else inf
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        s = max(0.0, s)
+        if duration is not None:
+            s = min(s, duration)
+            e = min(e, duration)
+        if e <= s:
+            continue
+        ranges.append((s, e))
+    if not ranges:
+        return []
+    ranges.sort()
+    merged = [list(ranges[0])]
+    for s, e in ranges[1:]:
+        if s <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    if len(merged) == 1 and merged[0][0] <= 0.001 and (
+        merged[0][1] == inf or (duration is not None and merged[0][1] >= duration - 0.001)
+    ):
+        return []
+    return [(s, None if e == inf else e) for s, e in merged]
+
+
+def _segments_filter(segments: list[tuple[float, float | None]]) -> str:
+    """One -af graph fragment keeping only `segments`, glued with concat."""
+    def _trim(s: float, e: float | None) -> str:
+        spec = f"atrim=start={s:g}"
+        if e is not None:
+            spec += f":end={e:g}"
+        return spec + ",asetpts=PTS-STARTPTS"
+
+    if len(segments) == 1:
+        return _trim(*segments[0])
+    parts = [f"asplit={len(segments)}" + "".join(f"[sp{i}]" for i in range(len(segments)))]
+    for i, (s, e) in enumerate(segments):
+        parts.append(f"[sp{i}]{_trim(s, e)}[sg{i}]")
+    parts.append(
+        "".join(f"[sg{i}]" for i in range(len(segments)))
+        + f"concat=n={len(segments)}:v=0:a=1"
+    )
+    return ";".join(parts)
+
+
 def build_edit_chain(edits: dict | None, duration: float | None = None) -> list[str]:
     """Build the ffmpeg filter chain for non-destructive manual edits.
 
     Supported edits (all optional):
       trim_start, trim_end        seconds (absolute; end omitted = to EOF)
+      segments                    kept ranges [[start, end], ...] in seconds;
+                                  everything outside them is cut and the rest
+                                  glued together (overrides trim_start/end)
       silence_trim                bool: strip leading/trailing silence
       eq_low, eq_mid, eq_high     dB gains for low shelf / peaking / high shelf
       eq_60, eq_250, eq_1k, eq_4k, eq_12k
@@ -189,23 +252,32 @@ def build_edit_chain(edits: dict | None, duration: float | None = None) -> list[
     """
     edits = edits or {}
     chain: list[str] = []
-    start = max(0.0, _f(edits, "trim_start"))
-    end_raw = edits.get("trim_end")
-    try:
-        end = float(end_raw) if end_raw not in (None, "") else None
-    except (TypeError, ValueError):
-        end = None
-    if end is not None and duration is not None:
-        end = min(end, duration)
-    if start > 0 or end is not None:
-        spec = f"atrim=start={start:g}"
-        if end is not None:
-            spec += f":end={end:g}"
-        chain.append(spec)
-        chain.append("asetpts=PTS-STARTPTS")
-    effective = duration
-    if duration is not None:
-        effective = max(0.0, (end if end is not None else duration) - start)
+    segments = _clean_segments(edits.get("segments"), duration)
+    if segments:
+        chain.append(_segments_filter(segments))
+        effective = (
+            sum((e if e is not None else duration) - s for s, e in segments)
+            if duration is not None
+            else None
+        )
+    else:
+        start = max(0.0, _f(edits, "trim_start"))
+        end_raw = edits.get("trim_end")
+        try:
+            end = float(end_raw) if end_raw not in (None, "") else None
+        except (TypeError, ValueError):
+            end = None
+        if end is not None and duration is not None:
+            end = min(end, duration)
+        if start > 0 or end is not None:
+            spec = f"atrim=start={start:g}"
+            if end is not None:
+                spec += f":end={end:g}"
+            chain.append(spec)
+            chain.append("asetpts=PTS-STARTPTS")
+        effective = duration
+        if duration is not None:
+            effective = max(0.0, (end if end is not None else duration) - start)
     if edits.get("silence_trim"):
         chain.append("silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05")
         chain.append("areverse")
@@ -436,12 +508,16 @@ def process_file(src: str, dst: str, spec: dict) -> dict:
         # other file (including the max-duration check on the result).
         effective = None
     else:
-        _ts = max(0.0, _f(edits, "trim_start"))
-        _te = edits.get("trim_end")
-        try:
-            effective = (float(_te) if _te not in (None, "") else duration) - _ts
-        except (TypeError, ValueError):
-            effective = duration
+        _segs = _clean_segments(edits.get("segments"), duration)
+        if _segs:
+            effective = sum((e if e is not None else duration) - s for s, e in _segs)
+        else:
+            _ts = max(0.0, _f(edits, "trim_start"))
+            _te = edits.get("trim_end")
+            try:
+                effective = (float(_te) if _te not in (None, "") else duration) - _ts
+            except (TypeError, ValueError):
+                effective = duration
         effective = max(0.0, min(effective, duration))
         if effective > max_duration:
             result["error"] = (
@@ -467,7 +543,7 @@ def process_file(src: str, dst: str, spec: dict) -> dict:
         sample_rate=int(spec["sample_rate"]),
         channels=int(spec["channels"]),
         edits=edits,
-        duration=effective,
+        duration=duration,
         output_format=spec.get("output_format"),
     )
     if err:
