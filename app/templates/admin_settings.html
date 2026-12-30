@@ -180,6 +180,16 @@
         <input type="datetime-local" id="submissions_closes_at" name="submissions_closes_at" value="{{ settings.submissions_closes_at }}">
 
       </div>
+      <div class="field">
+        <label for="twitch_auth_required">Require Twitch sign-in to submit <span class="tip" tabindex="0" data-tip="Viewers must sign in with Twitch before they can submit a sound, and their username is taken from their account." aria-label="Help: Viewers must sign in with Twitch before they can submit a sound, and their username is taken from their account.">?</span></label>
+        <div class="field-row">
+          <select id="twitch_auth_required" name="twitch_auth_required">
+            <option value="false" {% if settings.twitch_auth_required != 'true' %}selected{% endif %}>Not required</option>
+            <option value="true" {% if settings.twitch_auth_required == 'true' %}selected{% endif %}>Required</option>
+          </select>
+          <a id="twitch-creds-link" class="twitch-creds-link" href="/admin/settings?section=remote#twitch_client_id"{% if settings.twitch_auth_required != 'true' %} style="display:none;"{% endif %}>Twitch Client ID &amp; Secret &rarr;</a>
+        </div>
+      </div>
 <div class="field">
         <label for="intake_upload_enabled">Intake: direct file uploads</label>
         <select id="intake_upload_enabled" name="intake_upload_enabled" class="module-toggle">
@@ -473,14 +483,6 @@
         </select>
 
       </div>
-<div class="field">
-        <label for="twitch_auth_required">Require Twitch sign-in to submit <span class="tip" tabindex="0" data-tip="Viewers must sign in with Twitch before they can submit a sound, and their username is taken from their account." aria-label="Help: Viewers must sign in with Twitch before they can submit a sound, and their username is taken from their account.">?</span></label>
-        <select id="twitch_auth_required" name="twitch_auth_required">
-          <option value="false" {% if settings.twitch_auth_required != 'true' %}selected{% endif %}>Not required</option>
-          <option value="true" {% if settings.twitch_auth_required == 'true' %}selected{% endif %}>Required</option>
-        </select>
-
-      </div>
 <div class="field" data-cond="twitch-creds" style="{% if not (settings.twitch_auth_required == 'true' or settings.auth_mode == 'twitch_oauth') %}display:none;{% endif %}">
         <label for="twitch_client_id">Twitch Client ID <span class="tip" tabindex="0" data-tip="From your app at dev.twitch.tv/console — needed only when Twitch sign-in is required." aria-label="Help: From your app at dev.twitch.tv/console — needed only when Twitch sign-in is required.">?</span></label>
         <input type="text" id="twitch_client_id" name="twitch_client_id" value="{{ settings.twitch_client_id }}" autocomplete="off">
@@ -594,6 +596,10 @@
       });
     }
     setAll("twitch-creds", twitchOn);
+    var credsLink = document.getElementById("twitch-creds-link");
+    if (credsLink) {
+      credsLink.style.display = (req && req.value === "true") ? "" : "none";
+    }
     setAll("trusted", trustedOn);
     setAll("discord-admin", discordAdminOn);
     setAll("remote", remoteOn);

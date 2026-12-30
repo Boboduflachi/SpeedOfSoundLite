@@ -314,6 +314,7 @@ def test_settings_save_allows_switch_into_oauth_without_credentials(data_dir):
 def test_settings_page_renders_one_section_at_a_time(data_dir):
     from fastapi.testclient import TestClient
 
+    from app.config import get_all, set_settings
     from app.main import app
 
     with TestClient(app, follow_redirects=False) as client:
@@ -321,15 +322,22 @@ def test_settings_page_renders_one_section_at_a_time(data_dir):
         audio = client.get("/admin/settings?section=audio").text
         assert 'id="loudness_lufs"' in audio
         assert 'id="twitch_client_id"' not in audio
+        set_settings({"twitch_auth_required": "true"})  # conftest seeds it off
         subs = client.get("/admin/settings?section=submissions").text
         # Intake moved into Submissions; Twitch identity fields did not.
         assert 'id="intake_upload_enabled"' in subs
         assert 'id="intake_url_hosts"' in subs
         assert 'id="twitch_client_id"' not in subs
         assert 'id="loudness_lufs"' not in subs
+        # Require toggle lives on Submissions, with a jump link to the
+        # credential fields on Remote & identity (visible while enabled,
+        # so no hiding style is rendered here).
+        assert 'id="twitch_auth_required"' in subs
+        assert 'id="twitch-creds-link" class="twitch-creds-link" href="/admin/settings?section=remote#twitch_client_id">' in subs
         remote = client.get("/admin/settings?section=remote").text
         assert 'id="twitch_client_id"' in remote
         assert 'id="auth_mode"' in remote
+        assert 'id="twitch_auth_required"' not in remote
         discord = client.get("/admin/settings?section=discord").text
         assert 'id="discord_api_token"' in discord
         assert 'id="bot_index_path"' not in discord
@@ -338,6 +346,15 @@ def test_settings_page_renders_one_section_at_a_time(data_dir):
         assert 'id="discord_api_token"' not in bots
         general = client.get("/admin/settings").text
         assert 'id="show_header_branding"' in general
+        # Saving the toggle from Submissions persists and hides the link.
+        resp = client.post("/admin/settings", data={
+            "csrf": _csrf_from(subs), "settings_section": "submissions",
+            "twitch_auth_required": "false", "submissions_open": "true"})
+        assert resp.status_code == 303
+        assert "&msg=Settings+saved" in resp.headers.get("location", "")
+        assert get_all()["twitch_auth_required"] == "false"
+        subs_off = client.get("/admin/settings?section=submissions").text
+        assert 'href="/admin/settings?section=remote#twitch_client_id" style="display:none;"' in subs_off
 
 
 def test_admin_review_and_all_submissions_are_separate_pages(data_dir):

@@ -1162,7 +1162,7 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
         _section = "general"
     _settings_url = f"/admin/settings?section={_section}"
     if not auth.csrf_valid(session, form.get("csrf", "")):
-        return RedirectResponse(url=f"{_settings_url}?err=Invalid+request.", status_code=303)
+        return RedirectResponse(url=f"{_settings_url}&err=Invalid+request.", status_code=303)
     updates = {}
     for key in EDITABLE_KEYS:
         if key in form:
@@ -1179,14 +1179,14 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
                 else:
                     updates[key] = str(val)
             except ValueError:
-                return RedirectResponse(url=f"{_settings_url}?err=Invalid+numeric+value.", status_code=303)
+                return RedirectResponse(url=f"{_settings_url}&err=Invalid+numeric+value.", status_code=303)
     for key in ("session_ttl_days", "login_max_attempts", "login_lockout_minutes",
                 "discord_cooldown_seconds", "discord_max_pending", "max_name_length"):
         if key in updates:
             try:
                 updates[key] = str(int(updates[key]))
             except ValueError:
-                return RedirectResponse(url=f"{_settings_url}?err=Invalid+numeric+value.", status_code=303)
+                return RedirectResponse(url=f"{_settings_url}&err=Invalid+numeric+value.", status_code=303)
     # Allowed-file-types picker (checkboxes + Other) assembles the canonical
     # comma-separated value; direct posts of allowed_extensions still work.
     if "allowed_extensions_form" in form:
@@ -1194,7 +1194,7 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
         _other = [t.strip().lower().lstrip(".") for t in str(form.get("allowed_extensions_other") or "").replace(";", ",").split(",") if t.strip()]
         _exts = [e for e in dict.fromkeys(_picks + _other) if e]
         if not _exts:
-            return RedirectResponse(url=f"{_settings_url}?err=Select+at+least+one+allowed+file+type.", status_code=303)
+            return RedirectResponse(url=f"{_settings_url}&err=Select+at+least+one+allowed+file+type.", status_code=303)
         updates["allowed_extensions"] = ",".join(_exts)
     # Deployment profile preset wins over the individual toggles submitted
     # with it; choosing "custom" (auto-selected when a toggle changes in the
@@ -1249,7 +1249,7 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
     _current_settings = get_all()
     problem = validate_settings(updates, _current_settings)
     if problem:
-        return RedirectResponse(url=f"{_settings_url}?err={_quote(problem)}", status_code=303)
+        return RedirectResponse(url=f"{_settings_url}&err={_quote(problem)}", status_code=303)
     # Keep the legacy bot-index switch in step with the module toggle (the
     # settings form no longer shows bot_index_enabled separately).
     if "module_bot_index" in updates and "bot_index_enabled" not in form:
@@ -1262,11 +1262,11 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
             and str(_effective.get("auth_mode", "")).strip().lower() == "twitch_oauth"
             and (not str(_effective.get("twitch_client_id", "")).strip()
                  or not str(_effective.get("twitch_client_secret", "")).strip())):
-        return RedirectResponse(url=f"{_settings_url}?msg=" + _quote(
+        return RedirectResponse(url=f"{_settings_url}&msg=" + _quote(
             "Settings saved. Note: Twitch OAuth has no Client ID/Secret yet, "
-            "so sign-in won't work until you add them under Submissions & limits."
+            "so sign-in won't work until you add them under Remote & identity."
         ), status_code=303)
-    return RedirectResponse(url=f"{_settings_url}?msg=Settings+saved.", status_code=303)
+    return RedirectResponse(url=f"{_settings_url}&msg=Settings+saved.", status_code=303)
 
 
 @app.post("/admin/password")

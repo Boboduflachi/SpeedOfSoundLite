@@ -800,6 +800,10 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .settings-form .vol-slider { width: min(100%, 280px); }
 .settings-form .token-row input { flex: 0 1 300px; width: auto; }
 .settings-form .tag-editor .tag-input { flex: 1 1 180px; }
+.settings-form .field-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.settings-form .field-row select { flex: 0 1 220px; width: auto; }
+.settings-form .twitch-creds-link { white-space: nowrap; }
+.settings-form .field input[id] { scroll-margin-top: 92px; }
 @media (min-width: 1400px) {
   .settings-form fieldset.span2 .grid-2 { grid-template-columns: repeat(3, 1fr); }
 }
