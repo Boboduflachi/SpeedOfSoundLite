@@ -19,7 +19,7 @@ from .database import get_conn
 # ---------------------------------------------------------------------------
 DEFAULTS: Dict[str, str] = {
     # Audio pipeline
-    "loudness_lufs": "-20",        # perceived-loudness target (LUFS) — deliberately not too loud
+    "loudness_lufs": "-23",        # perceived-loudness target (LUFS) — quieter default; raise in Audio pipeline settings if too quiet
     "true_peak_db": "-1.5",        # true-peak ceiling (dBFS)
     "loudness_range": "11",        # loudness range for loudnorm
     "bitrate_kbps": "192",         # output bitrate

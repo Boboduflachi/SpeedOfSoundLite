@@ -298,7 +298,7 @@ def test_end_to_end_flow(data_dir):
 def test_default_loudness_is_quieter():
     from app.config import DEFAULTS
 
-    assert DEFAULTS["loudness_lufs"] == "-20"
+    assert DEFAULTS["loudness_lufs"] == "-23"  # quieter shipped default
     assert DEFAULTS["citb_enabled"] == "false"
     assert DEFAULTS["twitch_auth_required"] == "true"  # Twitch OAuth is the shipped default
     assert DEFAULTS["intake_url_enabled"] == "true"   # pasted links on by default

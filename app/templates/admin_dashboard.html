@@ -54,10 +54,17 @@
     </div>
     {% if s.description %}<p>{{ s.description }}</p>{% endif %}
     {% if s.file_url %}
-      <audio controls preload="metadata" data-meter-audio src="{{ s.file_url }}">Your browser cannot play this clip.</audio>
-      <div class="meter" aria-hidden="true"><div class="meter-fill" data-meter></div></div>
-      <div class="meter-scale" aria-hidden="true"><span>-60</span><span>-30</span><span>-12</span><span>0 dB</span></div>
-      <p class="meter-readout muted" data-meter-readout>Level meter — press play.{% if s.loudness_lufs %} Stored loudness: {{ '%.1f' % s.loudness_lufs }} LUFS.{% endif %}</p>
+      <audio preload="metadata" data-meter-audio src="{{ s.file_url }}" class="audio-hidden">Your browser cannot play this clip.</audio>
+      <div class="transport-row">
+        <button type="button" class="btn play-btn" data-play-toggle aria-label="Play or pause">&#9654; Play</button>
+        <button type="button" class="btn btn-sm" data-restart title="Back to trim start" aria-label="Back to trim start">&#9198;</button>
+        <span class="time-readout muted" data-time-readout>0:00.0 / 0:00.0</span>
+        <div class="analysis-cluster">
+          <canvas class="spec-canvas" data-spectrum aria-hidden="true"></canvas>
+          <div class="vumeter" aria-hidden="true"><div class="vumeter-fill" data-meter></div><div class="vumeter-peak" data-meter-peak></div></div>
+        </div>
+        <span class="meter-readout muted" data-meter-readout>Press play.{% if s.loudness_lufs %} Stored: {{ '%.1f' % s.loudness_lufs }} LUFS.{% endif %}</span>
+      </div>
     {% endif %}
     {% if s.error %}
       <p class="error-callout">⚠ {{ s.error }}</p>
@@ -65,6 +72,26 @@
     <form method="post" action="/admin/review" class="review-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="submission_id" value="{{ s.id }}">
+
+      {% if s.file_url and settings.edit_tools_enabled == 'true' %}
+      <input type="hidden" id="trimstart-{{ s.id }}" name="edit_trim_start" value="0">
+      <input type="hidden" id="trimend-{{ s.id }}" name="edit_trim_end" value="">
+      <div class="wave-block">
+        <div class="wave-wrap" data-wave-wrap>
+          <canvas class="wave-canvas" data-wave aria-label="Waveform: click to seek, drag the handles to trim"></canvas>
+          <div class="wave-handle" data-handle-start title="Drag to move the trim start"></div>
+          <div class="wave-handle end" data-handle-end title="Drag to move the trim end"></div>
+          <div class="wave-playhead" data-playhead></div>
+        </div>
+        <div class="wave-actions">
+          <button type="button" class="btn btn-sm" data-trim-start-btn>&#9986; In at playhead</button>
+          <button type="button" class="btn btn-sm" data-trim-end-btn>&#9986; Out at playhead</button>
+          <button type="button" class="btn btn-sm" data-play-trim>&#9654; Play trim</button>
+          <button type="button" class="btn btn-sm" data-trim-reset>Reset</button>
+          <span class="muted wave-readout" data-trim-readout></span>
+        </div>
+      </div>
+      {% endif %}
 
       {% if s.file_url %}
       <div class="tune-row">
@@ -76,56 +103,43 @@
       </div>
       {% if settings.edit_tools_enabled == 'true' %}
       <details class="edit-tools" open>
-        <summary>Edit tools — trim, EQ, dynamics, noise &amp; gate <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
+        <summary>Edit tools — EQ · dynamics · noise &amp; gate · fades <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
 
-        <input type="hidden" id="trimstart-{{ s.id }}" name="edit_trim_start" value="0">
-        <input type="hidden" id="trimend-{{ s.id }}" name="edit_trim_end" value="">
+        <div class="edit-presets">
+          <span class="muted">Presets:</span>
+          <button type="button" class="btn btn-sm" data-preset="reset">Reset all</button>
+          <button type="button" class="btn btn-sm" data-preset="voice">Clean voice</button>
+          <button type="button" class="btn btn-sm" data-preset="denoise">De-noise</button>
+          <button type="button" class="btn btn-sm" data-preset="gate">Gate hiss</button>
+        </div>
 
         <div class="tool-groups">
-          <div class="tool-group wide">
-            <h4>Trim</h4>
-            <div class="wave-wrap" data-wave-wrap>
-              <canvas class="wave-canvas" data-wave aria-label="Waveform: click to seek, drag the handles to trim"></canvas>
-              <div class="wave-shade" data-shade-l></div>
-              <div class="wave-shade" data-shade-r></div>
-              <div class="wave-handle" data-handle-start title="Drag to move the trim start"></div>
-              <div class="wave-handle end" data-handle-end title="Drag to move the trim end"></div>
-              <div class="wave-playhead" data-playhead></div>
-            </div>
-            <div class="wave-actions">
-              <button type="button" class="btn btn-sm" data-trim-start-btn>&#9986; Start at playhead</button>
-              <button type="button" class="btn btn-sm" data-trim-end-btn>&#9986; End at playhead</button>
-              <button type="button" class="btn btn-sm" data-play-trim>&#9654; Play trim</button>
-              <button type="button" class="btn btn-sm" data-trim-reset>Reset trim</button>
-              <span class="muted wave-readout" data-trim-readout></span>
-            </div>
-            <div class="edit-checks">
-              <label class="radio-inline"><input type="checkbox" name="edit_silence_trim"> Trim leading/trailing silence</label>
-            </div>
-            <p class="edit-note">Click the waveform to move the playhead. Drag the orange edge handles, or stop playback and hit “Start/End at playhead” to cut right where you stopped.</p>
-          </div>
-
           <div class="tool-group">
             <h4>EQ &amp; filters</h4>
-            <div class="field">
-              <label for="hpfreq-{{ s.id }}">High-pass (cut rumble) <span class="ctl-val" data-val-for="hpfreq-{{ s.id }}"></span></label>
-              <input type="range" id="hpfreq-{{ s.id }}" name="edit_hp_freq" min="0" max="500" step="5" value="0" data-edit-preview data-off="off" data-unit=" Hz" title="Removes everything below this frequency — 60–100 Hz cleans up mic rumble and plosives">
+            <div class="ctl">
+              <label for="hpfreq-{{ s.id }}">High-pass</label>
+              <input type="range" id="hpfreq-{{ s.id }}" name="edit_hp_freq" min="0" max="500" step="5" value="0" data-edit-preview data-off="off" data-unit=" Hz" title="Cuts everything below this frequency — 60–100 Hz cleans mic rumble/plosives">
+              <span class="ctl-val" data-val-for="hpfreq-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="eqlow-{{ s.id }}">Low shelf <span class="ctl-val" data-val-for="eqlow-{{ s.id }}"></span></label>
+            <div class="ctl">
+              <label for="eqlow-{{ s.id }}">Low shelf</label>
               <input type="range" id="eqlow-{{ s.id }}" name="edit_eq_low" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="Boost (+dB) or cut (−dB) the lows around 100 Hz">
+              <span class="ctl-val" data-val-for="eqlow-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="eqmid-{{ s.id }}">Mid <span class="ctl-val" data-val-for="eqmid-{{ s.id }}"></span></label>
+            <div class="ctl">
+              <label for="eqmid-{{ s.id }}">Mid</label>
               <input type="range" id="eqmid-{{ s.id }}" name="edit_eq_mid" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="Boost or cut around 1 kHz — where voice and honk live">
+              <span class="ctl-val" data-val-for="eqmid-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="eqhigh-{{ s.id }}">High shelf <span class="ctl-val" data-val-for="eqhigh-{{ s.id }}"></span></label>
+            <div class="ctl">
+              <label for="eqhigh-{{ s.id }}">High shelf</label>
               <input type="range" id="eqhigh-{{ s.id }}" name="edit_eq_high" min="-12" max="12" step="0.5" value="0" data-edit-preview data-signed="1" data-decimals="1" data-unit=" dB" title="Boost or cut the highs around 8 kHz (hiss, sizzle)">
+              <span class="ctl-val" data-val-for="eqhigh-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="lpfreq-{{ s.id }}">Low-pass (cut hiss) <span class="ctl-val" data-val-for="lpfreq-{{ s.id }}"></span></label>
-              <input type="range" id="lpfreq-{{ s.id }}" name="edit_lp_freq" min="0" max="18000" step="250" value="0" data-edit-preview data-off="off" data-unit=" Hz" title="Removes everything above this frequency — try 8–12 kHz to tame hiss and harsh sibilance">
+            <div class="ctl">
+              <label for="lpfreq-{{ s.id }}">Low-pass</label>
+              <input type="range" id="lpfreq-{{ s.id }}" name="edit_lp_freq" min="0" max="18000" step="250" value="0" data-edit-preview data-off="off" data-unit=" Hz" title="Cuts everything above this frequency — 8–12 kHz tames hiss/sibilance">
+              <span class="ctl-val" data-val-for="lpfreq-{{ s.id }}"></span>
             </div>
           </div>
 
@@ -133,27 +147,32 @@
             <h4>Dynamics</h4>
             <div class="edit-checks">
               <label class="radio-inline"><input type="checkbox" name="edit_comp_enabled" data-edit-preview> Compression</label>
-              <label class="radio-inline"><input type="checkbox" name="edit_limiter_enabled" data-edit-preview> Peak limiter</label>
+              <label class="radio-inline"><input type="checkbox" name="edit_limiter_enabled" data-edit-preview> Limiter</label>
             </div>
-            <div class="field">
-              <label for="compthr-{{ s.id }}">Compress threshold <span class="ctl-val" data-val-for="compthr-{{ s.id }}"></span></label>
-              <input type="range" id="compthr-{{ s.id }}" name="edit_comp_threshold" min="-60" max="0" step="1" value="-18" data-edit-preview data-signed="1" data-unit=" dB" title="Sounds louder than this get pushed down (only with compression on)">
+            <div class="ctl">
+              <label for="compthr-{{ s.id }}">Threshold</label>
+              <input type="range" id="compthr-{{ s.id }}" name="edit_comp_threshold" min="-60" max="0" step="1" value="-18" data-edit-preview data-signed="1" data-unit=" dB" title="Sounds louder than this get pushed down (compression on)">
+              <span class="ctl-val" data-val-for="compthr-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="compratio-{{ s.id }}">Ratio <span class="ctl-val" data-val-for="compratio-{{ s.id }}"></span></label>
-              <input type="range" id="compratio-{{ s.id }}" name="edit_comp_ratio" min="1" max="20" step="0.5" value="3" data-edit-preview data-decimals="1" data-unit=":1" title="How hard louder-than-threshold parts are pushed down: 3:1 is gentle, 10:1 is heavy">
+            <div class="ctl">
+              <label for="compratio-{{ s.id }}">Ratio</label>
+              <input type="range" id="compratio-{{ s.id }}" name="edit_comp_ratio" min="1" max="20" step="0.5" value="3" data-edit-preview data-decimals="1" data-unit=":1" title="3:1 gentle, 10:1 heavy">
+              <span class="ctl-val" data-val-for="compratio-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="combatt-{{ s.id }}">Attack <span class="ctl-val" data-val-for="combatt-{{ s.id }}"></span></label>
-              <input type="range" id="combatt-{{ s.id }}" name="edit_comp_attack" min="0" max="1000" step="1" value="20" data-edit-preview data-unit=" ms" title="How fast compression reacts to a sudden loud part">
+            <div class="ctl">
+              <label for="combatt-{{ s.id }}">Attack</label>
+              <input type="range" id="combatt-{{ s.id }}" name="edit_comp_attack" min="0" max="1000" step="1" value="20" data-edit-preview data-unit=" ms" title="How fast compression reacts">
+              <span class="ctl-val" data-val-for="combatt-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="comprel-{{ s.id }}">Release <span class="ctl-val" data-val-for="comprel-{{ s.id }}"></span></label>
-              <input type="range" id="comprel-{{ s.id }}" name="edit_comp_release" min="0" max="5000" step="10" value="200" data-edit-preview data-unit=" ms" title="How fast compression lets go after a loud part">
+            <div class="ctl">
+              <label for="comprel-{{ s.id }}">Release</label>
+              <input type="range" id="comprel-{{ s.id }}" name="edit_comp_release" min="0" max="5000" step="10" value="200" data-edit-preview data-unit=" ms" title="How fast compression lets go">
+              <span class="ctl-val" data-val-for="comprel-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="limceil-{{ s.id }}">Limiter ceiling <span class="ctl-val" data-val-for="limceil-{{ s.id }}"></span></label>
-              <input type="range" id="limceil-{{ s.id }}" name="edit_limiter_ceiling" min="-12" max="0" step="0.1" value="-1.5" data-signed="1" data-decimals="1" data-unit=" dB" title="Hard peak cap in dBFS (only with limiter on). Final loudnorm also enforces its own ceiling.">
+            <div class="ctl">
+              <label for="limceil-{{ s.id }}">Limiter ceiling</label>
+              <input type="range" id="limceil-{{ s.id }}" name="edit_limiter_ceiling" min="-12" max="0" step="0.1" value="-1.5" data-signed="1" data-decimals="1" data-unit=" dB" title="Hard peak cap in dBFS (limiter on). Loudnorm enforces its own ceiling too.">
+              <span class="ctl-val" data-val-for="limceil-{{ s.id }}"></span>
             </div>
           </div>
 
@@ -161,59 +180,80 @@
             <h4>Noise &amp; gate</h4>
             <div class="edit-checks">
               <label class="radio-inline"><input type="checkbox" name="edit_noise_enabled"> Noise reduction</label>
-              <label class="radio-inline"><input type="checkbox" name="edit_gate_enabled" data-edit-preview> Noise gate</label>
+              <label class="radio-inline"><input type="checkbox" name="edit_gate_enabled" data-edit-preview> Gate</label>
             </div>
-            <div class="field">
-              <label for="noiseamt-{{ s.id }}">Reduction strength <span class="ctl-val" data-val-for="noiseamt-{{ s.id }}"></span></label>
-              <input type="range" id="noiseamt-{{ s.id }}" name="edit_noise_nr" min="0" max="97" step="1" value="12" title="FFT noise reduction amount (0–97). Renders at approval — no live preview; 10–30 suits faint background hiss">
+            <div class="ctl">
+              <label for="noiseamt-{{ s.id }}">Reduction</label>
+              <input type="range" id="noiseamt-{{ s.id }}" name="edit_noise_nr" min="0" max="97" step="1" value="12" title="FFT noise reduction (renders at approval; 10–30 for faint hiss)">
+              <span class="ctl-val" data-val-for="noiseamt-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="noisefloor-{{ s.id }}">Noise floor <span class="ctl-val" data-val-for="noisefloor-{{ s.id }}"></span></label>
-              <input type="range" id="noisefloor-{{ s.id }}" name="edit_noise_floor" min="-80" max="-20" step="1" value="-50" data-signed="1" data-unit=" dB" title="Sounds quieter than this are treated as noise and removed">
+            <div class="ctl">
+              <label for="noisefloor-{{ s.id }}">Noise floor</label>
+              <input type="range" id="noisefloor-{{ s.id }}" name="edit_noise_floor" min="-80" max="-20" step="1" value="-50" data-signed="1" data-unit=" dB" title="Quieter than this counts as noise">
+              <span class="ctl-val" data-val-for="noisefloor-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="gatethr-{{ s.id }}">Gate threshold <span class="ctl-val" data-val-for="gatethr-{{ s.id }}"></span></label>
-              <input type="range" id="gatethr-{{ s.id }}" name="edit_gate_threshold" min="-80" max="-20" step="1" value="-45" data-edit-preview data-signed="1" data-unit=" dB" title="Sound below this level is muted — set it just above the room tone/hiss between words">
+            <div class="ctl">
+              <label for="gatethr-{{ s.id }}">Gate threshold</label>
+              <input type="range" id="gatethr-{{ s.id }}" name="edit_gate_threshold" min="-80" max="-20" step="1" value="-45" data-edit-preview data-signed="1" data-unit=" dB" title="Below this level is muted — set just above room tone/hiss">
+              <span class="ctl-val" data-val-for="gatethr-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="gateratio-{{ s.id }}">Gate ratio <span class="ctl-val" data-val-for="gateratio-{{ s.id }}"></span></label>
-              <input type="range" id="gateratio-{{ s.id }}" name="edit_gate_ratio" min="1" max="20" step="0.5" value="4" data-edit-preview data-decimals="1" data-unit=":1" title="How strongly below-threshold sound is pushed down: 20:1 is a hard gate">
+            <div class="ctl">
+              <label for="gateratio-{{ s.id }}">Gate ratio</label>
+              <input type="range" id="gateratio-{{ s.id }}" name="edit_gate_ratio" min="1" max="20" step="0.5" value="4" data-edit-preview data-decimals="1" data-unit=":1" title="20:1 = hard gate">
+              <span class="ctl-val" data-val-for="gateratio-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="gateatt-{{ s.id }}">Gate attack <span class="ctl-val" data-val-for="gateatt-{{ s.id }}"></span></label>
-              <input type="range" id="gateatt-{{ s.id }}" name="edit_gate_attack" min="0" max="500" step="1" value="10" data-edit-preview data-unit=" ms" title="How fast the gate opens once sound crosses the threshold">
+            <div class="ctl">
+              <label for="gateatt-{{ s.id }}">Gate attack</label>
+              <input type="range" id="gateatt-{{ s.id }}" name="edit_gate_attack" min="0" max="500" step="1" value="10" data-edit-preview data-unit=" ms" title="How fast the gate opens">
+              <span class="ctl-val" data-val-for="gateatt-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="gaterel-{{ s.id }}">Gate release <span class="ctl-val" data-val-for="gaterel-{{ s.id }}"></span></label>
-              <input type="range" id="gaterel-{{ s.id }}" name="edit_gate_release" min="10" max="2000" step="10" value="250" data-edit-preview data-unit=" ms" title="How long the gate stays open after sound drops below the threshold — longer avoids choppy cut-offs">
+            <div class="ctl">
+              <label for="gaterel-{{ s.id }}">Gate release</label>
+              <input type="range" id="gaterel-{{ s.id }}" name="edit_gate_release" min="10" max="2000" step="10" value="250" data-edit-preview data-unit=" ms" title="How long the gate stays open after sound drops — longer avoids choppy cut-offs">
+              <span class="ctl-val" data-val-for="gaterel-{{ s.id }}"></span>
             </div>
-            <p class="edit-note">Noise reduction renders when you approve; the gate previews live.</p>
           </div>
 
           <div class="tool-group">
             <h4>Fades &amp; speed</h4>
-            <div class="field">
-              <label for="fadein-{{ s.id }}">Fade in <span class="ctl-val" data-val-for="fadein-{{ s.id }}"></span></label>
+            <div class="ctl">
+              <label for="fadein-{{ s.id }}">Fade in</label>
               <input type="range" id="fadein-{{ s.id }}" name="edit_fade_in_ms" min="0" max="5000" step="10" value="0" data-unit=" ms" title="Fade-in length">
+              <span class="ctl-val" data-val-for="fadein-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="fadeout-{{ s.id }}">Fade out <span class="ctl-val" data-val-for="fadeout-{{ s.id }}"></span></label>
+            <div class="ctl">
+              <label for="fadeout-{{ s.id }}">Fade out</label>
               <input type="range" id="fadeout-{{ s.id }}" name="edit_fade_out_ms" min="0" max="5000" step="10" value="0" data-unit=" ms" title="Fade-out length">
+              <span class="ctl-val" data-val-for="fadeout-{{ s.id }}"></span>
             </div>
-            <div class="field">
-              <label for="speedctl-{{ s.id }}">Speed <span class="ctl-val" data-val-for="speedctl-{{ s.id }}"></span></label>
-              <input type="range" id="speedctl-{{ s.id }}" name="edit_speed" min="0.5" max="2" step="0.01" value="1" data-edit-preview data-prefix="&times;" data-decimals="2" title="Playback speed without pitch change (0.50&times;–2.00&times;) — previews live, renders at approval">
+            <div class="ctl">
+              <label for="speedctl-{{ s.id }}">Speed</label>
+              <input type="range" id="speedctl-{{ s.id }}" name="edit_speed" min="0.5" max="2" step="0.01" value="1" data-edit-preview data-prefix="&times;" data-decimals="2" title="Playback speed, pitch preserved (0.50×–2.00×)">
+              <span class="ctl-val" data-val-for="speedctl-{{ s.id }}"></span>
             </div>
+          </div>
+
+          <div class="tool-group">
+            <h4>Trim options</h4>
+            <div class="edit-checks stacked">
+              <label class="radio-inline"><input type="checkbox" name="edit_silence_trim"> Trim leading/trailing silence</label>
+              <label class="radio-inline"><input type="checkbox" data-loop-trim> Loop trim playback</label>
+            </div>
+            <p class="edit-note">Waveform handles + “In/Out at playhead” above set the trim; silence trim refines the edges at render.</p>
+          </div>
+
+          <div class="tool-group">
+            <h4>Presets</h4>
+            <div class="preset-grid">
+              <button type="button" class="btn btn-sm" data-preset="reset">Reset all</button>
+              <button type="button" class="btn btn-sm" data-preset="voice">Clean voice</button>
+              <button type="button" class="btn btn-sm" data-preset="denoise">De-noise</button>
+              <button type="button" class="btn btn-sm" data-preset="gate">Gate hiss</button>
+            </div>
+            <p class="edit-note">Presets only move sliders — tweak freely after.</p>
           </div>
         </div>
 
-        <div class="edit-presets">
-          <span class="muted">Quick presets:</span>
-          <button type="button" class="btn btn-sm" data-preset="reset">Reset all</button>
-          <button type="button" class="btn btn-sm" data-preset="voice">Clean voice</button>
-          <button type="button" class="btn btn-sm" data-preset="denoise">De-noise</button>
-          <button type="button" class="btn btn-sm" data-preset="gate">Gate hiss</button>
-        </div>
         <p class="edit-note">Everything renders at approval from the preserved original (nothing is baked in until then, and re-editing later starts from the original again). Final loudness normalization always runs last.</p>
       </details>
       {% endif %}
@@ -228,7 +268,7 @@
         </select>
       </div>
 
-      <div class="form-row">
+      <div class="form-row review-actions">
         <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
         <input type="text" name="note" placeholder="Reject reason (shown to the submitter)" maxlength="200" title="If you reject, this reason is shown to the submitter as a popup on their next visit (Twitch sign-in required for the popup)">
         <button class="btn danger" name="action" value="reject" type="submit">Reject</button>
@@ -378,7 +418,14 @@
     var trimReadout = card.querySelector("[data-trim-readout]");
     var trimStartInput = card.querySelector('[name="edit_trim_start"]');
     var trimEndInput = card.querySelector('[name="edit_trim_end"]');
-    var peaks = null, waveRequested = false, waveDuration = 0;
+    var specCanvas = card.querySelector("[data-spectrum]");
+    var meterPeakEl = card.querySelector("[data-meter-peak]");
+    var playToggle = card.querySelector("[data-play-toggle]");
+    var restartBtn = card.querySelector("[data-restart]");
+    var timeReadout = card.querySelector("[data-time-readout]");
+    var loopTrim = card.querySelector("[data-loop-trim]");
+    var peakHold = 0;
+    var waveMin = null, waveMax = null, waveRequested = false, waveDuration = 0;
 
     function editInput(name) { return card.querySelector('[name="edit_' + name + '"]'); }
     function editVal(name, fallback) {
@@ -532,23 +579,50 @@
       }
     }
     function drawWave() {
-      if (!waveCanvas || !peaks || !waveWrap) return;
+      if (!waveCanvas || !waveMax || !waveWrap) return;
       var w = waveWrap.clientWidth || 600;
-      var h = waveWrap.clientHeight || 84;
+      var h = waveWrap.clientHeight || 64;
       var dpr = window.devicePixelRatio || 1;
-      waveCanvas.width = Math.round(w * dpr);
-      waveCanvas.height = Math.round(h * dpr);
+      var cw = Math.round(w * dpr), chh = Math.round(h * dpr);
+      if (waveCanvas.width !== cw || waveCanvas.height !== chh) {
+        waveCanvas.width = cw; waveCanvas.height = chh;
+      }
       var g = waveCanvas.getContext("2d");
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, w, h);
-      g.fillStyle = "rgba(255,255,255,0.10)";
-      g.fillRect(0, h / 2 - 0.5, w, 1);
-      var n = peaks.length, bw = w / n;
-      g.fillStyle = "#c9a877";
-      for (var i = 0; i < n; i++) {
-        var bh = Math.max(1.5, peaks[i] * (h - 10));
-        g.fillRect(i * bw, (h - bh) / 2, Math.max(1, bw - 0.6), bh);
+      var d = dur() || waveDuration || 1;
+      var n = waveMax.length, mid = h / 2;
+      function wavePath() {
+        g.beginPath();
+        for (var x = 0; x <= w; x += 2) {
+          var idx = Math.min(n - 1, Math.floor(x / w * n));
+          var y = mid - waveMax[idx] * (mid - 3);
+          if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+        for (var x2 = w; x2 >= 0; x2 -= 2) {
+          var idx2 = Math.min(n - 1, Math.floor(x2 / w * n));
+          g.lineTo(x2, mid - waveMin[idx2] * (mid - 3));
+        }
+        g.closePath();
       }
+      wavePath();
+      g.fillStyle = "#8a7156";
+      g.fill();
+      var px = Math.min(w, Math.max(0, (audio.currentTime || 0) / d * w));
+      if (px > 0) {
+        g.save();
+        g.beginPath(); g.rect(0, 0, px, h); g.clip();
+        wavePath();
+        g.fillStyle = "#e8a33d";
+        g.fill();
+        g.restore();
+      }
+      var tsx = trimStart() / d * w, tex = trimEnd() / d * w;
+      g.fillStyle = "rgba(6,4,3,0.55)";
+      if (tsx > 0) g.fillRect(0, 0, tsx, h);
+      if (tex < w) g.fillRect(tex, 0, w - tex, h);
+      g.fillStyle = "#ffd166";
+      g.fillRect(px - 1, 0, 2, h);
     }
     function ensureWave() {
       if (!waveWrap || waveRequested) return;
@@ -562,17 +636,28 @@
         try {
           waveDuration = buf.duration || 0;
           var ch = buf.numberOfChannels > 0 ? buf.getChannelData(0) : null;
+          if (ch && buf.numberOfChannels > 1) {
+            try {
+              var ch2 = buf.getChannelData(1);
+              var mix = new Float32Array(ch.length);
+              for (var m = 0; m < ch.length; m++) mix[m] = (ch[m] + ch2[m]) / 2;
+              ch = mix;
+            } catch (e) { /* keep channel 0 */ }
+          }
           if (ch) {
-            var buckets = 260, per = Math.max(1, Math.floor(ch.length / buckets)), arr = [];
+            var buckets = 1024, per = Math.max(1, Math.floor(ch.length / buckets));
+            var step = Math.max(1, Math.floor(per / 128));
+            var mins = [], maxs = [];
             for (var b = 0; b < buckets; b++) {
-              var mx = 0, off = b * per;
-              for (var k = 0; k < per; k += 8) {
-                var v = Math.abs(ch[off + k] || 0);
+              var mn = 0, mx = 0, off = b * per;
+              for (var k = 0; k < per && off + k < ch.length; k += step) {
+                var v = ch[off + k] || 0;
+                if (v < mn) mn = v;
                 if (v > mx) mx = v;
               }
-              arr.push(mx);
+              mins.push(mn); maxs.push(mx);
             }
-            peaks = arr;
+            waveMin = mins; waveMax = maxs;
           }
         } catch (e) { /* peaks stay null; controls still work */ }
         drawWave();
@@ -663,6 +748,12 @@
         ensureWave();
         drawWave();
         layoutWave();
+        drawSpectrumIdle();
+        updateTimeReadout();
+      });
+      window.addEventListener("resize", function () {
+        drawWave();
+        drawSpectrumIdle();
       });
     }
 
@@ -722,6 +813,54 @@
     });
 
     /* ---------------- meter + playback ---------------- */
+    function drawSpectrum() {
+      if (!specCanvas || !analyser) return;
+      var w = specCanvas.clientWidth || 240;
+      var h = specCanvas.clientHeight || 54;
+      var dpr = window.devicePixelRatio || 1;
+      var cw = Math.round(w * dpr), chh = Math.round(h * dpr);
+      if (specCanvas.width !== cw || specCanvas.height !== chh) {
+        specCanvas.width = cw; specCanvas.height = chh;
+      }
+      var g = specCanvas.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, w, h);
+      var freq = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteFrequencyData(freq);
+      var bars = 48, bw = w / bars;
+      for (var i = 0; i < bars; i++) {
+        var t = i / bars;
+        var idx = Math.min(freq.length - 1, 1 + Math.floor(Math.pow(t, 2.1) * freq.length * 0.72));
+        var v = freq[idx] / 255;
+        var bh = Math.max(1, v * (h - 2));
+        g.fillStyle = "hsl(" + Math.round(115 - 115 * v) + ",85%,48%)";
+        g.fillRect(i * bw + 0.6, h - bh, Math.max(1.5, bw - 1.2), bh);
+      }
+    }
+    function drawSpectrumIdle() {
+      if (!specCanvas) return;
+      var w = specCanvas.clientWidth || 240;
+      var h = specCanvas.clientHeight || 54;
+      var dpr = window.devicePixelRatio || 1;
+      if (specCanvas.width !== Math.round(w * dpr) || specCanvas.height !== Math.round(h * dpr)) {
+        specCanvas.width = Math.round(w * dpr); specCanvas.height = Math.round(h * dpr);
+      }
+      var g = specCanvas.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, w, h);
+      g.fillStyle = "rgba(255,255,255,0.14)";
+      g.fillRect(0, h - 1, w, 1);
+    }
+    function fmtClock(sec) {
+      if (!isFinite(sec) || sec < 0) sec = 0;
+      var m = Math.floor(sec / 60);
+      var s2 = sec - m * 60;
+      return m + ":" + (s2 < 10 ? "0" : "") + s2.toFixed(1);
+    }
+    function updateTimeReadout() {
+      if (!timeReadout) return;
+      timeReadout.textContent = fmtClock(audio.currentTime || 0) + " / " + fmtClock(dur());
+    }
     function tick() {
       if (!analyser || audio.paused || audio.ended) return;
       var data = new Uint8Array(analyser.fftSize);
@@ -755,26 +894,50 @@
       }
       var db = peak > 0 ? 20 * Math.log10(peak) : -60;
       var pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
-      if (fill) fill.style.width = pct + "%";
-      if (readout) readout.textContent = "Level now: " + db.toFixed(1) + " dBFS";
+      if (fill) fill.style.height = pct + "%";
+      if (pct > peakHold) peakHold = pct; else peakHold = Math.max(0, peakHold - 0.12);
+      if (meterPeakEl) meterPeakEl.style.bottom = peakHold + "%";
+      if (readout) readout.textContent = db.toFixed(1) + " dBFS";
+      drawSpectrum();
+      drawWave();
       updatePlayhead();
+      updateTimeReadout();
       raf = requestAnimationFrame(tick);
     }
     function resetMeter() {
       if (raf) cancelAnimationFrame(raf);
       raf = null;
-      if (fill) fill.style.width = "0%";
+      if (fill) fill.style.height = "0%";
+      peakHold = 0;
+      if (meterPeakEl) meterPeakEl.style.bottom = "0%";
       if (readout && initialReadout) readout.textContent = initialReadout;
+      if (playToggle) playToggle.innerHTML = "&#9654; Play";
+      drawSpectrumIdle();
       updatePlayhead();
+      updateTimeReadout();
+      drawWave();
     }
     audio.addEventListener("timeupdate", function () {
       updatePlayhead();
+      updateTimeReadout();
+      drawWave();
       var te = trimEnd();
-      if (te > 0 && audio.currentTime >= te) audio.pause();
+      if (te > 0 && audio.currentTime >= te) {
+        if (loopTrim && loopTrim.checked && te > trimStart()) {
+          try { audio.currentTime = trimStart(); } catch (e) { audio.pause(); }
+        } else {
+          audio.pause();
+        }
+      }
     });
-    audio.addEventListener("loadedmetadata", function () { layoutWave(); });
+    audio.addEventListener("loadedmetadata", function () {
+      layoutWave();
+      updateTimeReadout();
+      drawSpectrumIdle();
+    });
     audio.addEventListener("play", function () {
       ensureWave();
+      if (playToggle) playToggle.innerHTML = "&#10074;&#10074; Pause";
       var ts = trimStart();
       if (ts > 0.05 && audio.currentTime < ts) {
         try { audio.currentTime = ts; } catch (e) { /* metadata not ready yet */ }
@@ -786,6 +949,13 @@
         if (raf) cancelAnimationFrame(raf);
         tick();
       }
+    });
+    if (playToggle) playToggle.addEventListener("click", function () {
+      if (audio.paused) { audio.play(); } else { audio.pause(); }
+    });
+    if (restartBtn) restartBtn.addEventListener("click", function () {
+      try { audio.currentTime = trimStart(); } catch (e) { /* not ready */ }
+      audio.play();
     });
     audio.addEventListener("pause", resetMeter);
     audio.addEventListener("ended", resetMeter);

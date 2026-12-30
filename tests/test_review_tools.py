@@ -128,6 +128,11 @@ def test_review_page_pager_and_tools_markup(data_dir):
     assert 'id="review-position"' in page
     # Only the first card starts visible; the rest render hidden in the stack.
     assert 'review-card" style="display:none;"' in page
+    # Transport cluster: play toggle, spectrum analyzer, vertical meter.
+    assert "data-play-toggle" in page
+    assert "data-spectrum" in page
+    assert "data-meter-peak" in page
+    assert 'class="ctl"' in page  # horizontal slider rows, not stacked fields
     # Waveform trimmer + playhead buttons.
     assert "data-wave-wrap" in page
     assert "data-trim-start-btn" in page

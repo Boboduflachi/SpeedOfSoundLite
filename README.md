@@ -8,7 +8,7 @@ recording, and packaging each clip — work that was previously done by hand,
 clip by clip.
 
 - **Automated:** duration and decode checks, two-pass loudness normalization
-  (default **-20 LUFS**), verification of the output, and
+  (default **-23 LUFS**), verification of the output, and
   spreadsheet/index/export generation. A file with encoding/decode errors is
   **not simply rejected** — the pipeline attempts to repair it by transcoding
   it to the target format and re-verifying the result; repaired clips continue
@@ -138,7 +138,7 @@ Every submission, however it arrives, runs the same automated pipeline:
 2. **Probe duration** — rejects anything over the max (default **10s**)
 3. **Decode test** — fully plays the file back; corruption is caught here
 4. **Normalize (and repair)** — two-pass loudness to target (default
-   **-20 LUFS**, true-peak ceiling **-1.5 dBFS**), encoded to the output
+   **-23 LUFS**, true-peak ceiling **-1.5 dBFS**), encoded to the output
    format (default MP3, 192 kbps, 44.1 kHz, stereo). If the decode test
    failed, this step is also the repair attempt: the file is transcoded into
    the target format anyway and then re-verified. Repaired clips continue to
@@ -242,7 +242,7 @@ stored in the database, applied immediately — no redeploys, no config files):
 | **Exports / ZIP** | ZIP extract directory, ZIP audio subdirectory, DB file name, export directory |
 | **Security** | Session lifetime, login attempt limits, lockout duration, password change |
 
-Defaults worth knowing: **-20 LUFS** target, **-1.5 dBFS** true peak, loudness
+Defaults worth knowing: **-23 LUFS** target, **-1.5 dBFS** true peak, loudness
 range **11**, MP3 **192 kbps / 44.1 kHz / stereo**, max **10s** per clip,
 **5 MB** upload cap, sound names up to **20** characters, spreadsheet = CSV, bot index **on**, submissions **open**,
 **Twitch OAuth sign-in on** (disable in Settings), one sound per viewer with backups **on** (max 10 sounds waiting per viewer), URL intake **off** (allowlist default
