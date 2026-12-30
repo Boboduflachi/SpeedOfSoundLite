@@ -23,7 +23,7 @@ from .config import (
     get_all,
     resolve_path,
 )
-from .database import init_db
+from .database import STATUSES, init_db
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -177,9 +177,11 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
         context.setdefault("modules", _modules)
         context.setdefault("deployment_profile", _settings.get("deployment_profile", "full"))
         context.setdefault("public_form_enabled", _modules["module_public_form"])
+        context.setdefault("show_header_branding", str(_settings.get("show_header_branding", "true")).strip().lower() not in ("false", "0", "off", "no"))
     except Exception:  # noqa: BLE001 - nav flags are decorative if settings unavailable
         context.setdefault("modules", {})
         context.setdefault("public_form_enabled", True)
+        context.setdefault("show_header_branding", True)
     if session:
         try:
             _admin_row = auth.get_admin()
@@ -989,6 +991,7 @@ def _quote(text: str) -> str:
 # Admin: dashboard & review
 # ---------------------------------------------------------------------------
 @app.get("/admin", response_class=HTMLResponse)
+@app.get("/admin/submissions", response_class=HTMLResponse)
 def admin_dashboard(request: Request, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
@@ -1011,6 +1014,7 @@ def admin_dashboard(request: Request, session=Depends(get_admin_session)):
         stats=processing.stats(),
         settings=settings,
         submissions_open=processing.submissions_open_now(settings),
+        admin_view="all" if request.url.path.startswith("/admin/submissions") else "review",
         sync_errors=processing.last_sync_errors(),
     )
 
@@ -1134,13 +1138,14 @@ def admin_download_original(request: Request, submission_id: int):
 # Admin: settings & password
 # ---------------------------------------------------------------------------
 @app.get("/admin/settings", response_class=HTMLResponse)
-def admin_settings_form(request: Request, session=Depends(get_admin_session)):
+def admin_settings_form(request: Request, section: str = "general", session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
     _known_exts = ["mp3", "wav", "m4a", "aac", "ogg", "flac", "opus",
                    "webm", "wma", "aiff", "m4b"]
     _current_exts = [e.strip().lower() for e in get_all().get("allowed_extensions", "").split(",") if e.strip()]
-    return render(request, "admin_settings.html", settings=get_all(),
+    _section = section if section in ("general", "audio", "submissions", "storage", "bots", "modules", "remote", "exports", "security") else "general"
+    return render(request, "admin_settings.html", settings=get_all(), settings_section=_section,
                   known_extensions=_known_exts,
                   selected_extensions=_current_exts,
                   extension_other=",".join(e for e in _current_exts if e not in _known_exts))
@@ -1151,8 +1156,12 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
     form = await request.form()
+    _section = str(form.get("settings_section") or "general").strip().lower()
+    if _section not in ("general", "audio", "submissions", "storage", "bots", "modules", "remote", "exports", "security"):
+        _section = "general"
+    _settings_url = f"/admin/settings?section={_section}"
     if not auth.csrf_valid(session, form.get("csrf", "")):
-        return RedirectResponse(url="/admin/settings?err=Invalid+request.", status_code=303)
+        return RedirectResponse(url=f"{_settings_url}?err=Invalid+request.", status_code=303)
     updates = {}
     for key in EDITABLE_KEYS:
         if key in form:
@@ -1169,14 +1178,14 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
                 else:
                     updates[key] = str(val)
             except ValueError:
-                return RedirectResponse(url="/admin/settings?err=Invalid+numeric+value.", status_code=303)
+                return RedirectResponse(url=f"{_settings_url}?err=Invalid+numeric+value.", status_code=303)
     for key in ("session_ttl_days", "login_max_attempts", "login_lockout_minutes",
                 "discord_cooldown_seconds", "discord_max_pending", "max_name_length"):
         if key in updates:
             try:
                 updates[key] = str(int(updates[key]))
             except ValueError:
-                return RedirectResponse(url="/admin/settings?err=Invalid+numeric+value.", status_code=303)
+                return RedirectResponse(url=f"{_settings_url}?err=Invalid+numeric+value.", status_code=303)
     # Allowed-file-types picker (checkboxes + Other) assembles the canonical
     # comma-separated value; direct posts of allowed_extensions still work.
     if "allowed_extensions_form" in form:
@@ -1184,7 +1193,7 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
         _other = [t.strip().lower().lstrip(".") for t in str(form.get("allowed_extensions_other") or "").replace(";", ",").split(",") if t.strip()]
         _exts = [e for e in dict.fromkeys(_picks + _other) if e]
         if not _exts:
-            return RedirectResponse(url="/admin/settings?err=Select+at+least+one+allowed+file+type.", status_code=303)
+            return RedirectResponse(url=f"{_settings_url}?err=Select+at+least+one+allowed+file+type.", status_code=303)
         updates["allowed_extensions"] = ",".join(_exts)
     # Deployment profile preset wins over the individual toggles submitted
     # with it; choosing "custom" (auto-selected when a toggle changes in the
@@ -1239,7 +1248,7 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
     _current_settings = get_all()
     problem = validate_settings(updates, _current_settings)
     if problem:
-        return RedirectResponse(url=f"/admin/settings?err={_quote(problem)}", status_code=303)
+        return RedirectResponse(url=f"{_settings_url}?err={_quote(problem)}", status_code=303)
     # Keep the legacy bot-index switch in step with the module toggle (the
     # settings form no longer shows bot_index_enabled separately).
     if "module_bot_index" in updates and "bot_index_enabled" not in form:
@@ -1251,11 +1260,11 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
     if (str(_effective.get("auth_mode", "")).strip().lower() == "twitch_oauth"
             and (not str(_effective.get("twitch_client_id", "")).strip()
                  or not str(_effective.get("twitch_client_secret", "")).strip())):
-        return RedirectResponse(url="/admin/settings?msg=" + _quote(
+        return RedirectResponse(url=f"{_settings_url}?msg=" + _quote(
             "Settings saved. Note: Twitch OAuth has no Client ID/Secret yet, "
-            "so sign-in won't work until you add them above."
+            "so sign-in won't work until you add them under Submissions & limits."
         ), status_code=303)
-    return RedirectResponse(url="/admin/settings?msg=Settings+saved.", status_code=303)
+    return RedirectResponse(url=f"{_settings_url}?msg=Settings+saved.", status_code=303)
 
 
 @app.post("/admin/password")
@@ -1295,7 +1304,8 @@ def admin_spreadsheet_page(request: Request, session=Depends(get_admin_session))
     return render(
         request, "admin_spreadsheet.html",
         settings=settings,
-        fields=exports.FIELDS,
+        fields=spreadsheet.available_fields(settings),
+        custom_fields=spreadsheet.parse_custom_fields(settings),
         columns=spreadsheet.parse_columns(settings),
         status=spreadsheet.backend_status(settings),
         sync_error=processing.last_sync_errors()[0],
@@ -1346,6 +1356,61 @@ async def admin_spreadsheet_regenerate(request: Request, session=Depends(get_adm
     return RedirectResponse(url="/admin/spreadsheet?msg=Spreadsheet+regenerated.", status_code=303)
 
 
+@app.post("/admin/spreadsheet/custom-fields")
+async def admin_spreadsheet_custom_add(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/spreadsheet?err=Invalid+request.", status_code=303)
+    settings = get_all()
+    if not effective_modules(settings)["module_spreadsheet"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The spreadsheet module is disabled in deployment settings."), status_code=303)
+    label = str(form.get("label") or "").strip()
+    template = str(form.get("template") or "")
+    problem = spreadsheet.validate_custom_field(label, template)
+    if problem:
+        return RedirectResponse(url="/admin/spreadsheet?err=" + _quote(problem), status_code=303)
+    defs = spreadsheet.parse_custom_fields(settings)
+    defs.append({"key": spreadsheet.make_custom_key(defs), "label": label, "template": template})
+    from .config import set_settings
+
+    set_settings({"spreadsheet_custom_fields": spreadsheet.dump_custom_fields(defs)})
+    sp_err, _idx_err = processing.sync_recording()
+    if sp_err:
+        return RedirectResponse(url="/admin/spreadsheet?err=" + _quote(f"Saved, but spreadsheet sync failed: {sp_err}"), status_code=303)
+    return RedirectResponse(url="/admin/spreadsheet?msg=Custom+field+added.+Tick+it+in+the+Columns+picker+to+include+it.", status_code=303)
+
+
+@app.post("/admin/spreadsheet/custom-fields/delete")
+async def admin_spreadsheet_custom_delete(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    form = await request.form()
+    if not auth.csrf_valid(session, form.get("csrf", "")):
+        return RedirectResponse(url="/admin/spreadsheet?err=Invalid+request.", status_code=303)
+    settings = get_all()
+    if not effective_modules(settings)["module_spreadsheet"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The spreadsheet module is disabled in deployment settings."), status_code=303)
+    key = str(form.get("key") or "").strip()
+    defs = spreadsheet.parse_custom_fields(settings)
+    kept = [d for d in defs if d.get("key") != key]
+    if len(kept) == len(defs):
+        return RedirectResponse(url="/admin/spreadsheet?err=Unknown+custom+field.", status_code=303)
+    tokens = [t.strip() for t in str(settings.get("spreadsheet_columns") or "").split(",")
+              if t.strip() and t.strip() != key]
+    from .config import set_settings
+
+    set_settings({
+        "spreadsheet_custom_fields": spreadsheet.dump_custom_fields(kept),
+        "spreadsheet_columns": ",".join(tokens) if tokens else "name,status",
+    })
+    sp_err, _idx_err = processing.sync_recording()
+    if sp_err:
+        return RedirectResponse(url="/admin/spreadsheet?err=" + _quote(f"Saved, but spreadsheet sync failed: {sp_err}"), status_code=303)
+    return RedirectResponse(url="/admin/spreadsheet?msg=Custom+field+deleted.", status_code=303)
+
+
 @app.get("/admin/refresh", include_in_schema=False)
 def admin_refresh(request: Request, session=Depends(get_admin_session)):
     """Regenerate the spreadsheet + bot index now (manual sync)."""
@@ -1373,6 +1438,12 @@ def admin_exports_page(request: Request, session=Depends(get_admin_session)):
         return RedirectResponse(url="/admin/login", status_code=303)
     if not effective_modules(get_all())["module_exports"]:
         return RedirectResponse(url="/admin?err=" + _quote("The exports module is disabled in deployment settings."), status_code=303)
+    _statuses = list(STATUSES)
+    for _row in processing.get_submissions():
+        _st = str(_row.get("status") or "").strip()
+        if _st and _st not in _statuses:
+            _statuses.append(_st)
+    _statuses = _statuses[:len(STATUSES)] + sorted(_statuses[len(STATUSES):])
     return render(
         request,
         "admin_exports.html",
@@ -1380,6 +1451,7 @@ def admin_exports_page(request: Request, session=Depends(get_admin_session)):
         files=exports.list_export_files(),
         fields=exports.FIELDS,
         formats=exports.EXPORT_FORMATS,
+        export_statuses=_statuses,
         settings=get_all(),
     )
 
@@ -1391,6 +1463,16 @@ def _export_layout(form, fmt: str) -> Tuple[list, str]:
     except (TypeError, ValueError):
         layout_id = None
     return exports.get_layout_for(fmt, layout_id)
+
+
+def _export_statuses(form):
+    """Status selection from the export/ZIP forms: ticked checkboxes post
+    one `status` value each plus a status_form marker (marker with no
+    boxes ticked = all statuses). Without the marker (old clients), a
+    single status value is honored, defaulting to approved."""
+    if "status_form" in form:
+        return [str(v).strip() for v in form.getlist("status") if str(v).strip()]
+    return str(form.get("status", "approved")).strip()
 
 
 @app.post("/admin/exports/generate")
@@ -1410,7 +1492,7 @@ async def admin_exports_generate(request: Request, session=Depends(get_admin_ses
     # an explicit choice — including "All" — is always honored.
     submissions = exports.filter_submissions(
         processing.get_submissions(),
-        status=str(form.get("status", "approved")).strip(),
+        status=_export_statuses(form),
         visibility=str(form.get("visibility", "")).strip(),
         query=str(form.get("q", "")).strip(),
     )
@@ -1435,7 +1517,7 @@ async def admin_exports_zip(request: Request, session=Depends(get_admin_session)
     layout, layout_name = _export_layout(form, fmt)
     submissions = exports.filter_submissions(
         processing.get_submissions(),
-        status=str(form.get("status", "approved")).strip(),
+        status=_export_statuses(form),
         visibility=str(form.get("visibility", "")).strip(),
         query=str(form.get("q", "")).strip(),
     )

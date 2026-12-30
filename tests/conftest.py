@@ -24,6 +24,10 @@ def data_dir(tmp_path, monkeypatch):
         "auth_mode": "typed",
         "twitch_auth_required": "false",
         "backups_enabled": "false",
+        # Shipped defaults are now link-first (uploads off); legacy tests
+        # opt back into the upload path explicitly.
+        "intake_upload_enabled": "true",
+        "intake_url_enabled": "false",
     })
     return tmp_path / "data"
 

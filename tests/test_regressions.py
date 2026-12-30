@@ -529,7 +529,7 @@ def test_s3_secret_field_masked(data_dir):
 
     with TestClient(app, follow_redirects=False) as client:
         _admin_login(client)
-        page = client.get("/admin/settings")
+        page = client.get("/admin/settings?section=storage")
         assert 'type="password" id="s3_secret_key"' in page.text
 
 

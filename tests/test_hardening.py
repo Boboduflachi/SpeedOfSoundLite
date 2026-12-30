@@ -158,7 +158,7 @@ def test_stranded_backup_promotable_from_dashboard(data_dir):
 
     with TestClient(app, follow_redirects=False) as client:
         _admin_login(client)
-        dash = client.get("/admin").text
+        dash = client.get("/admin/submissions").text
         assert 'action="/admin/promote-backup"' in dash
         resp = client.post("/admin/promote-backup", data={
             "csrf": _csrf_from(dash), "submission_id": str(b1["id"])})

@@ -154,6 +154,22 @@ def test_filters(data_dir):
     assert exports.filter_submissions(subs, query="nope") == []
 
 
+def test_filter_submissions_multiple_statuses(data_dir):
+    from app import exports
+
+    base = _subs(data_dir)[0]
+    subs = [
+        base,
+        {**base, "name": "waiting", "status": "pending"},
+        {**base, "name": "held", "status": "backup"},
+        {**base, "name": "broken", "status": "error"},
+    ]
+    names = lambda rows: [r["name"] for r in rows]
+    assert names(exports.filter_submissions(subs, status=["approved", "backup"])) == ["airhorn", "held"]
+    assert names(exports.filter_submissions(subs, status="pending,error")) == ["waiting", "broken"]
+    assert len(exports.filter_submissions(subs, status=[])) == 4  # empty = all
+
+
 # ---------------------------------------------------------------------------
 # ZIP bundles
 # ---------------------------------------------------------------------------
@@ -242,6 +258,9 @@ def test_export_endpoints(data_dir):
         page = client.get("/admin/exports")
         assert page.status_code == 200
         assert "Export database" in page.text and "ZIP bundle" in page.text
+        # Status filters are checkbox groups (DB export + ZIP bundle).
+        assert page.text.count('name="status_form"') == 2
+        assert 'type="checkbox" name="status"' in page.text
         csrf = _csrf(page.text)
 
         # CSV export download

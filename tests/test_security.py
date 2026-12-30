@@ -287,7 +287,7 @@ def test_settings_save_allowed_when_oauth_is_already_stored(data_dir):
         assert get_all()["max_name_length"] == "25"
 
 
-def test_settings_save_blocks_switch_into_oauth_without_credentials(data_dir):
+def test_settings_save_allows_switch_into_oauth_without_credentials(data_dir):
     from fastapi.testclient import TestClient
 
     from app.config import get_all, set_settings
@@ -297,13 +297,47 @@ def test_settings_save_blocks_switch_into_oauth_without_credentials(data_dir):
     with TestClient(app, follow_redirects=False) as client:
         _login(client)
         tok = _csrf_from(client.get("/admin/settings").text)
+        # Missing Twitch credentials must never block the save (warning only).
         resp = client.post("/admin/settings",
                            data={"csrf": tok, "auth_mode": "twitch_oauth"})
-        assert "err=" in resp.headers.get("location", "")
-        assert get_all()["auth_mode"] == "typed"  # unchanged
-        # With credentials supplied in the same save, the switch is allowed.
+        assert resp.status_code == 303
+        assert "Settings+saved" in resp.headers.get("location", "")
+        assert get_all()["auth_mode"] == "twitch_oauth"
+        # Supplying credentials in a later save also works.
         resp = client.post("/admin/settings", data={
             "csrf": tok, "auth_mode": "twitch_oauth",
             "twitch_client_id": "cid", "twitch_client_secret": "sec"})
         assert "Settings+saved" in resp.headers.get("location", "")
         assert get_all()["auth_mode"] == "twitch_oauth"
+
+
+def test_settings_page_renders_one_section_at_a_time(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        _login(client)
+        audio = client.get("/admin/settings?section=audio").text
+        assert 'id="loudness_lufs"' in audio
+        assert 'id="twitch_client_id"' not in audio
+        subs = client.get("/admin/settings?section=submissions").text
+        assert 'id="twitch_client_id"' in subs
+        assert 'id="loudness_lufs"' not in subs
+        general = client.get("/admin/settings").text
+        assert 'id="show_header_branding"' in general
+
+
+def test_admin_review_and_all_submissions_are_separate_pages(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        _login(client)
+        review = client.get("/admin").text
+        assert "Pending review" in review
+        assert "all-submissions-table" not in review
+        everything = client.get("/admin/submissions").text
+        assert "all-submissions-table" in everything
+        assert "Pending review" not in everything

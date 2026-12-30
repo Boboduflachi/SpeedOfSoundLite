@@ -301,6 +301,9 @@ def test_default_loudness_is_quieter():
     assert DEFAULTS["loudness_lufs"] == "-20"
     assert DEFAULTS["citb_enabled"] == "false"
     assert DEFAULTS["twitch_auth_required"] == "true"  # Twitch OAuth is the shipped default
+    assert DEFAULTS["intake_url_enabled"] == "true"   # pasted links on by default
+    assert DEFAULTS["intake_upload_enabled"] == "false"  # direct uploads off by default
+    assert DEFAULTS["show_header_branding"] == "true"
 
 
 def _submit_sound(client, name, submitter="twitchfan", extra=None):

@@ -215,6 +215,56 @@ def test_spreadsheet_page_save_picker_and_regenerate(data_dir):
         assert resp.status_code == 303
 
 
+def test_spreadsheet_custom_fields(data_dir):
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from app import spreadsheet
+    from app.config import get_all, get_setting
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        _admin_login(client)
+        page = client.get("/admin/spreadsheet")
+        assert "Custom fields" in page.text
+        resp = client.post("/admin/spreadsheet/custom-fields", data={
+            "csrf": _csrf_from(page.text), "label": "Chat command",
+            "template": "!{command} by {submitter}"})
+        assert resp.status_code == 303
+        defs = json.loads(get_setting("spreadsheet_custom_fields"))
+        assert len(defs) == 1 and defs[0]["label"] == "Chat command"
+        key = defs[0]["key"]
+        assert key.startswith("custom_")
+
+        # Templates render standard fields; unknown placeholders are empty.
+        settings = get_all()
+        cols = spreadsheet.parse_columns(
+            {**settings, "spreadsheet_columns": f"name,{key}"})
+        assert cols[-1] == (key, "Chat command")
+        rows = spreadsheet.build_rows(
+            [{"name": "horn", "command": "airhorn", "submitter": "fan"}],
+            cols, spreadsheet.parse_custom_fields(settings))
+        assert rows[0][key] == "!airhorn by fan"
+
+        # The picker accepts the custom key (validation allows it).
+        page = client.get("/admin/spreadsheet")
+        resp = client.post("/admin/spreadsheet", data={
+            "csrf": _csrf_from(page.text), "spreadsheet_columns_form": "1",
+            "spreadsheet_backend": "csv", "csv_path": "sounds.csv",
+            "spreadsheet_columns_pick": ["name", key]})
+        assert resp.status_code == 303
+        assert get_setting("spreadsheet_columns") == f"name,{key}"
+
+        # Deleting removes the definition and its column reference.
+        page = client.get("/admin/spreadsheet")
+        resp = client.post("/admin/spreadsheet/custom-fields/delete", data={
+            "csrf": _csrf_from(page.text), "key": key})
+        assert resp.status_code == 303
+        assert json.loads(get_setting("spreadsheet_custom_fields")) == []
+        assert key not in get_setting("spreadsheet_columns")
+
+
 def test_spreadsheet_page_module_gate(data_dir):
     from fastapi.testclient import TestClient
 
