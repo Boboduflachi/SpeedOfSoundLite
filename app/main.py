@@ -170,6 +170,8 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
     context.setdefault("request", request)
     context.setdefault("csrf", session["csrf_token"] if session else getattr(request.state, "csrf", ""))
     context.setdefault("admin", session)
+    context.setdefault("msg", request.query_params.get("msg", ""))
+    context.setdefault("err", request.query_params.get("err", ""))
     _settings: dict = {}
     try:
         _settings = get_all()
@@ -1063,6 +1065,24 @@ def admin_delete(request: Request, submission_id: int = Form(...), csrf: str = F
         return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
     processing.delete_submission(submission_id, get_all())
     return RedirectResponse(url="/admin?msg=Submission+deleted.", status_code=303)
+
+
+@app.post("/admin/return-to-queue")
+def admin_return_to_queue(request: Request, submission_id: int = Form(...), csrf: str = Form(...)):
+    """Send an approved sound back to the review queue (All submissions page).
+    Recording sync (spreadsheet + bot index) runs inside return_to_pending."""
+    session, redirect = require_admin(request)
+    if redirect:
+        return redirect
+    if not effective_modules(get_all())["module_review"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
+    if not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
+    try:
+        row = processing.return_to_pending(submission_id, get_all())
+    except ValueError as exc:
+        return RedirectResponse(url=f"/admin/submissions?err={_quote(str(exc))}", status_code=303)
+    return RedirectResponse(url="/admin/submissions?msg=" + _quote(f"'{row['name']}' sent back to the review queue."), status_code=303)
 
 
 @app.post("/admin/promote-backup")

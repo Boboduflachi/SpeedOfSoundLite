@@ -144,6 +144,25 @@ def clean_edits(raw: Optional[dict]) -> dict:
         value = _clamp(_edit_num(raw, key), 0.0, 10000.0)
         if value > 0:
             out[key] = value
+    hp_freq = _clamp(_edit_num(raw, "hp_freq"), 0.0, 2000.0)
+    if hp_freq > 0:
+        out["hp_freq"] = hp_freq
+    lp_freq = _clamp(_edit_num(raw, "lp_freq"), 0.0, 20000.0)
+    if lp_freq > 0:
+        out["lp_freq"] = lp_freq
+    if _edit_on(raw, "noise_enabled"):
+        out["noise_enabled"] = True
+        out["noise_nr"] = _clamp(_edit_num(raw, "noise_nr", 12.0), 0.0, 97.0)
+        out["noise_floor"] = _clamp(_edit_num(raw, "noise_floor", -50.0), -80.0, -20.0)
+    if _edit_on(raw, "gate_enabled"):
+        out["gate_enabled"] = True
+        out["gate_threshold"] = _clamp(_edit_num(raw, "gate_threshold", -45.0), -80.0, -20.0)
+        out["gate_ratio"] = _clamp(_edit_num(raw, "gate_ratio", 4.0) or 4.0, 1.0, 20.0)
+        out["gate_attack"] = _clamp(_edit_num(raw, "gate_attack", 10.0), 0.0, 2000.0)
+        out["gate_release"] = _clamp(_edit_num(raw, "gate_release", 250.0) or 250.0, 1.0, 5000.0)
+    speed = _clamp(_edit_num(raw, "speed", 1.0), 0.5, 2.0)
+    if abs(speed - 1.0) > 0.001:
+        out["speed"] = speed
     return out
 
 
@@ -177,6 +196,17 @@ def edits_from_form(form) -> dict:
         "gain_db": get("edit_gain_db"),
         "fade_in_ms": get("edit_fade_in_ms"),
         "fade_out_ms": get("edit_fade_out_ms"),
+        "hp_freq": get("edit_hp_freq"),
+        "lp_freq": get("edit_lp_freq"),
+        "noise_enabled": get("edit_noise_enabled"),
+        "noise_nr": get("edit_noise_nr"),
+        "noise_floor": get("edit_noise_floor"),
+        "gate_enabled": get("edit_gate_enabled"),
+        "gate_threshold": get("edit_gate_threshold"),
+        "gate_ratio": get("edit_gate_ratio"),
+        "gate_attack": get("edit_gate_attack"),
+        "gate_release": get("edit_gate_release"),
+        "speed": get("edit_speed"),
     }
     return clean_edits(raw)
 
@@ -1090,6 +1120,36 @@ def review(
     else:
         raise ValueError(f"Unknown action: {action}")
 
+    with get_conn() as conn:
+        updated = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
+    updated = dict(updated)
+    sync_recording(settings)
+    _notify_remote(updated, settings, "submission.reviewed")
+    return updated
+
+
+def return_to_pending(submission_id: int, settings: Optional[dict] = None) -> dict:
+    """Send an approved sound back to the review queue for re-editing.
+
+    The stored file keeps whatever edits were baked in at the first
+    approval; re-approving later re-renders from the preserved original,
+    so new edits never stack on top of old ones. The recording sync runs
+    afterwards, which drops the row from the approved-only bot index and
+    rewrites the spreadsheet with the row back at `pending`.
+    """
+    settings = settings or get_all()
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
+        if row is None:
+            raise ValueError("Submission not found.")
+        row = dict(row)
+        if row.get("status") != "approved":
+            raise ValueError("Only approved sounds can be sent back to the review queue.")
+        conn.execute(
+            "UPDATE submissions SET status = 'pending', reviewed_at = NULL, "
+            "reviewed_by = NULL WHERE id = ?",
+            (submission_id,),
+        )
     with get_conn() as conn:
         updated = conn.execute("SELECT * FROM submissions WHERE id = ?", (submission_id,)).fetchone()
     updated = dict(updated)

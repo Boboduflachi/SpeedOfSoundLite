@@ -71,16 +71,16 @@ def test_effective_modules_matrix():
     from app.config import effective_modules
 
     # Defaults: public form/review/exports/spreadsheet on, bot index off,
-    # pasted-link intake on, direct uploads off, remote + discord off.
+    # both intakes (uploads + pasted links) on, remote + discord off.
     from app.config import DEFAULTS
 
     m = effective_modules({})
     assert m["module_public_form"] and m["module_review"] and m["module_exports"]
     assert m["module_spreadsheet"] and not m["module_bot_index"]
     assert m["intake_url_enabled"] and not m["remote_api_enabled"]
-    assert not m["discord_bot_enabled"] and not m["intake_upload_enabled"]
+    assert not m["discord_bot_enabled"] and m["intake_upload_enabled"]
     assert DEFAULTS["intake_url_enabled"] == "true"
-    assert DEFAULTS["intake_upload_enabled"] == "false"
+    assert DEFAULTS["intake_upload_enabled"] == "true"
     assert DEFAULTS["show_header_branding"] == "true"
 
     # The legacy bot_index_enabled no longer gates the module (single
@@ -1227,8 +1227,8 @@ def test_settings_roundtrip_flips(data_dir):
         resp = save(deployment_profile="full")
         assert get_setting("deployment_profile") == "full"
         assert get_setting("module_public_form") == "true"
-        # The shipped full preset is link-first (uploads off by default);
-        # flip intake back to uploads for this web-submit check.
+        # The full preset enables both intakes; pin upload-only here for
+        # this web-submit check.
         resp = save(intake_upload_enabled="true", intake_url_enabled="false")
         resp = _submit_web(client, "flip-back")
         assert "processing" in resp.text

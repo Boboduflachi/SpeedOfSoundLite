@@ -158,13 +158,20 @@ Every submission, however it arrives, runs the same automated pipeline:
 | `backup` | Held backup sound — processed, but outside the review queue until promoted (each user has one primary sound; extras are held as backups) |
 | `error` | Failed validation or processing — including files that could not be repaired; the error field says why. The original upload is kept, so the admin can download it or retry processing after fixing a setting |
 
-**Review is a listen-and-click job.** The admin plays the clip in the browser,
-assigns the final trigger word (`!name` public, `#name` owner-only), and can
-first fix it with non-destructive edit tools — trim, silence trim, 3-band EQ,
-compression, peak limiter, fades, loudness fine-tune with a live level meter.
-The original upload is preserved; approving renders *original + edits* with
-loudness normalization always last, so edits never fight the loudness target —
-on either storage backend. (Rejection reasons are shown back to the submitter.)
+**Review is a listen-and-click job.** The queue shows one submission at a
+time, full-width, with Previous/Next arrows to move through it (unfinished
+cards keep their edits when you arrow away and back). The admin plays the
+clip in the browser, assigns the final trigger word (`!name` public,
+`#name` owner-only), and can first fix it with non-destructive edit tools:
+a waveform trimmer (drag the edges, or stop playback and cut at the
+playhead), silence trim, 3-band EQ plus high/low-pass filters, compression,
+peak limiter, noise reduction, noise gate, fades, speed, and loudness
+fine-tune with a live level meter. The original upload is preserved;
+approving renders *original + edits* with loudness normalization always
+last, so edits never fight the loudness target — on either storage backend.
+(Rejection reasons are shown back to the submitter.) An approved sound can
+be sent back from **All submissions** (*Send back to review*) to re-enter
+the queue for re-editing; the spreadsheet and bot index resync to match.
 
 Viewers suggest a name and a `!`/`#` visibility; the admin's word is final.
 The web form also offers a **Twitch sign-in** requirement (when enabled) —
@@ -409,9 +416,9 @@ tearing it down.
 ## URL intake
 
 Viewers who already hosted a clip on sndup.net (etc.) can paste the link
-instead of uploading. Pasted links are enabled by default and direct file
-uploads are off by default (flip *Intake: pasted audio links* / *Intake:
-direct file uploads* under Settings → Modules & intake); the
+instead of uploading. Both pasted links and direct file uploads are enabled
+by default (flip *Intake: pasted audio links* / *Intake: direct file
+uploads* under Settings → Submissions & limits); the
 link is downloaded immediately and then processed like any upload:
 
 - **HTTPS only**, no embedded credentials

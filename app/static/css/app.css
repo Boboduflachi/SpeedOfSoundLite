@@ -466,6 +466,10 @@ audio { width: 100%; margin: 10px 0; height: 42px; }
 .review-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
 .review-card { margin-bottom: 0; display: flex; flex-direction: column; }
 .review-card .btn { flex: none; }
+.review-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 12px; }
+.review-pager .btn:disabled { opacity: .45; cursor: default; }
+.review-position { font-family: var(--mono); font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; }
+.review-stack .review-card { width: 100%; }
 .review-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 2px; font-size: 0.88rem; }
 
 .dash-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
@@ -691,43 +695,84 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   cursor: pointer;
 }
 .edit-note { color: var(--muted); font-size: 0.82rem; margin: 10px 0 0; }
-.edit-grid {
+.tool-groups {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px 12px;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
   margin-top: 12px;
 }
-.edit-grid .field { margin: 0; }
-.edit-grid .field label {
-  font-family: var(--mono);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.edit-grid input[type="number"] {
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: 4px;
+.tool-group {
   border: 1px solid var(--border);
+  border-radius: 6px;
   background: #171412;
-  color: var(--text);
-  font-family: inherit;
+  padding: 12px 14px;
 }
-.edit-grid input[type="number"]:focus { outline: none; border-color: var(--primary); }
+.tool-group.wide { grid-column: 1 / -1; }
+.tool-group h4 {
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--primary-soft);
+}
+.tool-group .field { margin: 0 0 10px; }
+.tool-group .field:last-child { margin-bottom: 0; }
+.tool-group input[type="range"] { width: 100%; accent-color: var(--primary); margin: 2px 0 0; }
+.ctl-val {
+  float: right;
+  color: var(--primary-soft);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-transform: none;
+}
 .edit-checks {
   display: flex;
   gap: 8px 20px;
   flex-wrap: wrap;
-  margin-top: 12px;
+  margin: 0 0 10px;
   font-family: var(--mono);
   font-size: 0.78rem;
 }
 .radio-inline { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 .radio-inline input[type="checkbox"] { accent-color: var(--primary); }
-@media (max-width: 720px) {
-  .edit-grid { grid-template-columns: 1fr 1fr; }
+.edit-presets {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+}
+.wave-wrap {
+  position: relative;
+  height: 84px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #100e0d;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: none;
+}
+.wave-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.wave-shade { position: absolute; top: 0; bottom: 0; background: rgba(6, 4, 3, 0.66); pointer-events: none; }
+.wave-handle { position: absolute; top: 0; bottom: 0; width: 14px; margin-left: -7px; cursor: ew-resize; pointer-events: none; }
+.wave-handle::after {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0; left: 50%;
+  width: 3px; margin-left: -1.5px;
+  background: var(--primary);
+  border-radius: 2px;
+}
+.wave-handle.end::after { background: #ffb020; }
+.wave-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ffd166; pointer-events: none; }
+.wave-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.wave-readout { margin-left: auto; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) {
+  .tool-groups { grid-template-columns: 1fr; }
 }
 
 /* ------------------------------------------------------------------ */

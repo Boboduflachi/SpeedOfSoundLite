@@ -108,7 +108,7 @@ DEFAULTS: Dict[str, str] = {
     "module_exports": "true",          # exports page (DB files / ZIP bundles / layouts)
     "module_spreadsheet": "true",      # spreadsheet recording sync
     "module_bot_index": "false",       # Twitch bot index generation (off by default)
-    "intake_upload_enabled": "false",  # direct file uploads (off by default)
+    "intake_upload_enabled": "true",   # direct file uploads (on by default)
     "intake_url_enabled": "true",      # pasted audio links (e.g. sndup.net) (on by default)
     "intake_url_hosts": "sndup.net",   # comma-separated allowed link hosts
     "edit_tools_enabled": "true",      # manual trim/EQ/compression tools at approval
@@ -154,7 +154,7 @@ PROFILE_PRESETS: Dict[str, Dict[str, str]] = {
         "module_exports": "true",
         "module_spreadsheet": "true",
         "module_bot_index": "false",
-        "intake_upload_enabled": "false",
+        "intake_upload_enabled": "true",
         "intake_url_enabled": "true",
         "edit_tools_enabled": "true",
         "remote_api_enabled": "false",
