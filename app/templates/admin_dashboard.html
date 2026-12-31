@@ -96,6 +96,16 @@
             {% endif %}
           </div>
         </div>
+        {% if s.file_url and settings.edit_tools_enabled == 'true' %}
+        <div class="wave-block cell-wave">
+          <div class="wave-wrap" data-wave-wrap>
+            <canvas class="wave-canvas" data-wave aria-label="Waveform: click to seek, drag the handles to trim"></canvas>
+            <div class="wave-handle" data-handle-start title="Drag to move the trim start"></div>
+            <div class="wave-handle end" data-handle-end title="Drag to move the trim end"></div>
+            <div class="wave-playhead" data-playhead></div>
+          </div>
+        </div>
+        {% endif %}
         {% if s.file_url %}
         <div class="spec-box cell-spec" aria-label="Spectrum analyzer and level meter">
           <canvas class="spec-canvas" data-spectrum aria-hidden="true"></canvas>
@@ -265,16 +275,6 @@
             </div>
           </div>
         </div>
-        {% if s.file_url and settings.edit_tools_enabled == 'true' %}
-      <div class="wave-block cell-wave">
-        <div class="wave-wrap" data-wave-wrap>
-          <canvas class="wave-canvas" data-wave aria-label="Waveform: click to seek, drag the handles to trim"></canvas>
-          <div class="wave-handle" data-handle-start title="Drag to move the trim start"></div>
-          <div class="wave-handle end" data-handle-end title="Drag to move the trim end"></div>
-          <div class="wave-playhead" data-playhead></div>
-        </div>
-      </div>
-        {% endif %}
 
         <div class="tool-group log-box">
           <h4>Log {% if errored %}<span class="count-badge">{{ errored|length }}</span>{% endif %}</h4>

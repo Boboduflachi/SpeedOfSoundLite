@@ -297,3 +297,21 @@ def test_recent_processed_orders_newest_first(data_dir):
     assert [h["name"] for h in hist] == ["three", "two", "one"]
     assert hist[1]["review_note"] == "too loud"
     assert hist[1]["status"] == "rejected"
+
+
+def test_waveform_beside_spectrum_not_in_panel(data_dir):
+    """Regression: the waveform renders in the top-split beside the
+    spectrum; the recently-processed panel sits in the edit panel
+    over the log box. Neither may drift into the other's home."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    _sync_row("wavereg")
+    with TestClient(app, follow_redirects=False) as client:
+        _admin_login(client)
+        page = client.get("/admin").text
+    panel_at = page.index('class="edit-tools"')
+    assert page.index("cell-wave") < panel_at
+    assert page.index("cell-history") > panel_at
+    assert page.index("data-wave") < page.index("data-spectrum")
