@@ -1199,7 +1199,7 @@ def review(
 
 
 def return_to_pending(submission_id: int, settings: Optional[dict] = None) -> dict:
-    """Send an approved sound back to the review queue for re-editing.
+    """Send a processed sound (approved/rejected/error) back to the review queue.
 
     The stored file keeps whatever edits were baked in at the first
     approval; re-approving later re-renders from the preserved original,
@@ -1213,11 +1213,11 @@ def return_to_pending(submission_id: int, settings: Optional[dict] = None) -> di
         if row is None:
             raise ValueError("Submission not found.")
         row = dict(row)
-        if row.get("status") != "approved":
-            raise ValueError("Only approved sounds can be sent back to the review queue.")
+        if row.get("status") not in ("approved", "rejected", "error"):
+            raise ValueError("Only processed sounds can be sent back to the review queue.")
         conn.execute(
             "UPDATE submissions SET status = 'pending', reviewed_at = NULL, "
-            "reviewed_by = NULL WHERE id = ?",
+            "reviewed_by = NULL, review_note = NULL, error = NULL WHERE id = ?",
             (submission_id,),
         )
     with get_conn() as conn:
@@ -1336,3 +1336,15 @@ def staged_path(filename: str) -> str:
 
 def processed_path(filename: str) -> str:
     return os.path.join(processed_dir(), filename)
+
+
+def recent_processed(limit: int = 10) -> list[dict]:
+    """Last processed submissions (approved/rejected/error), newest first."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, name, submitter, status, review_note, error FROM submissions "
+            "WHERE status IN ('approved', 'rejected', 'error') "
+            "ORDER BY COALESCE(reviewed_at, created_at) DESC, id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]

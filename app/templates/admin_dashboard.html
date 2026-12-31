@@ -34,30 +34,8 @@
     <div class="review-stack">
   {% for s in pending %}
   <div class="card review-card"{% if not loop.first %} style="display:none;"{% endif %}>
-    <div class="review-head">
-      <strong>{{ s.name }}</strong> {% if s.is_backup %}<span class="badge">Backup</span>{% endif %}
-      <span class="badge {{ s.visibility }}">{{ s.visibility }}</span>
-      
-    </div>
-    <div class="review-meta muted">
-      <span>by <strong>{{ s.submitter }}</strong></span>
-      {% if s.created_at %}<span>· {{ s.created_at[:19].replace('T', ' ') }}</span>{% endif %}
-      {% if s.duration_seconds %}<span>· {{ '%.1f' % s.duration_seconds }}s</span>{% endif %}
-      {% if s.loudness_lufs %}<span>· {{ '%.1f' % s.loudness_lufs }} LUFS</span>{% endif %}
-    </div>
-    {% if s.description %}<p>{{ s.description }}</p>{% endif %}
     {% if s.file_url %}
       <audio preload="metadata" data-meter-audio src="{{ s.file_url }}" class="audio-hidden">Your browser cannot play this clip.</audio>
-      <div class="transport-row">
-        <button type="button" class="btn play-btn" data-play-toggle aria-label="Play or pause">&#9654; Play</button>
-        <button type="button" class="btn btn-sm" data-restart title="Back to trim start" aria-label="Back to trim start">&#9198;</button>
-        <span class="time-readout muted" data-time-readout>0:00.0 / 0:00.0</span>
-        <label class="radio-inline loop-toggle" title="Loop the trimmed range while you tweak the EQ and tools"><input type="checkbox" data-loop-trim> Loop</label>
-        <span class="meter-readout muted" data-meter-readout>Press play.{% if s.loudness_lufs %} Stored: {{ '%.1f' % s.loudness_lufs }} LUFS.{% endif %}</span>
-      </div>
-    {% endif %}
-    {% if s.error %}
-      <p class="error-callout">⚠ {{ s.error }}</p>
     {% endif %}
     <form method="post" action="/admin/review" class="review-form" id="review-form-{{ s.id }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -67,8 +45,76 @@
       <input type="hidden" id="trimstart-{{ s.id }}" name="edit_trim_start" value="0">
       <input type="hidden" id="trimend-{{ s.id }}" name="edit_trim_end" value="">
       {% endif %}
-      {% if s.file_url or errored %}
       <div class="review-top-split">
+        <div class="cell-info">
+          <div class="info-card">
+            <div class="info-head">
+              <strong class="info-name">{{ s.name }}</strong>
+              <span class="badge {{ s.visibility }}">{{ s.visibility }}</span>
+              {% if s.is_backup %}<span class="badge">Backup</span>{% endif %}
+            </div>
+            {% if s.error %}<p class="error-callout">&#9888; {{ s.error }}</p>{% endif %}
+            <dl class="info-rows">
+              <div class="info-row"><dt>Submitted by</dt><dd>{{ s.submitter }}{% if s.twitch_id %} &middot; Twitch ID {{ s.twitch_id }}{% endif %}{% if s.discord_id %} &middot; Discord ID {{ s.discord_id }}{% endif %}</dd></div>
+              {% if s.original_name %}<div class="info-row"><dt>File</dt><dd>{{ s.original_name }}</dd></div>{% endif %}
+              {% if s.created_at %}<div class="info-row"><dt>Date</dt><dd>{{ s.created_at[:19].replace('T', ' ') }}</dd></div>{% endif %}
+              {% if s.duration_seconds %}<div class="info-row"><dt>Duration</dt><dd>{{ '%.1f' % s.duration_seconds }}s</dd></div>{% endif %}
+              {% if s.loudness_lufs %}<div class="info-row"><dt>Loudness</dt><dd>{{ '%.1f' % s.loudness_lufs }} LUFS</dd></div>{% endif %}
+            </dl>
+            {% if s.description %}
+            <div class="info-desc-block">
+              <h5>Description</h5>
+              <p>{{ s.description }}</p>
+            </div>
+            {% endif %}
+            {% if s.file_url and settings.edit_tools_enabled == 'true' %}
+            <div class="info-trigger">
+              <span class="info-sec-label">Trigger word</span>
+              <div class="trigger-ctl">
+                <label class="sr-only" for="cmd-{{ s.id }}">Trigger word</label>
+                <input type="text" id="cmd-{{ s.id }}" name="command" value="{{ s.command or s.name }}" maxlength="32" title="Trigger word typed in chat after ! or # (letters, digits, hyphens, underscores)" aria-label="Trigger word">
+                <select name="command_visibility" aria-label="Trigger prefix" title="! = anyone can play it · # = only the submitter">
+                  <option value="public" {% if s.visibility == 'public' %}selected{% endif %}>! public</option>
+                  <option value="private" {% if s.visibility == 'private' %}selected{% endif %}># private</option>
+                </select>
+              </div>
+            </div>
+            {% endif %}
+            <div class="info-actions">
+              <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
+              <button class="btn danger" name="action" value="reject" type="submit">Reject</button>
+              <input type="text" name="note" placeholder="Reject reason (shown to the submitter)" maxlength="200" title="If you reject, this reason is shown to the submitter as a popup on their next visit (Twitch sign-in required for the popup)">
+            </div>
+            {% if s.file_url %}
+            <div class="transport-row">
+              <button type="button" class="btn play-btn" data-play-toggle aria-label="Play or pause">&#9654; Play</button>
+              <button type="button" class="btn btn-sm" data-restart title="Back to trim start" aria-label="Back to trim start">&#9198;</button>
+              <span class="time-readout muted" data-time-readout>0:00.0 / 0:00.0</span>
+              <label class="radio-inline loop-toggle" title="Loop the trimmed range while you tweak the EQ and tools"><input type="checkbox" data-loop-trim> Loop</label>
+              <span class="meter-readout muted" data-meter-readout>Press play.{% if s.loudness_lufs %} Stored: {{ '%.1f' % s.loudness_lufs }} LUFS.{% endif %}</span>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+        <div class="cell-history">
+          <div class="tool-group history-box">
+            <h4>Recently processed</h4>
+            <div class="history-list">
+              {% for h in history %}
+              <div class="history-item">
+                <span class="history-num">{{ loop.index }}.</span>
+                <div class="history-main">
+                  <strong>{{ h.name }}</strong> <span class="muted">by {{ h.submitter }}</span>
+                  <div class="history-status">{% if h.status == 'approved' %}<span class="hist-ok">Approved</span>{% elif h.status == 'rejected' %}<span class="hist-bad">Rejected</span>{% if h.review_note %} &mdash; {{ h.review_note }}{% endif %}{% else %}<span class="hist-bad">Error</span>{% if h.error %} &mdash; {{ h.error }}{% endif %}{% endif %}</div>
+                </div>
+                <button type="submit" class="btn btn-sm hist-send" form="hist-return-{{ h.id }}">Send back</button>
+              </div>
+              {% else %}
+              <p class="muted">Nothing processed yet.</p>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
         {% if s.file_url and settings.edit_tools_enabled == 'true' %}
       <div class="wave-block cell-wave">
         <div class="wave-wrap" data-wave-wrap>
@@ -79,24 +125,7 @@
         </div>
       </div>
         {% endif %}
-        {% if errored %}
-          <div class="tool-group errors-box cell-errors">
-            <h4>Processing errors <span class="count-badge">{{ errored|length }}</span></h4>
-            <div class="errors-list">
-              {% for e in errored %}
-              <div class="error-item">
-                <div class="error-item-head"><strong>{{ e.name }}</strong> <span class="muted">by {{ e.submitter }}</span></div>
-                <p class="error-text">{{ e.error }}</p>
-                <div class="error-actions">
-                  {% if e.original_key %}<a class="btn btn-sm" href="/admin/submissions/{{ e.id }}/original">Original</a>{% endif %}
-                  {% if modules.module_review and (e.original_key or e.file_key) %}<button type="submit" class="btn btn-sm" form="retry-form-{{ e.id }}">Retry</button>{% endif %}
-                  {% if e._has_backup %}<button type="submit" class="btn btn-sm" form="promote-form-{{ e.id }}">Promote backup</button>{% endif %}
-                </div>
-              </div>
-              {% endfor %}
-            </div>
-          </div>
-        {% endif %}
+
         {% if s.file_url %}
         <div class="spec-box cell-spec" aria-label="Spectrum analyzer and level meter">
           <canvas class="spec-canvas" data-spectrum aria-hidden="true"></canvas>
@@ -104,7 +133,6 @@
         </div>
         {% endif %}
       </div>
-      {% endif %}
 
       {% if s.file_url and settings.edit_tools_enabled == 'true' %}
       <div class="edit-tools">
@@ -122,15 +150,8 @@
 
         <div class="tool-groups">
           <div class="tool-group">
-            <h4>Filters &amp; trigger</h4>
-            <div class="trigger-ctl">
-              <label class="sr-only" for="cmd-{{ s.id }}">Trigger word</label>
-              <input type="text" id="cmd-{{ s.id }}" name="command" value="{{ s.command or s.name }}" maxlength="32" title="Trigger word typed in chat after ! or # (letters, digits, hyphens, underscores)" aria-label="Trigger word">
-              <select name="command_visibility" aria-label="Trigger prefix" title="! = anyone can play it · # = only the submitter">
-                <option value="public" {% if s.visibility == 'public' %}selected{% endif %}>! public</option>
-                <option value="private" {% if s.visibility == 'private' %}selected{% endif %}># private</option>
-              </select>
-            </div>
+            <h4>Filters</h4>
+
             <div class="ctl">
               <label for="hpfreq-{{ s.id }}">High-pass</label>
               <input type="range" id="hpfreq-{{ s.id }}" name="edit_hp_freq" min="0" max="500" step="5" value="0" data-edit-preview data-off="off" data-unit=" Hz" title="Cuts everything below this frequency — 60–100 Hz cleans mic rumble/plosives">
@@ -264,14 +285,19 @@
 
         </div>
         <div class="tool-group log-box">
-          <h4>Log</h4>
+          <h4>Log {% if errored %}<span class="count-badge">{{ errored|length }}</span>{% endif %}</h4>
           <div class="log-list">
             {% if err %}<p class="log-err">{{ err }}</p>{% endif %}
             {% if msg %}<p class="log-ok">{{ msg }}</p>{% endif %}
             {% for e in errored %}
-            <div class="log-item">
-              <strong>{{ e.name }}</strong> <span class="muted">by {{ e.submitter }}</span>
-              <p>{{ e.error }}</p>
+            <div class="error-item">
+              <div class="error-item-head"><strong>{{ e.name }}</strong> <span class="muted">by {{ e.submitter }}</span></div>
+              <p class="error-text">{{ e.error }}</p>
+              <div class="error-actions">
+                {% if e.original_key %}<a class="btn btn-sm" href="/admin/submissions/{{ e.id }}/original">Original</a>{% endif %}
+                {% if modules.module_review and (e.original_key or e.file_key) %}<button type="submit" class="btn btn-sm" form="retry-form-{{ e.id }}">Retry</button>{% endif %}
+                {% if e._has_backup %}<button type="submit" class="btn btn-sm" form="promote-form-{{ e.id }}">Promote backup</button>{% endif %}
+              </div>
             </div>
             {% endfor %}
             {% if not err and not msg and not errored %}<p class="muted log-empty">No errors or messages yet.</p>{% endif %}
@@ -280,11 +306,6 @@
         <p class="edit-note">Everything renders at approval from the preserved original (nothing is baked in until then, and re-editing later starts from the original again). Final loudness normalization always runs last.</p>
       </div>
       {% endif %}
-      <div class="form-row review-actions">
-        <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
-        <input type="text" name="note" placeholder="Reject reason (shown to the submitter)" maxlength="200" title="If you reject, this reason is shown to the submitter as a popup on their next visit (Twitch sign-in required for the popup)">
-        <button class="btn danger" name="action" value="reject" type="submit">Reject</button>
-      </div>
     </form>
     {% if errored and modules.module_review %}
     {% for e in errored %}
@@ -292,6 +313,9 @@
       {% if e._has_backup %}<form id="promote-form-{{ e.id }}" method="post" action="/admin/promote-backup" class="hidden-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="submission_id" value="{{ e.id }}"></form>{% endif %}
     {% endfor %}
     {% endif %}
+    {% for h in history %}
+      <form id="hist-return-{{ h.id }}" method="post" action="/admin/return-to-queue" class="hidden-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="submission_id" value="{{ h.id }}"><input type="hidden" name="next" value="/admin"></form>
+    {% endfor %}
   </div>
   {% endfor %}
 </div>

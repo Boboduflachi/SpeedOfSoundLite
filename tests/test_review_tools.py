@@ -148,6 +148,11 @@ def test_review_page_pager_and_tools_markup(data_dir):
     assert "data-preset-reset" in page  # thin Reset button beside the dropdown
     assert "data-zoom-in" in page and "data-zoom-out" in page
     assert page.count("tool-group bottom-card") >= 3  # compact bottom row: fades/trim/errors
+    assert 'class="info-card"' in page  # info card carries trigger + approve/reject
+    assert 'class="tool-group history-box"' in page  # recently-processed panel
+    assert 'class="tool-group log-box"' in page
+    assert 'class="info-actions"' in page
+    assert "Recently processed" in page
     assert 'id="cmd-' in page  # trigger word sits compactly in the EQ panel
     assert "trigger-ctl" in page
     assert 'type="number" id="trimstart' not in page
@@ -225,9 +230,9 @@ def test_return_to_queue_route_from_all_submissions(data_dir):
 
 
 def test_errors_box_in_top_split_with_standalone_fallback(data_dir):
-    """Processing errors live in the errors box at the top-right of
-    the review card while one is on screen, and fall back to a compact
-    standalone card when the queue is empty."""
+    """Processing errors live in the panel log box (with their
+    retry/promote actions) while a sound is on screen, and fall back
+    to a compact standalone card when the queue is empty."""
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -241,7 +246,8 @@ def test_errors_box_in_top_split_with_standalone_fallback(data_dir):
     with TestClient(app, follow_redirects=False) as client:
         _admin_login(client)
         page = client.get("/admin").text
-        assert "errors-box cell-errors" in page
+        assert 'class="tool-group log-box"' in page
+        assert "error-item" in page
         assert 'id="retry-form-' in page  # rack buttons link to hidden forms
         assert "errors-card" not in page  # no duplicate standalone card
         assert "brokensound" in page
@@ -249,7 +255,7 @@ def test_errors_box_in_top_split_with_standalone_fallback(data_dir):
         review(pending_row["id"], "approve", "", "admin")
         page2 = client.get("/admin").text
         assert "errors-card" in page2
-        assert "errors-box" not in page2
+        assert "log-box" not in page2
 
 
 def test_queue_counts_live_in_sidebar(data_dir):
@@ -268,3 +274,26 @@ def test_queue_counts_live_in_sidebar(data_dir):
         assert '<section class="stats"' not in page  # dashboard row removed
         settings = client.get("/admin/settings").text
         assert "side-stats-grid" in settings  # permanent across admin pages
+
+
+
+def test_recent_processed_orders_newest_first(data_dir):
+    """History panel data: last 10 processed, newest first, with
+    rejection notes; pending rows are excluded."""
+    from app import processing
+    from app.database import get_conn
+
+    rows = {n: _sync_row(n, submitter=u) for n, u in
+            [("one", "amy"), ("two", "bob"), ("three", "cat"), ("four", "dan")]}
+    with get_conn() as conn:
+        conn.execute("UPDATE submissions SET status = 'approved', "
+                     "reviewed_at = '2026-01-01T00:00:00' WHERE id = ?", (rows["one"]["id"],))
+        conn.execute("UPDATE submissions SET status = 'rejected', review_note = 'too loud', "
+                     "reviewed_at = '2026-01-02T00:00:00' WHERE id = ?", (rows["two"]["id"],))
+        conn.execute("UPDATE submissions SET status = 'error', error = 'boom', "
+                     "reviewed_at = '2026-01-03T00:00:00' WHERE id = ?", (rows["three"]["id"],))
+        conn.commit()
+    hist = processing.recent_processed()
+    assert [h["name"] for h in hist] == ["three", "two", "one"]
+    assert hist[1]["review_note"] == "too loud"
+    assert hist[1]["status"] == "rejected"

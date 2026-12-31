@@ -1039,6 +1039,7 @@ def admin_dashboard(request: Request, session=Depends(get_admin_session)):
         pending=processing.get_submissions(status="pending"),
         processing_rows=processing.get_submissions(status="processing"),
         errored=_annotate(processing.get_submissions(status="error")),
+        history=processing.recent_processed(),
         recent=_annotate(processing.get_submissions()),
         stats=processing.stats(),
         settings=settings,
@@ -1103,7 +1104,7 @@ def admin_delete(request: Request, submission_id: int = Form(...), csrf: str = F
 
 
 @app.post("/admin/return-to-queue")
-def admin_return_to_queue(request: Request, submission_id: int = Form(...), csrf: str = Form(...)):
+def admin_return_to_queue(request: Request, submission_id: int = Form(...), csrf: str = Form(...), next_url: str = Form("", alias="next")):
     """Send an approved sound back to the review queue (All submissions page).
     Recording sync (spreadsheet + bot index) runs inside return_to_pending."""
     session, redirect = require_admin(request)
@@ -1113,11 +1114,12 @@ def admin_return_to_queue(request: Request, submission_id: int = Form(...), csrf
         return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
     if not auth.csrf_valid(session, csrf):
         return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
+    target = next_url if next_url in ("/admin", "/admin/submissions") else "/admin/submissions"
     try:
         row = processing.return_to_pending(submission_id, get_all())
     except ValueError as exc:
-        return RedirectResponse(url=f"/admin/submissions?err={_quote(str(exc))}", status_code=303)
-    return RedirectResponse(url="/admin/submissions?msg=" + _quote(f"'{row['name']}' sent back to the review queue."), status_code=303)
+        return RedirectResponse(url=f"{target}?err={_quote(str(exc))}", status_code=303)
+    return RedirectResponse(url=target + "?msg=" + _quote(f"'{row['name']}' sent back to the review queue."), status_code=303)
 
 
 @app.post("/admin/promote-backup")
