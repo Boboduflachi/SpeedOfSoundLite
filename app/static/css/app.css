@@ -667,7 +667,7 @@ input[type="range"] { accent-color: var(--primary); }
 .vumeter-peak { position: absolute; left: 0; right: 0; bottom: 0%; height: 2px; background: #fff; }
 .eq-band { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 36px; }
 .eq-val { text-align: center; font-size: 0.62rem; min-height: 0.8rem; }
-.eq-slider-wrap { height: 60px; width: 22px; display: flex; align-items: center; justify-content: center; }
+.eq-slider-wrap { height: 60px; width: 22px; display: flex; align-items: center; justify-content: center; touch-action: none; }
 .eq-vertical { width: 56px; flex: none; margin: 0; transform: rotate(-90deg); accent-color: var(--primary); }
 .eq-band label { font-family: var(--mono); font-size: 0.62rem; color: var(--muted); text-align: center; line-height: 1.15; white-space: nowrap; }
 .loop-toggle { font-size: 0.8rem; white-space: nowrap; }
@@ -739,6 +739,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 }
 .edit-tools-head {
   grid-column: 1 / -1;
+  grid-row: 1;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -749,7 +750,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .edit-tools-head .preset-select { margin-left: 8px; }
 .edit-tools-head .wave-readout { margin-left: 6px; font-size: 0.7rem; }
 .edit-tools .edit-note { grid-column: 1 / -1; }
-.log-box { display: flex; flex-direction: column; min-width: 0; }
+.log-box { display: flex; flex-direction: column; min-width: 0; grid-column: 2; grid-row: 2; align-self: stretch; min-height: 160px; }
 .log-list {
   flex: 1; min-height: 0; overflow-y: auto;
   display: flex; flex-direction: column; gap: 6px;
@@ -800,6 +801,8 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   grid-template-columns: repeat(3, 1fr);
   gap: 5px;
   margin-top: 4px;
+  grid-column: 1;
+  grid-row: 2;
 }
 .tool-group {
   border: 1px solid var(--border);
@@ -964,6 +967,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 @media (max-width: 680px) {
   .tool-groups { grid-template-columns: 1fr; width: 100%; }
   .edit-tools { grid-template-columns: 1fr; }
+  .log-box, .tool-groups { grid-column: 1; grid-row: auto; }
 }
 
 /* ------------------------------------------------------------------ */

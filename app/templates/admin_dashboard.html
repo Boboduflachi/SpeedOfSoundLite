@@ -1191,6 +1191,42 @@
         }
       });
     }
+    // Vertical EQ sliders are rotated horizontal range inputs; some
+    // browsers map drags by horizontal position, snapping the value to
+    // 0 / min / max. Drive them from pointer Y instead.
+    card.querySelectorAll(".eq-vertical").forEach(function (input) {
+      var wrap = input.closest(".eq-slider-wrap");
+      if (!wrap) return;
+      var dragging = false;
+      function setFromY(clientY) {
+        var r = wrap.getBoundingClientRect();
+        if (!r.height) return;
+        var frac = Math.max(0, Math.min(1, (clientY - r.top) / r.height));
+        var lo = parseFloat(input.min), hi = parseFloat(input.max), st = parseFloat(input.step) || 1;
+        var v = Math.round((hi - frac * (hi - lo)) / st) * st;
+        v = Math.max(lo, Math.min(hi, v));
+        if (parseFloat(input.value) !== v) {
+          input.value = v;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
+      wrap.addEventListener("pointerdown", function (e) {
+        e.preventDefault();
+        dragging = true;
+        try { wrap.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+        input.focus();
+        setFromY(e.clientY);
+      });
+      wrap.addEventListener("pointermove", function (e) { if (dragging) setFromY(e.clientY); });
+      ["pointerup", "pointercancel"].forEach(function (ev) {
+        wrap.addEventListener(ev, function () {
+          if (dragging) {
+            dragging = false;
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        });
+      });
+    });
     refreshReadouts();
     applyEditPreview();
     layoutWave();
