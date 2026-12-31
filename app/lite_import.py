@@ -69,7 +69,8 @@ _ALIASES = {
     "command": {"command", "trigger", "triggerword", "botcommand"},
     "original_name": {"originalfilename", "originalfile"},
     "submitter": {"submitter", "submittername", "username", "user", "twitch",
-                  "twitchusername", "twitchname", "author", "submittedby", "viewer"},
+                  "twitchusername", "twitchname", "twitchuser", "author",
+                  "submittedby", "viewer"},
     "description": {"description", "desc", "details", "notes", "note",
                     "comment", "comments"},
     "visibility": {"visibility", "visible", "access", "publicprivate"},
@@ -733,15 +734,29 @@ def _ensure_sample_files() -> str:
 
 
 def create_sample_import() -> int:
-    """Create a practice import whose files live in data/lite-sample/."""
+    """Create a practice import whose files live in data/lite-sample/.
+
+    The layout is pre-saved confirmed with the backup rule OFF: the
+    demo submitters (fan1..fan7) quickly gain APPROVED primaries while
+    testing, and under the one-primary rule every re-fetched demo
+    sound would then be held as a backup forever — never reaching the
+    review queue. Practice sounds must always land as pending."""
     directory = _ensure_sample_files()
     headers, rows = _sample_spec()
     import_id = create_import("sample-submissions.csv", "csv", headers, rows)
-    with get_conn() as conn:
-        conn.execute(
-            "UPDATE lite_imports SET source_base_path = ? WHERE id = ?",
-            (directory, import_id),
-        )
+    suggested = suggest_mapping(headers)
+    save_layout(
+        import_id,
+        {
+            "columns": [
+                {"header": h, "label": h, "field": suggested.get(h, ""), "include": True}
+                for h in headers
+            ],
+            "append_fields": list(APPEND_FIELDS),
+            "backup_rule": "off",
+        },
+        source_base_path=directory,
+    )
     return import_id
 
 

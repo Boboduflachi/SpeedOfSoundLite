@@ -406,3 +406,26 @@ def test_five_band_eq_clean_form_and_chain():
     assert any("equalizer=frequency=12000" in c for c in chain)
     # Legacy 3-band fields still render (saved presets from before).
     assert any("lowshelf=frequency=100" in c for c in build_edit_chain({"eq_low": 2}))
+
+
+def test_sample_import_bypasses_backup_rule(data_dir):
+    """Regression: after demo sounds are approved, re-fetching the
+    practice pack must still reach the review queue — the sample
+    import's pre-saved layout forces the backup rule off, so an
+    approved fan1 primary cannot hold new demo sounds as backups."""
+    from app import lite_import
+    from app.processing import get_submissions, process_submission, review
+    from conftest import tone_bytes
+
+    old = process_submission(name="sample1-old", submitter="fan1", description="d",
+                             visibility="public", filename="old.wav",
+                             data=tone_bytes(seconds=1), background=False)
+    review(old["id"], "approve", "", "admin")
+
+    import_id = lite_import.create_sample_import()
+    summary = lite_import.fetch_next_batch(import_id, 5)
+    assert summary["ready"] == 5
+    fans = [r for r in get_submissions(status="pending")
+            if r["submitter"].startswith("fan")]
+    assert len(fans) == 5
+    assert all(not r["is_backup"] for r in fans)
