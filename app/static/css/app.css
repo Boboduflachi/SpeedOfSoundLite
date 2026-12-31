@@ -921,7 +921,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
-  margin-top: 180px;
+  margin-top: 355px;
   align-items: stretch;
   width: 50%;
 }
