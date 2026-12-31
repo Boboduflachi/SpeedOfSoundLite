@@ -114,11 +114,7 @@
 </div>
 {% endif %}
 
-{% if admin_area %}
-<footer class="footer admin-foot">
-  <p>Admin</p>
-</footer>
-{% else %}
+{% if not admin_area %}
 <footer class="footer">
   <p>SpeedOfSound</p>
   <nav aria-label="Footer">
