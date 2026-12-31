@@ -301,8 +301,8 @@ def test_recent_processed_orders_newest_first(data_dir):
 
 def test_waveform_beside_spectrum_not_in_panel(data_dir):
     """Regression: the waveform renders in the top-split beside the
-    spectrum; the recently-processed panel sits in the edit panel
-    over the log box. Neither may drift into the other's home."""
+    spectrum; the recently-processed panel sits beside the info card
+    in the upper right, NOT inside the effects panel by the log."""
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -313,5 +313,7 @@ def test_waveform_beside_spectrum_not_in_panel(data_dir):
         page = client.get("/admin").text
     panel_at = page.index('class="edit-tools"')
     assert page.index("cell-wave") < panel_at
-    assert page.index("cell-history") > panel_at
+    assert page.index("cell-info") < page.index("cell-history") < panel_at
+    panel = page[panel_at:page.index("tool-group log-box")]
+    assert "cell-history" not in panel
     assert page.index("data-wave") < page.index("data-spectrum")

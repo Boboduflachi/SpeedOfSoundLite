@@ -114,6 +114,26 @@
         {% endif %}
       </div>
 
+      <div class="cell-history">
+        <div class="tool-group history-box">
+          <h4>Recently processed</h4>
+          <div class="history-list">
+            {% for h in history %}
+            <div class="history-item">
+              <span class="history-num">{{ loop.index }}.</span>
+              <div class="history-main">
+                <strong>{{ h.name }}</strong> <span class="muted">by {{ h.submitter }}</span>
+                <div class="history-status">{% if h.status == 'approved' %}<span class="hist-ok">Approved</span>{% elif h.status == 'rejected' %}<span class="hist-bad">Rejected</span>{% if h.review_note %} &mdash; {{ h.review_note }}{% endif %}{% else %}<span class="hist-bad">Error</span>{% if h.error %} &mdash; {{ h.error }}{% endif %}{% endif %}</div>
+              </div>
+              <button type="submit" class="btn btn-sm hist-send" form="hist-return-{{ h.id }}">Send back</button>
+            </div>
+            {% else %}
+            <p class="muted">Nothing processed yet.</p>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
       {% if s.file_url and settings.edit_tools_enabled == 'true' %}
       <div class="edit-tools">
         <div class="edit-tools-head">
@@ -256,26 +276,6 @@
           </div>
 
         </div>
-        <div class="cell-history">
-          <div class="tool-group history-box">
-            <h4>Recently processed</h4>
-            <div class="history-list">
-              {% for h in history %}
-              <div class="history-item">
-                <span class="history-num">{{ loop.index }}.</span>
-                <div class="history-main">
-                  <strong>{{ h.name }}</strong> <span class="muted">by {{ h.submitter }}</span>
-                  <div class="history-status">{% if h.status == 'approved' %}<span class="hist-ok">Approved</span>{% elif h.status == 'rejected' %}<span class="hist-bad">Rejected</span>{% if h.review_note %} &mdash; {{ h.review_note }}{% endif %}{% else %}<span class="hist-bad">Error</span>{% if h.error %} &mdash; {{ h.error }}{% endif %}{% endif %}</div>
-                </div>
-                <button type="submit" class="btn btn-sm hist-send" form="hist-return-{{ h.id }}">Send back</button>
-              </div>
-              {% else %}
-              <p class="muted">Nothing processed yet.</p>
-              {% endfor %}
-            </div>
-          </div>
-        </div>
-
         <div class="tool-group log-box">
           <h4>Log {% if errored %}<span class="count-badge">{{ errored|length }}</span>{% endif %}</h4>
           <div class="log-list">
