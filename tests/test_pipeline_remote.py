@@ -626,7 +626,8 @@ def test_review_edit_tools_render(data_dir):
 
         _admin_login(client)
         dashboard = client.get("/admin")
-        assert "Edit tools" in dashboard.text
+        assert 'data-preset-select' in dashboard.text  # presets live in the panel head bar
+        assert '<details class="edit-tools"' not in dashboard.text  # panel no longer collapses
         assert 'name="edit_trim_end"' in dashboard.text
 
         resp = client.post(

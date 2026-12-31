@@ -77,15 +77,6 @@
           <div class="wave-handle end" data-handle-end title="Drag to move the trim end"></div>
           <div class="wave-playhead" data-playhead></div>
         </div>
-        <div class="wave-actions">
-          <button type="button" class="btn btn-sm" data-trim-start-btn>&#9986; In at playhead</button>
-          <button type="button" class="btn btn-sm" data-trim-end-btn>&#9986; Out at playhead</button>
-          <button type="button" class="btn btn-sm" data-play-trim>&#9654; Play trim</button>
-          <button type="button" class="btn btn-sm" data-trim-reset>Reset</button>
-          <button type="button" class="btn btn-sm" data-zoom-in title="Zoom the waveform in (mouse-wheel over the waveform works too)">+ Zoom</button>
-          <button type="button" class="btn btn-sm" data-zoom-out title="Zoom the waveform out">− Zoom</button>
-          <span class="muted wave-readout" data-trim-readout></span>
-        </div>
       </div>
         {% endif %}
         {% if errored %}
@@ -116,8 +107,18 @@
       {% endif %}
 
       {% if s.file_url and settings.edit_tools_enabled == 'true' %}
-      <details class="edit-tools" open>
-        <summary>Edit tools — filters &amp; trigger · dynamics · 5-band EQ · fades &amp; speed · trim · noise &amp; gate <select class="preset-select" data-preset-select aria-label="Apply a preset" title="Apply a preset"><option value="">Presets…</option><option value="voice">Clean voice</option><option value="denoise">De-noise</option><option value="gate">Gate hiss</option><option value="save">Save current as preset…</option></select> <button type="button" class="btn btn-sm preset-reset" data-preset-reset title="Reset all editing tools to their defaults">Reset</button> <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></summary>
+      <div class="edit-tools">
+        <div class="edit-tools-head">
+          <div class="wave-actions">
+            <button type="button" class="btn btn-sm" data-trim-start-btn>&#9986; In at playhead</button>
+            <button type="button" class="btn btn-sm" data-trim-end-btn>&#9986; Out at playhead</button>
+            <button type="button" class="btn btn-sm" data-play-trim>&#9654; Play trim</button>
+            <button type="button" class="btn btn-sm" data-trim-reset>Reset</button>
+            <button type="button" class="btn btn-sm" data-zoom-in title="Zoom the waveform in (mouse-wheel over the waveform works too)">+ Zoom</button>
+            <button type="button" class="btn btn-sm" data-zoom-out title="Zoom the waveform out">− Zoom</button>
+            <span class="muted wave-readout" data-trim-readout></span>
+          </div>
+        <select class="preset-select" data-preset-select aria-label="Apply a preset" title="Apply a preset"><option value="">Presets…</option><option value="voice">Clean voice</option><option value="denoise">De-noise</option><option value="gate">Gate hiss</option><option value="save">Save current as preset…</option></select> <button type="button" class="btn btn-sm preset-reset" data-preset-reset title="Reset all editing tools to their defaults">Reset</button> <span class="tip" tabindex="0" data-tip="Applied at approval from the preserved original; final loudness normalization always runs last. Sliders preview live in the browser (noise reduction renders at approval only)." aria-label="About edit tools: applied at approval from the preserved original; loudness normalization runs last.">?</span></div>
 
         <div class="tool-groups">
           <div class="tool-group">
@@ -263,7 +264,7 @@
 
         </div>
         <p class="edit-note">Everything renders at approval from the preserved original (nothing is baked in until then, and re-editing later starts from the original again). Final loudness normalization always runs last.</p>
-      </details>
+      </div>
       {% endif %}
       <div class="form-row review-actions">
         <button class="btn primary" name="action" value="approve" type="submit">Approve</button>
