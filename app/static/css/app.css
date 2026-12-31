@@ -469,7 +469,7 @@ audio { width: 100%; margin: 10px 0; height: 42px; }
 .review-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 8px; }
 .review-pager .btn:disabled { opacity: .45; cursor: default; }
 .review-position { font-family: var(--mono); font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; }
-.review-stack .review-card { width: 100%; padding: 8px 12px; }
+.review-stack .review-card { width: 100%; padding: 8px 12px; margin-top: 28px; }
 .review-actions {
   background: var(--surface);
   border-top: 1px solid var(--border);
@@ -928,11 +928,12 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   box-sizing: border-box;
 }
 .spec-box .spec-canvas { border: 0; border-radius: 2px; }
-.eq-bands { display: flex; gap: 4px; }
-.eq-card .eq-band { flex: 0 0 34px; width: auto; }
+.eq-bands { display: flex; gap: 6px; }
+.eq-card .eq-band { flex: 1 1 0; width: auto; }
 .eq-card .eq-slider-wrap { height: 64px; }
 .eq-card .eq-vertical { width: 60px; }
-.eq-card .edit-note { margin: 4px 0 0; }
+.eq-card .tune-row { margin-top: 6px; }
+.eq-card .tune-scale { display: none; }
 @media (max-width: 1150px) {
   .review-top-split { grid-template-columns: 1fr 1fr; }
   .cell-wave { grid-column: 1 / span 2; grid-row: 1; }

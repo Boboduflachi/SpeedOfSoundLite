@@ -107,13 +107,6 @@
           </div>
         {% endif %}
         {% if s.file_url %}
-      <div class="tune-row cell-tune">
-        <label for="gain-{{ s.id }}">Fine-tune loudness <span class="gain-val" data-gain-val>+0.0 dB</span></label>
-        <input type="range" class="gain-slider" id="gain-{{ s.id }}" name="gain_db"
-               min="-12" max="12" step="0.5" value="0"
-               title="Preview louder/quieter now; the adjustment is baked into the file when you approve">
-        <span class="muted tune-scale"><span>-12 dB quieter</span><span>louder +12 dB</span></span>
-      </div>
         <div class="spec-box cell-spec" aria-label="Spectrum analyzer and level meter">
           <canvas class="spec-canvas" data-spectrum aria-hidden="true"></canvas>
           <div class="vumeter" aria-hidden="true"><div class="vumeter-fill" data-meter></div><div class="vumeter-peak" data-meter-peak></div></div>
@@ -193,7 +186,13 @@
               </div>
               {% endfor %}
             </div>
-            <p class="edit-note">Peaking bands, 60 Hz to 12 kHz. Applied at approval; loudness normalization runs last.</p>
+            <div class="tune-row">
+              <label for="gain-{{ s.id }}">Fine-tune <span class="gain-val" data-gain-val>+0.0 dB</span></label>
+              <input type="range" class="gain-slider" id="gain-{{ s.id }}" name="gain_db"
+                     min="-12" max="12" step="0.5" value="0"
+                     title="Preview louder/quieter now; the adjustment is baked into the file when you approve">
+              <span class="muted tune-scale"><span>-12 dB quieter</span><span>louder +12 dB</span></span>
+            </div>
           </div>
 
           <div class="tool-group bottom-card">
