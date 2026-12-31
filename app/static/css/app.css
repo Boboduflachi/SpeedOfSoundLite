@@ -466,7 +466,7 @@ audio { width: 100%; margin: 10px 0; height: 42px; }
 .review-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
 .review-card { margin-bottom: 0; display: flex; flex-direction: column; }
 .review-card .btn { flex: none; }
-.review-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 8px; }
+.review-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px; }
 .review-pager .btn:disabled { opacity: .45; cursor: default; }
 .review-position { font-family: var(--mono); font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; }
 .review-stack .review-card { width: 100%; padding: 8px 12px; margin-top: 56px; }
@@ -743,7 +743,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .edit-tools-head .preset-select { margin-left: 8px; }
 .edit-tools-head .wave-readout { margin-left: 6px; font-size: 0.7rem; }
 .edit-tools .edit-note { grid-column: 1 / -1; }
-.log-box { display: flex; flex-direction: column; min-width: 0; grid-column: 2; grid-row: 2; align-self: stretch; min-height: 160px; }
+.log-box { display: flex; flex-direction: column; min-width: 0; grid-column: 2; grid-row: 3; align-self: stretch; min-height: 160px; }
 .log-list {
   flex: 1; min-height: 0; overflow-y: auto;
   display: flex; flex-direction: column; gap: 6px;
@@ -792,10 +792,11 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .tool-groups {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: 1fr 1fr;
   gap: 5px;
   margin-top: 4px;
   grid-column: 1;
-  grid-row: 2;
+  grid-row: 2 / span 2;
 }
 .tool-group {
   border: 1px solid var(--border);
@@ -818,8 +819,9 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   grid-template-columns: 92px 1fr 48px;
   align-items: center;
   gap: 4px;
-  margin: 0;
+  margin: 8px 0 0;
 }
+.tool-group h4 + .ctl, .tool-group .edit-checks + .ctl { margin-top: 4px; }
 .ctl label {
   font-family: var(--mono);
   font-size: 0.62rem;
@@ -842,6 +844,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .trigger-ctl select { width: auto; padding: 6px 8px; font-size: 0.85rem; }
 .edit-checks.stacked { flex-direction: column; gap: 6px; }
 .tool-group h4 {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
   margin: 0 0 3px;
   font-family: var(--mono);
   font-size: 0.74rem;
@@ -849,6 +852,12 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--primary-soft);
+}
+.h4-checks {
+  margin-left: auto;
+  display: inline-flex; gap: 4px 12px; flex-wrap: wrap;
+  font-family: var(--mono); font-size: 0.75rem; font-weight: 400;
+  letter-spacing: 0; text-transform: none; color: var(--text);
 }
 .tool-group .field { margin: 0 0 7px; }
 .tool-group .field:last-child { margin-bottom: 0; }
@@ -917,15 +926,16 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
-  margin-top: 36px;
+  margin-top: 10px;
   align-items: stretch;
   width: 50%;
 }
-.cell-wave { grid-column: 1 / span 2; grid-row: 2; min-width: 0; display: flex; flex-direction: column; }
+.cell-wave { grid-column: 1 / span 2; grid-row: 3; min-width: 0; display: flex; flex-direction: column; }
 .cell-wave .wave-wrap { flex: 1 0 auto; height: auto; min-height: 64px; }
-.cell-spec { grid-column: 3; grid-row: 2; min-width: 0; }
-.cell-info { grid-column: 1 / span 2; grid-row: 1; min-width: 0; }
-.cell-history { grid-column: 3; grid-row: 1; min-width: 0; }
+.cell-spec { grid-column: 3; grid-row: 3; min-width: 0; }
+.cell-info { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+.cell-nav { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
+.cell-history { grid-column: 2; grid-row: 2; min-width: 0; }
 .info-card {
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -975,7 +985,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   border-top: 1px solid var(--border-soft);
 }
 .history-box { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
-.history-list { flex: 1; min-height: 0; max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; }
+.history-list { flex: 1; min-height: 0; max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; }
 .history-item { display: flex; gap: 8px; align-items: flex-start; padding: 7px 0; border-top: 1px solid var(--border-soft); }
 .history-item:first-child { border-top: 0; padding-top: 2px; }
 .history-num { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); min-width: 20px; text-align: right; padding-top: 1px; }
@@ -1004,14 +1014,14 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .eq-card .tune-scale { display: none; }
 @media (max-width: 1150px) {
   .review-top-split { grid-template-columns: 1fr 1fr; }
-  .cell-info { grid-column: 1 / -1; grid-row: 1; }
-  .cell-history { grid-column: 1; grid-row: 2; }
-  .cell-spec { grid-column: 2; grid-row: 2; }
-  .cell-wave { grid-column: 1 / -1; grid-row: 3; }
+  .cell-nav { grid-column: 1 / -1; grid-row: 1; }
+  .cell-info { grid-column: 1 / -1; grid-row: 2; }
+  .cell-wave { grid-column: 1; grid-row: 3; }
+  .cell-spec { grid-column: 2; grid-row: 3; }
 }
 @media (max-width: 680px) {
   .review-top-split { grid-template-columns: 1fr; width: 100%; }
-  .cell-info, .cell-history, .cell-wave, .cell-spec { grid-column: 1; grid-row: auto; }
+  .cell-nav, .cell-info, .cell-wave, .cell-spec { grid-column: 1; grid-row: auto; }
 }
 @media (max-width: 1150px) {
   .tool-groups { grid-template-columns: 1fr 1fr; }
@@ -1019,7 +1029,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 @media (max-width: 680px) {
   .tool-groups { grid-template-columns: 1fr; width: 100%; }
   .edit-tools { grid-template-columns: 1fr; }
-  .log-box, .tool-groups { grid-column: 1; grid-row: auto; }
+  .log-box, .tool-groups, .cell-history { grid-column: 1; grid-row: auto; }
 }
 
 /* ------------------------------------------------------------------ */

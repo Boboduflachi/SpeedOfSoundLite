@@ -26,11 +26,6 @@
 {% if modules.module_review %}
 <h2 id="review-queue">Pending review {% if pending %}<span class="count-badge">{{ pending|length }}</span>{% endif %}</h2>
 {% if pending %}
-<div class="review-pager">
-      <button type="button" class="btn" id="review-prev" aria-label="Previous submission">&larr; Previous</button>
-      <span class="review-position muted" id="review-position" role="status"></span>
-      <button type="button" class="btn" id="review-next" aria-label="Next submission">Next &rarr;</button>
-    </div>
     <div class="review-stack">
   {% for s in pending %}
   <div class="card review-card"{% if not loop.first %} style="display:none;"{% endif %}>
@@ -46,6 +41,11 @@
       <input type="hidden" id="trimend-{{ s.id }}" name="edit_trim_end" value="">
       {% endif %}
       <div class="review-top-split">
+        <div class="review-pager cell-nav">
+          <button type="button" class="btn review-prev-btn" aria-label="Previous submission">&larr; Previous</button>
+          <span class="review-position muted" role="status"></span>
+          <button type="button" class="btn review-next-btn" aria-label="Next submission">Next &rarr;</button>
+        </div>
         <div class="cell-info">
           <div class="info-card">
             <div class="info-head">
@@ -96,36 +96,6 @@
             {% endif %}
           </div>
         </div>
-        <div class="cell-history">
-          <div class="tool-group history-box">
-            <h4>Recently processed</h4>
-            <div class="history-list">
-              {% for h in history %}
-              <div class="history-item">
-                <span class="history-num">{{ loop.index }}.</span>
-                <div class="history-main">
-                  <strong>{{ h.name }}</strong> <span class="muted">by {{ h.submitter }}</span>
-                  <div class="history-status">{% if h.status == 'approved' %}<span class="hist-ok">Approved</span>{% elif h.status == 'rejected' %}<span class="hist-bad">Rejected</span>{% if h.review_note %} &mdash; {{ h.review_note }}{% endif %}{% else %}<span class="hist-bad">Error</span>{% if h.error %} &mdash; {{ h.error }}{% endif %}{% endif %}</div>
-                </div>
-                <button type="submit" class="btn btn-sm hist-send" form="hist-return-{{ h.id }}">Send back</button>
-              </div>
-              {% else %}
-              <p class="muted">Nothing processed yet.</p>
-              {% endfor %}
-            </div>
-          </div>
-        </div>
-        {% if s.file_url and settings.edit_tools_enabled == 'true' %}
-      <div class="wave-block cell-wave">
-        <div class="wave-wrap" data-wave-wrap>
-          <canvas class="wave-canvas" data-wave aria-label="Waveform: click to seek, drag the handles to trim"></canvas>
-          <div class="wave-handle" data-handle-start title="Drag to move the trim start"></div>
-          <div class="wave-handle end" data-handle-end title="Drag to move the trim end"></div>
-          <div class="wave-playhead" data-playhead></div>
-        </div>
-      </div>
-        {% endif %}
-
         {% if s.file_url %}
         <div class="spec-box cell-spec" aria-label="Spectrum analyzer and level meter">
           <canvas class="spec-canvas" data-spectrum aria-hidden="true"></canvas>
@@ -165,11 +135,7 @@
           </div>
 
           <div class="tool-group">
-            <h4>Dynamics</h4>
-            <div class="edit-checks">
-              <label class="radio-inline"><input type="checkbox" name="edit_comp_enabled" data-edit-preview> Compression</label>
-              <label class="radio-inline"><input type="checkbox" name="edit_limiter_enabled" data-edit-preview> Limiter</label>
-            </div>
+            <h4>Dynamics <span class="h4-checks"><label class="radio-inline"><input type="checkbox" name="edit_comp_enabled" data-edit-preview> Compression</label><label class="radio-inline"><input type="checkbox" name="edit_limiter_enabled" data-edit-preview> Limiter</label></span></h4>
             <div class="ctl">
               <label for="compthr-{{ s.id }}">Threshold</label>
               <input type="range" id="compthr-{{ s.id }}" name="edit_comp_threshold" min="-60" max="0" step="1" value="-18" data-edit-preview data-signed="1" data-unit=" dB" title="Sounds louder than this get pushed down (compression on)">
@@ -246,11 +212,7 @@
 
 
           <div class="tool-group">
-            <h4>Noise &amp; gate</h4>
-            <div class="edit-checks">
-              <label class="radio-inline"><input type="checkbox" name="edit_noise_enabled"> Noise reduction</label>
-              <label class="radio-inline"><input type="checkbox" name="edit_gate_enabled" data-edit-preview> Gate</label>
-            </div>
+            <h4>Noise &amp; gate <span class="h4-checks"><label class="radio-inline"><input type="checkbox" name="edit_noise_enabled"> Noise reduction</label><label class="radio-inline"><input type="checkbox" name="edit_gate_enabled" data-edit-preview> Gate</label></span></h4>
             <div class="ctl">
               <label for="noiseamt-{{ s.id }}">Reduction</label>
               <input type="range" id="noiseamt-{{ s.id }}" name="edit_noise_nr" min="0" max="97" step="1" value="12" title="FFT noise reduction (renders at approval; 10–30 for faint hiss)">
@@ -284,6 +246,36 @@
           </div>
 
         </div>
+        <div class="cell-history">
+          <div class="tool-group history-box">
+            <h4>Recently processed</h4>
+            <div class="history-list">
+              {% for h in history %}
+              <div class="history-item">
+                <span class="history-num">{{ loop.index }}.</span>
+                <div class="history-main">
+                  <strong>{{ h.name }}</strong> <span class="muted">by {{ h.submitter }}</span>
+                  <div class="history-status">{% if h.status == 'approved' %}<span class="hist-ok">Approved</span>{% elif h.status == 'rejected' %}<span class="hist-bad">Rejected</span>{% if h.review_note %} &mdash; {{ h.review_note }}{% endif %}{% else %}<span class="hist-bad">Error</span>{% if h.error %} &mdash; {{ h.error }}{% endif %}{% endif %}</div>
+                </div>
+                <button type="submit" class="btn btn-sm hist-send" form="hist-return-{{ h.id }}">Send back</button>
+              </div>
+              {% else %}
+              <p class="muted">Nothing processed yet.</p>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+        {% if s.file_url and settings.edit_tools_enabled == 'true' %}
+      <div class="wave-block cell-wave">
+        <div class="wave-wrap" data-wave-wrap>
+          <canvas class="wave-canvas" data-wave aria-label="Waveform: click to seek, drag the handles to trim"></canvas>
+          <div class="wave-handle" data-handle-start title="Drag to move the trim start"></div>
+          <div class="wave-handle end" data-handle-end title="Drag to move the trim end"></div>
+          <div class="wave-playhead" data-playhead></div>
+        </div>
+      </div>
+        {% endif %}
+
         <div class="tool-group log-box">
           <h4>Log {% if errored %}<span class="count-badge">{{ errored|length }}</span>{% endif %}</h4>
           <div class="log-list">
@@ -1261,9 +1253,9 @@
 (function () {
   var cards = Array.prototype.slice.call(document.querySelectorAll(".review-stack .review-card"));
   if (!cards.length) return;
-  var prev = document.getElementById("review-prev");
-  var next = document.getElementById("review-next");
-  var pos = document.getElementById("review-position");
+  var prevs = document.querySelectorAll(".review-prev-btn");
+  var nexts = document.querySelectorAll(".review-next-btn");
+  var poss = document.querySelectorAll(".review-position");
   var idx = 0;
   function show(n) {
     idx = Math.max(0, Math.min(cards.length - 1, n));
@@ -1274,13 +1266,13 @@
         if (a && !a.paused) a.pause();
       }
     });
-    if (pos) pos.textContent = "Submission " + (idx + 1) + " of " + cards.length;
-    if (prev) prev.disabled = idx === 0;
-    if (next) next.disabled = idx === cards.length - 1;
+    poss.forEach(function (p) { p.textContent = "Submission " + (idx + 1) + " of " + cards.length; });
+    prevs.forEach(function (b) { b.disabled = idx === 0; });
+    nexts.forEach(function (b) { b.disabled = idx === cards.length - 1; });
     cards[idx].dispatchEvent(new Event("review:shown"));
   }
-  if (prev) prev.addEventListener("click", function () { show(idx - 1); });
-  if (next) next.addEventListener("click", function () { show(idx + 1); });
+  prevs.forEach(function (b) { b.addEventListener("click", function () { show(idx - 1); }); });
+  nexts.forEach(function (b) { b.addEventListener("click", function () { show(idx + 1); }); });
   show(0);
 })();
 </script>

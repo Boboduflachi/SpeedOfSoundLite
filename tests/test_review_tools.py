@@ -123,9 +123,9 @@ def test_review_page_pager_and_tools_markup(data_dir):
         _admin_login(client)
         page = client.get("/admin").text
     # Pager controls for one-card-at-a-time navigation.
-    assert 'id="review-prev"' in page
-    assert 'id="review-next"' in page
-    assert 'id="review-position"' in page
+    assert 'review-prev-btn' in page
+    assert 'review-next-btn' in page
+    assert 'class="review-position' in page
     # Only the first card starts visible; the rest render hidden in the stack.
     assert 'review-card" style="display:none;"' in page
     # Transport cluster: play toggle, spectrum analyzer, vertical meter.
