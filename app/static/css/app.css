@@ -786,6 +786,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   grid-template-columns: repeat(3, 1fr);
   gap: 5px;
   margin-top: 4px;
+  width: 50%;
 }
 .tool-group {
   border: 1px solid var(--border);
@@ -805,7 +806,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .tool-group.wide { grid-column: 1 / -1; }
 .ctl {
   display: grid;
-  grid-template-columns: 92px 1fr 54px;
+  grid-template-columns: 92px 1fr 48px;
   align-items: center;
   gap: 4px;
   margin: 0;
@@ -909,10 +910,11 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   gap: 6px;
   margin-top: 8px;
   align-items: stretch;
+  width: 50%;
 }
 .cell-wave { grid-column: 1 / span 2; grid-row: 1 / span 2; min-width: 0; display: flex; flex-direction: column; }
 .cell-wave .wave-wrap { flex: 1 0 auto; height: auto; min-height: 64px; }
-.cell-tune { grid-column: 1 / span 2; grid-row: 3; min-width: 0; }
+.cell-tune { grid-column: 1; grid-row: 3; min-width: 0; }
 .cell-errors { grid-column: 3; grid-row: 1 / span 2; }
 .cell-spec { grid-column: 3; grid-row: 3; min-width: 0; }
 .spec-box {
@@ -926,8 +928,8 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   box-sizing: border-box;
 }
 .spec-box .spec-canvas { border: 0; border-radius: 2px; }
-.eq-bands { display: flex; gap: 6px; }
-.eq-card .eq-band { flex: 0 0 52px; width: auto; }
+.eq-bands { display: flex; gap: 4px; }
+.eq-card .eq-band { flex: 0 0 34px; width: auto; }
 .eq-card .eq-slider-wrap { height: 64px; }
 .eq-card .eq-vertical { width: 60px; }
 .eq-card .edit-note { margin: 4px 0 0; }
@@ -939,14 +941,14 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   .cell-tune { grid-column: 1 / span 2; grid-row: 3; }
 }
 @media (max-width: 680px) {
-  .review-top-split { grid-template-columns: 1fr; }
+  .review-top-split { grid-template-columns: 1fr; width: 100%; }
   .cell-wave, .cell-tune, .cell-errors, .cell-spec { grid-column: 1; grid-row: auto; }
 }
 @media (max-width: 1150px) {
   .tool-groups { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 680px) {
-  .tool-groups { grid-template-columns: 1fr; }
+  .tool-groups { grid-template-columns: 1fr; width: 100%; }
 }
 
 /* ------------------------------------------------------------------ */
