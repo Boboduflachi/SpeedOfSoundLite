@@ -429,3 +429,30 @@ def test_sample_import_bypasses_backup_rule(data_dir):
             if r["submitter"].startswith("fan")]
     assert len(fans) == 5
     assert all(not r["is_backup"] for r in fans)
+
+
+def test_faq_lite_guide_sections_and_tutorial_links(data_dir):
+    """The FAQ carries the full Lite guide with the anchors the
+    tutorial modal, confirm page and Lite page deeplink into."""
+    from fastapi.testclient import TestClient
+
+    from app import lite_import
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as client:
+        _admin_login(client)
+        faq = client.get("/faq").text
+        for anchor in ("lite-overview", "lite-importing", "lite-backup-rule",
+                       "lite-fetching", "lite-review", "lite-db-download",
+                       "lite-realtime-sheet", "lite-upload-back",
+                       "lite-customize", "lite-troubleshooting"):
+            assert f'id="{anchor}"' in faq, anchor
+            assert f'href="#{anchor}"' in faq, anchor
+        dash = client.get("/admin").text  # tutorial modal lives in base.html
+        assert "/faq#lite-review" in dash
+        assert "/faq#lite-backup-rule" in dash
+        assert "/faq#lite-db-download" in dash
+        assert "/faq#lite" in client.get("/admin/lite").text
+        import_id = lite_import.create_sample_import()
+        confirm = client.get(f"/admin/lite/{import_id}/confirm").text
+        assert "/faq#lite-backup-rule" in confirm

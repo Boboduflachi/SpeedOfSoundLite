@@ -135,13 +135,13 @@
   <h2 id="tutorial-title">Welcome — quick tour</h2>
   <p class="muted">Here's the whole job in five steps. You only see this once.</p>
   <ol class="tutorial-steps">
-    <li><strong>Feed in the DB file.</strong> Admin → <a href="/admin/lite">Lite import</a>: upload the database/spreadsheet the other site made from its submissions.</li>
-    <li><strong>Check the layout.</strong> Lite reads the file and asks you to confirm which column is which. Nothing downloads until you confirm.</li>
-    <li><strong>Review 5 at a time.</strong> Sounds are pulled in batches of five into the review queue, where you play, edit, approve or reject them as usual. When a batch runs out, the review page itself offers <strong>Fetch next 5 sounds</strong> — no hunting around.</li>
-    <li><strong>Finals upload back.</strong> Approved sounds are sent to the destination you set under Lite import → Upload-back (or stay in this app's storage).</li>
-    <li><strong>Download the finished DB.</strong> One DB file keeps updating as you work — grab it anytime from Lite import or Download DB &amp; Files. The Real-Time Recording Sheet is this app's own live log; it's <em>not</em> the file you import.</li>
+    <li><strong>Feed in the DB file.</strong> Admin → <a href="/admin/lite">Lite import</a>: upload the database/spreadsheet the other site made from its submissions (CSV, TSV, XLSX, JSON, SQLite or ZIP). No file handy? <strong>Create sample test import</strong> generates seven practice sounds to learn on. <a href="/faq#lite-importing">Importing &amp; layout options</a></li>
+    <li><strong>Check the layout.</strong> Lite reads the file and asks you to confirm which column is which, which columns your exported DB should include, and the <strong>backup rule</strong> for this import (whether a viewer's later sounds wait behind their first). Nothing downloads until you confirm. <a href="/faq#lite-backup-rule">How the backup rule works</a></li>
+    <li><strong>Review 5 at a time.</strong> Sounds are pulled in batches of five into the review queue, where you play, trim, EQ and approve or reject them as usual. When a batch runs out, the review page itself offers <strong>Fetch next 5 sounds</strong> — no hunting around. <a href="/faq#lite-review">Reviewing &amp; editing, step by step</a></li>
+    <li><strong>Finals upload back.</strong> Approved sounds are sent to the destination you set under Lite import → Upload-back (or stay in this app's storage). <a href="/faq#lite-upload-back">Upload-back explained</a></li>
+    <li><strong>Download the finished DB.</strong> One DB file keeps updating as you work — grab it anytime from Lite import or Download DB &amp; Files, in CSV/XLSX/JSON/TSV with exactly the columns you chose. The Real-Time Recording Sheet is this app's own live log; it's <em>not</em> the file you import. <a href="/faq#lite-db-download">Configuring your DB download</a> · <a href="/faq#lite-realtime-sheet">Real-Time Sheet vs the DB</a></li>
   </ol>
-  <p class="muted">Stuck later? The <strong>Tutorial</strong> button at the bottom of the sidebar brings this back.</p>
+  <p class="muted">Stuck later? The <strong>Tutorial</strong> button at the bottom of the sidebar brings this back — and the <a href="/faq#lite">full Lite guide</a> is always one click away.</p>
   <div class="notice-actions tutorial-actions">
     <button type="button" class="btn" id="tutorial-later-btn">Remind me later</button>
     <form method="post" action="/admin/tutorial/dismiss" class="inline">
