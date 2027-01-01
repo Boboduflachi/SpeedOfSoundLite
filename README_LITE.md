@@ -1,9 +1,9 @@
-# SpeedySoundLite
+# SpeedOfSoundLite
 
 **A review desk for sounds that were already collected somewhere else.**
 
 Your site took the submissions and produced a database file (usually a
-spreadsheet) plus the sound files somewhere. SpeedySoundLite takes that
+spreadsheet) plus the sound files somewhere. SpeedOfSoundLite takes that
 DB file, pulls the sounds in batches of five into a review queue, and
 runs them through the full review desk — play, trim, EQ, dynamics,
 noise/gate, approve/reject — then hands you back **one updated DB file**

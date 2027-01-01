@@ -29,7 +29,7 @@ the trial ends.
 ```bash
 sudo apt-get update && sudo apt-get install -y git docker.io curl
 sudo systemctl enable --now docker
-git clone https://github.com/Boboduflachi/SpeedySoundLite.git ~/soundtst
+git clone https://github.com/Boboduflachi/SpeedOfSoundLite.git ~/soundtst
 cd ~/soundtst && ./deploy/setup-vm.sh
 ```
 
@@ -41,8 +41,8 @@ few minutes: Python + ffmpeg), start the app, and print your URL:
 If the repo is private, clone with a read-only token instead:
 
 ```bash
-git clone "https://oauth2:<TOKEN>@github.com/Boboduflachi/SpeedySoundLite.git" ~/soundtst
-git -C ~/soundtst remote set-url origin https://github.com/Boboduflachi/SpeedySoundLite.git
+git clone "https://oauth2:<TOKEN>@github.com/Boboduflachi/SpeedOfSoundLite.git" ~/soundtst
+git -C ~/soundtst remote set-url origin https://github.com/Boboduflachi/SpeedOfSoundLite.git
 ```
 
 ## 3. Verify (2 minutes)
