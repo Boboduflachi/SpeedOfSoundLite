@@ -7,8 +7,8 @@
 # Env overrides: REPO_URL, BRANCH, APP_DIR, PORT, SOUNDTST_ADMIN_PASSWORD, GIT_TOKEN
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/Boboduflachi/soundtst.git}"
-BRANCH="${BRANCH:-arena/faafc672-soundtst}"
+REPO_URL="${REPO_URL:-https://github.com/Boboduflachi/SpeedySoundLite.git}"
+BRANCH="${BRANCH:-main}"
 APP_DIR="${APP_DIR:-$HOME/soundtst}"
 CONTAINER="${CONTAINER:-soundtst}"
 IMAGE="${IMAGE:-soundtst:latest}"
@@ -43,7 +43,7 @@ else
   echo "==> Cloning $REPO_URL (branch $BRANCH) into $APP_DIR"
   CLONE_URL="$REPO_URL"
   if [ -n "${GIT_TOKEN:-}" ]; then
-    CLONE_URL="https://oauth2:${GIT_TOKEN}@github.com/Boboduflachi/soundtst.git"
+    CLONE_URL="https://oauth2:${GIT_TOKEN}@github.com/Boboduflachi/SpeedySoundLite.git"
   fi
   git clone -b "$BRANCH" --single-branch "$CLONE_URL" "$APP_DIR"
   if [ -n "${GIT_TOKEN:-}" ]; then
