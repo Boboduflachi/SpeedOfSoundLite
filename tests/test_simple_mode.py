@@ -302,3 +302,90 @@ def test_simple_guide_banner_can_be_disabled_from_banner(data_dir):
         _login(primary)
         page = primary.get("/admin/simple")
         assert "simple-next-card" in page.text
+
+
+def test_simple_guide_banner_follows_through_step_screens(data_dir):
+    """The banner appears on the load, column-check and review screens
+    for a Simple-mode login with the guide on — including a working
+    confirm button at the top of the (long) column-check form — and
+    nowhere for an Advanced login or with the guide turned off."""
+    from fastapi.testclient import TestClient
+
+    from app import auth, lite_import
+    from app.main import app
+
+    auth.create_admin("admin", PRIMARY_PW)
+    auth.create_account("helper", HELPER_PW, ui_mode="simple")
+
+    with TestClient(app, follow_redirects=False) as extra:
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/simple"
+
+        # Load screen with nothing loaded: Step 1 banner up top.
+        page = extra.get("/admin/lite")
+        assert "simple-next-card" in page.text
+        assert "No job loaded yet. Load a DB file to get started" in page.text
+        assert 'href="#lite-import-file"' in page.text
+
+    # Practice sounds fetched -> waiting for review.
+    sample_id = lite_import.create_sample_import()
+    lite_import.fetch_next_batch(sample_id, lite_import.FETCH_BATCH)
+
+    with TestClient(app, follow_redirects=False) as extra:
+        _login(extra, "helper", HELPER_PW)
+
+        # Review screen: banner names Step 4 and jumps to the queue.
+        page = extra.get("/admin")
+        assert "simple-next-card" in page.text
+        assert "sound(s) are waiting for you" in page.text
+        assert "Go to the waiting sounds" in page.text
+        assert 'href="#review-queue"' in page.text
+        # The full editor is still there, unchanged.
+        assert "Filters" in page.text
+
+        # Load screen now points at reviewing what is waiting.
+        page = extra.get("/admin/lite")
+        assert "simple-next-card" in page.text
+        assert "Review sounds (full editor)" in page.text
+
+    # An unconfirmed upload: load screen and column-check screen.
+    detected_id = lite_import.create_import(
+        "practice-subs.csv", "csv",
+        ["Sound Title", "User", "Audio Link"],
+        [{"Sound Title": "a", "User": "fan1", "Audio Link": "x.mp3"}],
+    )
+
+    with TestClient(app, follow_redirects=False) as extra:
+        _login(extra, "helper", HELPER_PW)
+
+        page = extra.get("/admin/lite")
+        assert "simple-next-card" in page.text
+        assert "is loaded but not confirmed yet" in page.text
+        assert f'href="/admin/lite/{detected_id}/confirm"' in page.text
+
+        # Column-check screen: the confirm button lives in the top
+        # banner too (form= submits the mapping form below), so the
+        # journey does not depend on scrolling to the page bottom.
+        page = extra.get(f"/admin/lite/{detected_id}/confirm")
+        assert "simple-next-card" in page.text
+        assert "scroll to the bottom of the page" in page.text
+        assert 'form="lite-confirm-form"' in page.text
+        assert 'id="lite-confirm-form"' in page.text
+        assert "Confirm layout &amp; fetch first 5 files" in page.text
+
+        # Turning the guide off removes the banner from every screen,
+        # while the bottom confirm button remains for the page itself.
+        resp = extra.post("/admin/simple-guide", data={
+            "csrf": _csrf_from(page.text), "enabled": "0",
+        })
+        assert resp.status_code == 303
+        assert "simple-next-card" not in extra.get("/admin/lite").text
+        assert "simple-next-card" not in extra.get(f"/admin/lite/{detected_id}/confirm").text
+        assert 'id="lite-confirm-form"' in extra.get(f"/admin/lite/{detected_id}/confirm").text
+        assert "simple-next-card" not in extra.get("/admin").text
+
+    # Advanced logins never see the banner on the step screens.
+    with TestClient(app, follow_redirects=False) as primary:
+        _login(primary)
+        assert "simple-next-card" not in primary.get("/admin/lite").text
+        assert "simple-next-card" not in primary.get(f"/admin/lite/{detected_id}/confirm").text
+        assert "simple-next-card" not in primary.get("/admin").text

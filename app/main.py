@@ -1172,6 +1172,8 @@ def admin_dashboard(request: Request, session=Depends(get_admin_session)):
         settings=settings,
         submissions_open=processing.submissions_open_now(settings),
         lite_batches=lite_import.confirmed_batches_pending(),
+        simple_next=_simple_guidance(),
+        simple_banner_page="review",
         admin_view="all" if request.url.path.startswith("/admin/submissions") else "review",
         sync_errors=processing.last_sync_errors(),
     )
@@ -1332,20 +1334,16 @@ def _lite_gate(request: Request):
     return session, None
 
 
-@app.get("/admin/simple", response_class=HTMLResponse)
-def admin_simple_page(request: Request, session=Depends(get_admin_session)):
-    """Guided Simple-mode front door over the existing Lite/review flow.
+def _simple_guidance() -> dict:
+    """Job state behind the Simple-mode 'Do this next' guidance.
 
-    Nothing here replaces the Advanced dashboard: loading, fetching,
-    exporting, and the full review editor remain the existing pages and
-    endpoints. This page just puts them in order, shows progress, and
-    makes the next action obvious.
+    Shared by the Simple page itself and the banner shown on the
+    load / column-check / review screens, so every step names the
+    same next action. The next step is derived from the actual
+    state: check an unconfirmed layout, review what's already
+    waiting, fetch more only once the queue is clear, otherwise
+    download the finished DB.
     """
-    if session is None:
-        return RedirectResponse(url="/admin/login", status_code=303)
-    if not effective_modules(get_all())["module_review"]:
-        return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
-
     imports = []
     for rec in lite_import.list_imports():
         item = dict(rec)
@@ -1357,7 +1355,6 @@ def admin_simple_page(request: Request, session=Depends(get_admin_session)):
 
     detected = [item for item in imports if item.get("status") != "confirmed"]
     confirmed = [item for item in imports if item.get("status") == "confirmed"]
-    resume_import = confirmed[0] if confirmed else (imports[0] if imports else None)
     stats = processing.stats()
     pending_count = int(stats.get("pending", 0) or 0)
     error_count = int(stats.get("error", 0) or 0)
@@ -1365,9 +1362,6 @@ def admin_simple_page(request: Request, session=Depends(get_admin_session)):
     detected_import = detected[0] if detected else None
     confirmed_import = confirmed[0] if confirmed else None
 
-    # One obvious next action, derived from the actual job state:
-    # check an unconfirmed layout, review what's already waiting,
-    # fetch more only once the queue is clear, otherwise download.
     if detected_import is not None:
         next_step = 2
     elif pending_count > 0:
@@ -1382,6 +1376,45 @@ def admin_simple_page(request: Request, session=Depends(get_admin_session)):
         next_step = 2
     else:
         next_step = 1
+
+    return {
+        "imports": imports,
+        "detected_import": detected_import,
+        "confirmed_import": confirmed_import,
+        "batches": batches,
+        "next_batch": batches[0] if batches else None,
+        "next_step": next_step,
+        "pending_count": pending_count,
+        "error_count": error_count,
+        "stats": stats,
+    }
+
+
+@app.get("/admin/simple", response_class=HTMLResponse)
+def admin_simple_page(request: Request, session=Depends(get_admin_session)):
+    """Guided Simple-mode front door over the existing Lite/review flow.
+
+    Nothing here replaces the Advanced dashboard: loading, fetching,
+    exporting, and the full review editor remain the existing pages and
+    endpoints. This page just puts them in order, shows progress, and
+    makes the next action obvious.
+    """
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    if not effective_modules(get_all())["module_review"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
+
+    guidance = _simple_guidance()
+    imports = guidance["imports"]
+    confirmed = [item for item in imports if item.get("status") == "confirmed"]
+    resume_import = confirmed[0] if confirmed else (imports[0] if imports else None)
+    stats = guidance["stats"]
+    pending_count = guidance["pending_count"]
+    error_count = guidance["error_count"]
+    batches = guidance["batches"]
+    detected_import = guidance["detected_import"]
+    confirmed_import = guidance["confirmed_import"]
+    next_step = guidance["next_step"]
 
     step_states = {step: "waiting" for step in range(1, 6)}
     if imports:
@@ -1429,6 +1462,8 @@ def admin_lite_page(request: Request, session=Depends(get_admin_session)):
         request, "admin_lite.html",
         imports=lite_import.list_imports(),
         settings=get_all(),
+        simple_next=_simple_guidance(),
+        simple_banner_page="lite",
     )
 
 
@@ -1470,6 +1505,8 @@ def admin_lite_confirm_page(import_id: int, request: Request, session=Depends(ge
         field_labels={**exports.FIELD_LABELS, **dict(lite_import.IMPORT_FIELDS)},
         append_candidates=lite_import.APPEND_FIELDS,
         formats=exports.EXPORT_FORMATS,
+        simple_next=_simple_guidance(),
+        simple_banner_page="confirm",
     )
 
 
