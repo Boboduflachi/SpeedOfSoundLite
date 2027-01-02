@@ -1088,9 +1088,9 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   font-family: var(--mono); font-size: 0.72rem; color: var(--muted);
   letter-spacing: 0.04em;
 }
-.side-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; }
-.side-actions .btn { flex: 1 1 0; min-width: 0; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; padding: 6px 6px; white-space: normal; text-align: center; line-height: 1.2; }
-.side-logout-form { flex: 1 1 0; min-width: 0; display: flex; margin: 0; }
+.side-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.side-actions .btn { width: 100%; min-width: 0; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; white-space: normal; text-align: center; line-height: 1.2; }
+.side-logout-form { width: 100%; min-width: 0; display: flex; margin: 0; }
 .side-logout-form .btn { flex: 1; }
 
 /* Sidebar queue counts: permanent 2x2 block above the foot. Sharp

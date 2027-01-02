@@ -57,9 +57,6 @@
     {% endif %}
     <p class="side-title">Configure</p>
     <a class="side-link{% if path == '/admin/settings' %} active{% endif %}" href="/admin/settings"{% if path == '/admin/settings' %} aria-current="page"{% endif %}>Settings</a>
-    {% if admin_is_primary %}
-    <a class="side-link{% if path == '/admin/users' %} active{% endif %}" href="/admin/users"{% if path == '/admin/users' %} aria-current="page"{% endif %}>Logins</a>
-    {% endif %}
     {% set _sec = request.query_params.get('section', 'general') %}
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'general' %} active{% endif %}" href="/admin/settings?section=general">General &amp; branding</a>
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'audio' %} active{% endif %}" href="/admin/settings?section=audio">Audio pipeline</a>
@@ -71,6 +68,9 @@
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'remote' %} active{% endif %}" href="/admin/settings?section=remote">Remote &amp; identity</a>
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'exports' %} active{% endif %}" href="/admin/settings?section=exports">Exports / ZIP</a>
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'security' %} active{% endif %}" href="/admin/settings?section=security">Security</a>
+    {% if admin_is_primary %}
+    <a class="side-link sub{% if path == '/admin/users' %} active{% endif %}" href="/admin/users"{% if path == '/admin/users' %} aria-current="page"{% endif %}>Logins</a>
+    {% endif %}
     {% if admin_stats %}
     <section class="side-stats" aria-label="Submission counts">
       <div class="side-stats-grid">
@@ -112,7 +112,6 @@
         </form>
         {% endif %}
         <button type="button" class="btn btn-sm" id="tutorial-open-btn" title="Show the quick tutorial again">Tutorial</button>
-        <a class="btn btn-sm" href="/submit">View site</a>
         <form method="post" action="/admin/logout" class="side-logout-form" onsubmit="return confirm('Log out now?\n\nMake sure you have saved or exported anything you need first — unsaved work on this screen will be lost.');">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn btn-sm" type="submit">Log out</button>
