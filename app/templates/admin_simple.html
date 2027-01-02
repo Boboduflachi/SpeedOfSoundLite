@@ -14,6 +14,13 @@
     <p class="page-sub">Follow the five steps in order. Nothing here replaces the full workspace — when a step opens another page, that's the existing page doing its usual job.</p>
   </div>
   <div class="page-actions">
+    {% if not show_simple_guide %}
+    <form method="post" action="/admin/simple-guide" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="enabled" value="1">
+      <button class="btn" type="submit">Show “Do this next”</button>
+    </form>
+    {% endif %}
     <form method="post" action="/admin/ui-mode" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="mode" value="advanced">
@@ -26,6 +33,7 @@
   </div>
 </div>
 
+{% if show_simple_guide %}
 <section class="card simple-next-card">
   <h2 class="section-title"><span class="step-badge">{{ next_step }}</span> Do this next</h2>
   {% if next_step == 1 %}
@@ -67,7 +75,15 @@
       <a class="btn primary" href="/admin/lite/{{ confirmed_import.id }}/export">Download DB file</a>
     </div>
   {% endif %}
+  <div class="simple-step-actions">
+    <form method="post" action="/admin/simple-guide" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="enabled" value="0">
+      <button class="btn btn-sm" type="submit">Turn off “Do this next” for my login</button>
+    </form>
+  </div>
 </section>
+{% endif %}
 
 {% if resume_import %}
 <section class="card">

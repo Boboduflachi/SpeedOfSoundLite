@@ -226,6 +226,33 @@ def set_ui_mode(account_id: int, mode: str) -> None:
         )
 
 
+def simple_guide_of(row) -> bool:
+    """Whether an account shows the Simple-mode 'Do this next' banner.
+
+    Default is on — the guidance is there until the person who knows
+    the workflow turns it off for their own login.
+    """
+    if isinstance(row, int):
+        row = get_account_by_id(row)
+    value = _row_values(row).get("show_simple_guide", 1)
+    if isinstance(value, str):
+        return value.strip().lower() not in ("0", "off", "false", "no")
+    return bool(value)
+
+
+def set_simple_guide(account_id: int, enabled: bool) -> None:
+    """Save one account's 'Do this next' banner preference."""
+    with get_conn() as conn:
+        if conn.execute(
+            "SELECT 1 FROM admins WHERE id = ?", (account_id,)
+        ).fetchone() is None:
+            raise ValueError("No such account exists.")
+        conn.execute(
+            "UPDATE admins SET show_simple_guide = ? WHERE id = ?",
+            (1 if enabled else 0, account_id),
+        )
+
+
 def set_account_password(account_id: int, new_password: str) -> None:
     """Set one account's password (its own change, or a primary reset)."""
     if not password_is_strong(new_password):

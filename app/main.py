@@ -201,11 +201,16 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
                 "current_ui_mode",
                 auth.ui_mode_of(_account_row) if _account_row is not None else "advanced",
             )
+            context.setdefault(
+                "show_simple_guide",
+                auth.simple_guide_of(_account_row) if _account_row is not None else True,
+            )
         except Exception:  # noqa: BLE001 - sidebar label is decorative
             context.setdefault("current_account", None)
             context.setdefault("admin_username", "")
             context.setdefault("admin_is_primary", False)
             context.setdefault("current_ui_mode", "advanced")
+            context.setdefault("show_simple_guide", True)
         try:
             _stats = processing.stats()
             context.setdefault("admin_pending_count", _stats.get("pending", 0))
@@ -1068,6 +1073,46 @@ def admin_ui_mode(request: Request, mode: str = Form(...), csrf: str = Form(...)
     return RedirectResponse(
         url=f"{target}?msg={_quote('Switched to ' + label + ' mode.')}",
         status_code=303,
+    )
+
+
+@app.post("/admin/simple-guide")
+def admin_simple_guide(
+    request: Request,
+    enabled: str = Form("1"),
+    csrf: str = Form(...),
+):
+    """Turn this account's 'Do this next' banner on/off (own login only)."""
+    session, redirect = require_admin(request)
+    if redirect is not None:
+        return redirect
+    account = auth.get_account_by_id(session["admin_id"])
+    fallback = "/admin/simple" if auth.ui_mode_of(account) == "simple" else "/admin"
+    if not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url=f"{fallback}?err=Invalid+request.", status_code=303)
+    raw = (enabled or "").strip().lower()
+    if raw in ("1", "true", "on", "yes"):
+        value = True
+    elif raw in ("0", "false", "off", "no", ""):
+        value = False
+    else:
+        return RedirectResponse(
+            url=f"{fallback}?err={_quote('Invalid guide setting.')}",
+            status_code=303,
+        )
+    try:
+        auth.set_simple_guide(session["admin_id"], value)
+    except ValueError as exc:
+        return RedirectResponse(
+            url=f"{fallback}?err={_quote(str(exc))}", status_code=303
+        )
+    msg = (
+        "Do this next guidance turned on."
+        if value
+        else "Do this next guidance turned off for your login."
+    )
+    return RedirectResponse(
+        url=f"/admin/simple?msg={_quote(msg)}", status_code=303
     )
 
 

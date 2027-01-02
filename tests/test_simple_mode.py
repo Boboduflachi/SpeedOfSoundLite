@@ -64,6 +64,7 @@ def test_init_db_migrates_legacy_mode_columns(data_dir):
 
     # Pre-multi-login, pre-mode database shape.
     with get_conn() as conn:
+        conn.execute("ALTER TABLE admins DROP COLUMN show_simple_guide")
         conn.execute("ALTER TABLE admins DROP COLUMN ui_mode")
         conn.execute("ALTER TABLE admins DROP COLUMN role")
         conn.execute(
@@ -78,6 +79,7 @@ def test_init_db_migrates_legacy_mode_columns(data_dir):
     rows = _accounts()
     assert [r["role"] for r in rows] == ["admin", "user"]
     assert [r["ui_mode"] for r in rows] == ["advanced", "advanced"]
+    assert [r["show_simple_guide"] for r in rows] == [1, 1]
 
 
 def test_mode_switch_controls_login_landing_per_account(data_dir):
@@ -233,3 +235,70 @@ def test_simple_page_walkthrough_resume_and_fetch_stays_simple(data_dir):
         page = extra.get("/admin/simple")
         assert "has been fetched and reviewed. Download your finished DB file now" in page.text
         assert page.text.count("Do this next") >= 2
+
+
+def test_simple_guide_preference_is_per_account(data_dir):
+    from app import auth
+
+    auth.create_admin("admin", PRIMARY_PW)
+    helper_id = auth.create_account("helper", HELPER_PW, ui_mode="simple")
+
+    assert auth.simple_guide_of(auth.get_primary_admin()) is True
+    assert auth.simple_guide_of(helper_id) is True
+
+    auth.set_simple_guide(helper_id, False)
+    assert auth.simple_guide_of(helper_id) is False
+    assert auth.simple_guide_of(auth.get_primary_admin()) is True
+
+    auth.set_simple_guide(helper_id, True)
+    assert auth.simple_guide_of(helper_id) is True
+
+
+def test_simple_guide_banner_can_be_disabled_from_banner(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app import auth
+    from app.main import app
+
+    auth.create_admin("admin", PRIMARY_PW)
+    auth.create_account("helper", HELPER_PW, ui_mode="simple")
+
+    with TestClient(app, follow_redirects=False) as extra:
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/simple"
+        page = extra.get("/admin/simple")
+        assert "simple-next-card" in page.text
+        assert "Turn off “Do this next” for my login" in page.text
+
+        # Bad CSRF changes nothing.
+        resp = extra.post("/admin/simple-guide", data={
+            "csrf": "nope", "enabled": "0",
+        })
+        assert resp.status_code == 303
+        assert "err=" in resp.headers.get("location", "")
+        assert "simple-next-card" in extra.get("/admin/simple").text
+
+        # Turn it off from the banner itself.
+        page = extra.get("/admin/simple")
+        resp = extra.post("/admin/simple-guide", data={
+            "csrf": _csrf_from(page.text), "enabled": "0",
+        })
+        assert resp.status_code == 303
+        assert resp.headers.get("location", "").startswith("/admin/simple?msg=")
+
+        page = extra.get("/admin/simple")
+        assert "simple-next-card" not in page.text
+        assert "Show “Do this next”" in page.text
+
+        # And back on, from the Simple header.
+        resp = extra.post("/admin/simple-guide", data={
+            "csrf": _csrf_from(page.text), "enabled": "1",
+        })
+        assert resp.status_code == 303
+        assert "simple-next-card" in extra.get("/admin/simple").text
+
+    # The preference is this login's only: the primary still gets guidance.
+    auth.set_ui_mode(auth.get_account("admin")["id"], "simple")
+    with TestClient(app, follow_redirects=False) as primary:
+        _login(primary)
+        page = primary.get("/admin/simple")
+        assert "simple-next-card" in page.text
