@@ -253,6 +253,34 @@ def set_simple_guide(account_id: int, enabled: bool) -> None:
         )
 
 
+def practice_mode_of(row) -> bool:
+    """Whether an account is currently in practice mode.
+
+    Practice mode is per login: while on, that login works only with
+    practice-tagged sounds/imports, and practice-tagged work never
+    surfaces in any login's real-job views. Default off (real job).
+    """
+    if isinstance(row, int):
+        row = get_account_by_id(row)
+    value = _row_values(row).get("practice_mode", 0)
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "on", "true", "yes")
+    return bool(value)
+
+
+def set_practice_mode(account_id: int, enabled: bool) -> None:
+    """Save one account's practice-mode state."""
+    with get_conn() as conn:
+        if conn.execute(
+            "SELECT 1 FROM admins WHERE id = ?", (account_id,)
+        ).fetchone() is None:
+            raise ValueError("No such account exists.")
+        conn.execute(
+            "UPDATE admins SET practice_mode = ? WHERE id = ?",
+            (1 if enabled else 0, account_id),
+        )
+
+
 def set_account_password(account_id: int, new_password: str) -> None:
     """Set one account's password (its own change, or a primary reset)."""
     if not password_is_strong(new_password):

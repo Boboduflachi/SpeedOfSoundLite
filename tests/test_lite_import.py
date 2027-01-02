@@ -290,9 +290,12 @@ def test_sample_import_and_continuous_export_file(data_dir):
 
     with TestClient(app, follow_redirects=False) as client:
         _admin_login(client)
+        # The sample import is practice-tagged: view it in practice mode.
+        from app import auth as _auth
+        _auth.set_practice_mode(_auth.get_account("admin")["id"], True)
         page = client.get("/admin/lite").text
         assert "Create sample test import" in page
-        assert "Real-Time Recording Sheet" in page
+        assert "Real-Time Log" in page
         assert "Download DB &amp; Files" in page
         assert "Twitch Bot Index setup" in page or "/admin/settings?section=bots" in page
         # Logout asks first (save-your-work reminder).
@@ -436,7 +439,7 @@ def test_faq_lite_guide_sections_and_tutorial_links(data_dir):
     tutorial modal, confirm page and Lite page deeplink into."""
     from fastapi.testclient import TestClient
 
-    from app import lite_import
+    from app import auth, lite_import
     from app.main import app
 
     with TestClient(app, follow_redirects=False) as client:
@@ -454,5 +457,6 @@ def test_faq_lite_guide_sections_and_tutorial_links(data_dir):
         assert "/faq#lite-db-download" in dash
         assert "/faq#lite" in client.get("/admin/lite").text
         import_id = lite_import.create_sample_import()
+        auth.set_practice_mode(auth.get_account("admin")["id"], True)
         confirm = client.get(f"/admin/lite/{import_id}/confirm").text
         assert "/faq#lite-backup-rule" in confirm

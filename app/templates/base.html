@@ -32,12 +32,15 @@
 {% endif %}
 
 {% if admin_area %}
-<div class="admin-shell{% if simple_mode_page %} simple-shell{% endif %}">
-  {% if not simple_mode_page %}
+<div class="admin-shell{% if simple_mode_page and current_ui_mode != 'simple' %} simple-shell{% endif %}">
+  {% if current_ui_mode == 'simple' or not simple_mode_page %}
   <aside class="admin-sidebar" aria-label="Admin workspace">
     <div class="side-brand">
       <a class="side-brand-link" href="/admin">Admin</a>
     </div>
+    {% if current_ui_mode == 'simple' %}
+    {% include "_simple_sidebar.html" %}
+    {% else %}
     {% if modules.module_review %}
     <p class="side-title">Workflow</p>
     <a class="side-link{% if path == '/admin/simple' %} active{% endif %}" href="/admin/simple"{% if path == '/admin/simple' %} aria-current="page"{% endif %}>Simple mode</a>
@@ -52,7 +55,7 @@
     <a class="side-link sub" href="/admin/exports#generated-files">Generated files</a>
     {% endif %}
     {% if modules.module_spreadsheet %}
-    <a class="side-link{% if path == '/admin/spreadsheet' %} active{% endif %}" href="/admin/spreadsheet"{% if path == '/admin/spreadsheet' %} aria-current="page"{% endif %}>Real-Time Recording Sheet</a>
+    <a class="side-link{% if path == '/admin/spreadsheet' %} active{% endif %}" href="/admin/spreadsheet"{% if path == '/admin/spreadsheet' %} aria-current="page"{% endif %}>Real-Time Log</a>
     {% endif %}
     {% endif %}
     <p class="side-title">Configure</p>
@@ -118,6 +121,7 @@
         </form>
       </div>
     </div>
+    {% endif %}
   </aside>
   {% endif %}
 {% endif %}
@@ -125,6 +129,7 @@
   <main class="{{ 'admin-main' if admin_area else 'container' }}" id="main">
     {% if msg %}<div class="flash ok" role="status">{{ msg }}</div>{% endif %}
     {% if err %}<div class="flash bad" role="alert">{{ err }}</div>{% endif %}
+    {% if admin_area and current_practice_mode %}{% include "_practice_banner.html" %}{% endif %}
     {% block content %}{% endblock %}
   </main>
 
@@ -157,9 +162,9 @@
     <li><strong>Check the layout.</strong> Lite reads the file and asks you to confirm which column is which, which columns your exported DB should include, and the <strong>backup rule</strong> for this import (whether a viewer's later sounds wait behind their first). Nothing downloads until you confirm. <a href="/faq#lite-backup-rule">How the backup rule works</a></li>
     <li><strong>Review 5 at a time.</strong> Sounds are pulled in batches of five into the review queue, where you play, trim, EQ and approve or reject them as usual. When a batch runs out, the review page itself offers <strong>Fetch next 5 sounds</strong> — no hunting around. <a href="/faq#lite-review">Reviewing &amp; editing, step by step</a></li>
     <li><strong>Finals upload back.</strong> Approved sounds are sent to the destination you set under Lite import → Upload-back (or stay in this app's storage). <a href="/faq#lite-upload-back">Upload-back explained</a></li>
-    <li><strong>Download the finished DB.</strong> One DB file keeps updating as you work — grab it anytime from Lite import or Download DB &amp; Files, in CSV/XLSX/JSON/TSV with exactly the columns you chose. The Real-Time Recording Sheet is this app's own live log; it's <em>not</em> the file you import. <a href="/faq#lite-db-download">Configuring your DB download</a> · <a href="/faq#lite-realtime-sheet">Real-Time Sheet vs the DB</a></li>
+    <li><strong>Download the finished DB.</strong> One DB file keeps updating as you work — grab it anytime from Lite import or Download DB &amp; Files, in CSV/XLSX/JSON/TSV with exactly the columns you chose. The Real-Time Log is this app's own live log; it's <em>not</em> the file you import. <a href="/faq#lite-db-download">Configuring your DB download</a> · <a href="/faq#lite-realtime-sheet">Real-Time Log vs the DB</a></li>
   </ol>
-  <p class="muted">Stuck later? The <strong>Tutorial</strong> button at the bottom of the sidebar brings this back — and the <a href="/faq#lite">full Lite guide</a> is always one click away.</p>
+  <p class="muted">Stuck later? The <strong>Tutorial</strong> button in the sidebar brings this back — and the <a href="/faq#lite">full Lite guide</a> is always one click away.</p>
   <div class="notice-actions tutorial-actions">
     <button type="button" class="btn" id="tutorial-later-btn">Remind me later</button>
     <form method="post" action="/admin/tutorial/dismiss" class="inline">

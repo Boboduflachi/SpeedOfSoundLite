@@ -340,12 +340,13 @@ def parse_db_bytes(data: bytes, filename: str) -> Tuple[str, List[str], List[Dic
 # Import storage
 # ---------------------------------------------------------------------------
 def create_import(filename: str, detected_format: str, headers: List[str],
-                  rows: List[Dict[str, str]]) -> int:
+                  rows: List[Dict[str, str]], practice: bool = False) -> int:
     with get_conn() as conn:
         cur = conn.execute(
-            "INSERT INTO lite_imports(filename, detected_format, headers_json, created_at) "
-            "VALUES(?, ?, ?, ?)",
-            (filename, detected_format, json.dumps(headers, ensure_ascii=False), now_iso()),
+            "INSERT INTO lite_imports(filename, detected_format, headers_json, is_practice, created_at) "
+            "VALUES(?, ?, ?, ?, ?)",
+            (filename, detected_format, json.dumps(headers, ensure_ascii=False),
+             1 if practice else 0, now_iso()),
         )
         import_id = cur.lastrowid
         conn.executemany(
@@ -372,13 +373,22 @@ def get_import(import_id: int) -> Optional[dict]:
     return rec
 
 
-def list_imports() -> List[dict]:
+def list_imports(practice: Optional[bool] = None) -> List[dict]:
+    """Imports, newest first. practice=None returns both worlds;
+    True/False scopes to practice imports only / real imports only."""
+    where = ""
+    args: tuple = ()
+    if practice is not None:
+        where = "WHERE COALESCE(i.is_practice, 0) = ? "
+        args = (1 if practice else 0,)
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT i.*, COUNT(r.row_index) AS total_rows, "
             "SUM(CASE WHEN r.submission_id IS NOT NULL THEN 1 ELSE 0 END) AS fetched_rows "
             "FROM lite_imports i LEFT JOIN lite_rows r ON r.import_id = i.id "
-            "GROUP BY i.id ORDER BY i.id DESC"
+            + where +
+            "GROUP BY i.id ORDER BY i.id DESC",
+            args,
         ).fetchall()
     out = []
     for r in rows:
@@ -389,16 +399,22 @@ def list_imports() -> List[dict]:
     return out
 
 
-def confirmed_batches_pending() -> List[dict]:
+def confirmed_batches_pending(practice: Optional[bool] = None) -> List[dict]:
     """Confirmed imports with unfetched rows left (for the dashboard banner)."""
+    where = "i.status = 'confirmed'"
+    args: list = []
+    if practice is not None:
+        where += " AND COALESCE(i.is_practice, 0) = ?"
+        args.append(1 if practice else 0)
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT i.id AS import_id, i.filename, i.output_format, "
             "COUNT(r.row_index) AS total, "
             "SUM(CASE WHEN r.submission_id IS NULL THEN 1 ELSE 0 END) AS remaining "
             "FROM lite_imports i JOIN lite_rows r ON r.import_id = i.id "
-            "WHERE i.status = 'confirmed' GROUP BY i.id "
-            "HAVING remaining > 0 ORDER BY i.id"
+            f"WHERE {where} GROUP BY i.id "
+            "HAVING remaining > 0 ORDER BY i.id",
+            args,
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -574,7 +590,7 @@ def _filename_for(location: str, mapped: Dict[str, str]) -> str:
 
 
 def _insert_error_row(settings: dict, mapped: Dict[str, str], filename: str,
-                      location: str, message: str) -> dict:
+                      location: str, message: str, practice: bool = False) -> dict:
     name_seed = (mapped.get("name") or "").strip() or os.path.splitext(filename)[0]
     slug = processing.slugify(name_seed) or "sound"
     with get_conn() as conn:
@@ -588,6 +604,7 @@ def _insert_error_row(settings: dict, mapped: Dict[str, str], filename: str,
         visibility=_norm_visibility(mapped.get("visibility") or ""),
         status="error",
         error=message,
+        is_practice=1 if practice else 0,
         source="lite",
         source_url=location if location.startswith(("http://", "https://")) else None,
         created_at=now_iso(),
@@ -603,6 +620,7 @@ def fetch_next_batch(import_id: int, limit: int = FETCH_BATCH) -> dict:
         raise ValueError("Confirm the import layout before fetching files.")
     layout = layout_or_default(rec)
     columns = layout.get("columns") or []
+    is_practice = bool(rec.get("is_practice"))
     settings = get_all()
     proc_settings = dict(settings)
     _backup_rule = str(layout.get("backup_rule") or "settings").strip().lower()
@@ -638,6 +656,7 @@ def fetch_next_batch(import_id: int, limit: int = FETCH_BATCH) -> dict:
                 proc_settings, mapped, filename, location,
                 "Lite import: no file location recorded for this row — map a column "
                 "to File URL / File Path when confirming the layout.",
+                practice=is_practice,
             )
         else:
             try:
@@ -646,6 +665,7 @@ def fetch_next_batch(import_id: int, limit: int = FETCH_BATCH) -> dict:
                 submission = _insert_error_row(
                     proc_settings, mapped, filename, location,
                     f"Lite import: could not download the file from {location}: {exc}",
+                    practice=is_practice,
                 )
             else:
                 try:
@@ -654,12 +674,13 @@ def fetch_next_batch(import_id: int, limit: int = FETCH_BATCH) -> dict:
                         visibility=visibility, filename=filename, data=data,
                         settings=proc_settings, source="lite",
                         source_url=location if location.startswith(("http://", "https://")) else None,
-                        background=False,
+                        background=False, practice=is_practice,
                     )
                 except ValueError as exc:
                     submission = _insert_error_row(
                         proc_settings, mapped, filename, location,
                         f"Lite import: {exc}",
+                        practice=is_practice,
                     )
         with get_conn() as conn:
             conn.execute(
@@ -743,7 +764,7 @@ def create_sample_import() -> int:
     review queue. Practice sounds must always land as pending."""
     directory = _ensure_sample_files()
     headers, rows = _sample_spec()
-    import_id = create_import("sample-submissions.csv", "csv", headers, rows)
+    import_id = create_import("sample-submissions.csv", "csv", headers, rows, practice=True)
     suggested = suggest_mapping(headers)
     save_layout(
         import_id,
@@ -850,6 +871,11 @@ def on_submission_reviewed(row: dict) -> str:
             "SELECT import_id, row_index FROM lite_rows WHERE submission_id = ?",
             (row["id"],)).fetchone()
     if meta is None:
+        return ""
+    if row.get("is_practice"):
+        # Practice approvals never upload back anywhere real; the
+        # practice import's own export still refreshes quietly.
+        _refresh_quietly(meta["import_id"])
         return ""
     if (row.get("status") or "") != "approved":
         _refresh_quietly(meta["import_id"])

@@ -257,7 +257,9 @@ def edits_from_form(form) -> dict:
 
 def _notify_remote(row: dict, settings: dict, event: str) -> None:
     """Fire the signed webhook for remote jobs (best-effort, off-thread)."""
-    if not row or not row.get("external_id"):
+    if not row or row.get("is_practice"):
+        return
+    if not row.get("external_id"):
         return
     if not (settings.get("remote_callback_url") or "").strip():
         return
@@ -486,20 +488,22 @@ def earliest_viable_backup(key: str, rows=None):
     return min(cands, key=lambda r: r["id"]) if cands else None
 
 
-def promote_earliest_backup(key: str, settings=None):
+def promote_earliest_backup(key: str, settings=None, practice=None):
     """Move the user's earliest viable backup into the review queue as
     their primary sound. Returns the promoted row, or None.
 
     Refuses when the user already has a live primary — repeated Promote
     clicks (or a retry racing an auto-promotion) must never leave a
-    viewer with two sounds in the queue at once."""
+    viewer with two sounds in the queue at once. `practice` scopes the
+    live-primary/backup lookup to the same world (practice backups only
+    ever promote for practice primaries, and vice versa)."""
     settings = settings or get_all()
     if not _setting_on(settings, "backups_enabled"):
         return None
     with _INTAKE_LOCK:
-        if _live_primary_exists(key):
+        if _live_primary_exists(key, rows=get_submissions(practice=practice)):
             return None
-        cand = earliest_viable_backup(key)
+        cand = earliest_viable_backup(key, rows=get_submissions(practice=practice))
         if cand is None:
             return None
         return _promote_row(cand["id"], settings)
@@ -546,13 +550,14 @@ def process_submission(
     external_id: Optional[str] = None,
     twitch_id: Optional[str] = None,
     background: bool = True,
+    practice: bool = False,
 ) -> dict:
     with _INTAKE_LOCK:
         return _process_submission_locked(
             name, submitter, description, visibility, filename, data,
             settings=settings, citb=citb, discord_id=discord_id, source=source,
             source_url=source_url, external_id=external_id, twitch_id=twitch_id,
-            background=background,
+            background=background, practice=practice,
         )
 
 
@@ -571,6 +576,7 @@ def _process_submission_locked(
     external_id: Optional[str] = None,
     twitch_id: Optional[str] = None,
     background: bool = True,
+    practice: bool = False,
 ) -> dict:
     """Validate and process a submission. Returns the submission row.
 
@@ -596,7 +602,7 @@ def _process_submission_locked(
     # live cap BEFORE anything is stored — error rows would still burn disk.
     _cap = _max_live_per_user(settings)
     _key = user_key(submitter, discord_id, twitch_id)
-    if _cap > 0 and _live_count(_key) >= _cap:
+    if _cap > 0 and _live_count(_key, rows=get_submissions(practice=practice)) >= _cap:
         raise ValueError(
             f"You already have {_cap} sounds waiting — please wait until "
             "some are reviewed before submitting more."
@@ -607,7 +613,7 @@ def _process_submission_locked(
     # the review queue. Earliest backup is promoted first when the
     # primary fails: automatically on processing errors, manually (admin
     # button) after rejections.
-    is_backup = _setting_on(settings, "backups_enabled") and _submission_is_backup(_key, get_submissions())
+    is_backup = _setting_on(settings, "backups_enabled") and _submission_is_backup(_key, get_submissions(practice=practice))
 
     errors = validate_submission(name, submitter, description, visibility, filename, len(data), settings)
     if errors:
@@ -633,6 +639,7 @@ def _process_submission_locked(
             error="; ".join(errors),
             citb=1 if citb else 0,
             is_backup=1 if is_backup else 0,
+            is_practice=1 if practice else 0,
             discord_id=discord_id,
             source=source,
             source_url=source_url,
@@ -662,6 +669,7 @@ def _process_submission_locked(
                 error=f"The original audio could not be stored ({preserve_err}); the submission cannot be processed or retried. Ask the submitter to resend it.",
                 citb=1 if citb else 0,
             is_backup=1 if is_backup else 0,
+            is_practice=1 if practice else 0,
                 discord_id=discord_id,
                 source=source,
                 source_url=source_url,
@@ -680,6 +688,7 @@ def _process_submission_locked(
             status="processing",
             citb=1 if citb else 0,
             is_backup=1 if is_backup else 0,
+            is_practice=1 if practice else 0,
             discord_id=discord_id,
             source=source,
             source_url=source_url,
@@ -719,6 +728,7 @@ def _process_submission_locked(
             loudness_lufs=result["loudness_lufs"],
             citb=1 if citb else 0,
             is_backup=1 if is_backup else 0,
+            is_practice=1 if practice else 0,
             discord_id=discord_id,
             source=source,
             source_url=source_url,
@@ -741,6 +751,7 @@ def _process_submission_locked(
             error=f"Processing failed: {exc}",
             citb=1 if citb else 0,
             is_backup=1 if is_backup else 0,
+            is_practice=1 if practice else 0,
             discord_id=discord_id,
             source=source,
             source_url=source_url,
@@ -878,7 +889,7 @@ def _finish_queued(submission_id: int, **fields) -> None:
     # earliest viable backup automatically. (Admin rejections promote
     # manually via the dashboard button instead.)
     if fields.get("status") == "error" and row is not None and not row.get("is_backup"):
-        promote_earliest_backup(user_key_for_row(row))
+        promote_earliest_backup(user_key_for_row(row), practice=bool(row.get("is_practice")))
 
 
 def retry_submission(submission_id: int, settings: Optional[dict] = None) -> dict:
@@ -931,7 +942,9 @@ def retry_submission(submission_id: int, settings: Optional[dict] = None) -> dic
         if fresh.get("status") not in ("error", "rejected"):
             raise ValueError("Only errored submissions can be reprocessed.")
         if not fresh.get("is_backup") and _live_primary_exists(
-                user_key_for_row(fresh), exclude_id=submission_id):
+                user_key_for_row(fresh),
+                rows=get_submissions(practice=bool(fresh.get("is_practice"))),
+                exclude_id=submission_id):
             raise ValueError(
                 "This viewer already has a sound in the review queue — a "
                 "backup was promoted after this one failed. Reject or "
@@ -985,7 +998,10 @@ def sync_recording(settings: Optional[dict] = None) -> tuple[str, str]:
     idx_err = ""
     try:
         with get_conn() as conn:
-            rows = [dict(r) for r in conn.execute("SELECT * FROM submissions ORDER BY id")]
+            # Practice sounds never enter the real recording log / bot
+            # index, whichever login is practising.
+            rows = [dict(r) for r in conn.execute(
+                "SELECT * FROM submissions WHERE COALESCE(is_practice, 0) = 0 ORDER BY id")]
         try:
             storer = storage.get_storage(settings)
         except Exception:  # noqa: BLE001 - misconfigured backend must not break intake
@@ -1233,7 +1249,7 @@ def latest_rejection_for(submitter: str) -> Optional[dict]:
     if not submitter:
         return None
     target = submitter.strip().lower()
-    for row in get_submissions(status="rejected"):  # ordered newest first
+    for row in get_submissions(status="rejected", practice=False):  # ordered newest first
         if (row.get("submitter") or "").strip().lower() == target:
             return row
     return None
@@ -1258,10 +1274,14 @@ def delete_submission(submission_id: int, settings: Optional[dict] = None) -> No
     # to the user's earliest waiting backup automatically.
     if (not row.get("is_backup") and row.get("status") == "approved"
             and _setting_on(settings, "backup_promote_on_delete")):
-        promote_earliest_backup(user_key_for_row(row), settings)
+        promote_earliest_backup(user_key_for_row(row), settings, practice=bool(row.get("is_practice")))
 
 
-def get_submissions(status: Optional[str] = None, visibility: Optional[str] = None) -> list[dict]:
+def get_submissions(status: Optional[str] = None, visibility: Optional[str] = None, practice: Optional[bool] = None) -> list[dict]:
+    """Submissions, newest first. practice=None returns both worlds
+    (internal bookkeeping); True/False scopes to practice sounds only
+    or to the real job only (admin views for a login in/out of
+    practice mode)."""
     with get_conn() as conn:
         query, args = "SELECT * FROM submissions", []
         clauses = []
@@ -1271,6 +1291,9 @@ def get_submissions(status: Optional[str] = None, visibility: Optional[str] = No
         if visibility:
             clauses.append("visibility = ?")
             args.append(visibility)
+        if practice is not None:
+            clauses.append("COALESCE(is_practice, 0) = ?")
+            args.append(1 if practice else 0)
         if clauses:
             query += " WHERE " + " AND ".join(clauses)
         query += " ORDER BY id DESC"
@@ -1308,9 +1331,16 @@ def submissions_open_now(settings: Optional[dict] = None) -> bool:
     return True
 
 
-def stats() -> dict:
+def stats(practice: Optional[bool] = None) -> dict:
     with get_conn() as conn:
-        rows = conn.execute("SELECT status, COUNT(*) AS n FROM submissions GROUP BY status").fetchall()
+        if practice is None:
+            rows = conn.execute("SELECT status, COUNT(*) AS n FROM submissions GROUP BY status").fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT status, COUNT(*) AS n FROM submissions "
+                "WHERE COALESCE(is_practice, 0) = ? GROUP BY status",
+                (1 if practice else 0,),
+            ).fetchall()
     return {r["status"]: r["n"] for r in rows}
 
 
@@ -1338,13 +1368,21 @@ def processed_path(filename: str) -> str:
     return os.path.join(processed_dir(), filename)
 
 
-def recent_processed(limit: int = 10) -> list[dict]:
+def recent_processed(limit: int = 10, practice: Optional[bool] = None) -> list[dict]:
     """Last processed submissions (approved/rejected/error), newest first."""
     with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT id, name, submitter, status, review_note, error FROM submissions "
-            "WHERE status IN ('approved', 'rejected', 'error') "
-            "ORDER BY COALESCE(reviewed_at, created_at) DESC, id DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
+        if practice is None:
+            rows = conn.execute(
+                "SELECT id, name, submitter, status, review_note, error FROM submissions "
+                "WHERE status IN ('approved', 'rejected', 'error') "
+                "ORDER BY COALESCE(reviewed_at, created_at) DESC, id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, name, submitter, status, review_note, error, COALESCE(is_practice, 0) AS is_practice FROM submissions "
+                "WHERE status IN ('approved', 'rejected', 'error') AND COALESCE(is_practice, 0) = ? "
+                "ORDER BY COALESCE(reviewed_at, created_at) DESC, id DESC LIMIT ?",
+                (1 if practice else 0, limit),
+            ).fetchall()
     return [dict(r) for r in rows]

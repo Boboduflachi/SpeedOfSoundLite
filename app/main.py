@@ -186,6 +186,7 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
         context.setdefault("public_form_enabled", True)
         context.setdefault("show_header_branding", True)
     if session:
+        _practice = False
         try:
             _account_row = auth.get_account_by_id(session["admin_id"])
             context.setdefault("current_account", _account_row)
@@ -205,23 +206,34 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
                 "show_simple_guide",
                 auth.simple_guide_of(_account_row) if _account_row is not None else True,
             )
+            _practice = auth.practice_mode_of(_account_row) if _account_row is not None else False
+            context.setdefault("current_practice_mode", _practice)
         except Exception:  # noqa: BLE001 - sidebar label is decorative
             context.setdefault("current_account", None)
             context.setdefault("admin_username", "")
             context.setdefault("admin_is_primary", False)
             context.setdefault("current_ui_mode", "advanced")
             context.setdefault("show_simple_guide", True)
+            context.setdefault("current_practice_mode", False)
         try:
-            _stats = processing.stats()
+            _stats = processing.stats(practice=_practice)
             context.setdefault("admin_pending_count", _stats.get("pending", 0))
             context.setdefault("admin_stats", _stats)
         except Exception:  # noqa: BLE001 - sidebar counts are decorative
             context.setdefault("admin_pending_count", 0)
             context.setdefault("admin_stats", {})
         try:
-            context.setdefault("lite_batches", lite_import.confirmed_batches_pending())
+            context.setdefault("lite_batches", lite_import.confirmed_batches_pending(practice=_practice))
         except Exception:  # noqa: BLE001 - sidebar batch notice is decorative
             context.setdefault("lite_batches", [])
+        try:
+            context.setdefault("simple_next", _simple_guidance(practice=_practice))
+        except Exception:  # noqa: BLE001 - sidebar guidance is decorative
+            context.setdefault("simple_next", {
+                "imports": [], "detected_import": None, "confirmed_import": None,
+                "batches": [], "next_batch": None, "next_step": 1,
+                "pending_count": 0, "error_count": 0, "stats": {},
+            })
     # Popup notice: rejection notices are tied to the signed-in Twitch
     # account. If this visitor is signed in and their latest submission
     # was rejected (and not shown yet), attach it to the page once.
@@ -598,7 +610,7 @@ def _bot_token_ok(request: Request, settings: dict, key: str = "discord_api_toke
 def _discord_rate_state(settings: dict, discord_id: str) -> str:
     """Return a rate-limit error message for a Discord user, or '' if OK."""
     rows = [
-        s for s in processing.get_submissions()
+        s for s in processing.get_submissions(practice=False)
         if str(s.get("discord_id") or "") == str(discord_id)
     ]
     try:
@@ -706,7 +718,7 @@ def bot_status(request: Request, discord_id: str = "", name: str = "", twitch_us
         return JSONResponse({"error": "Discord bot features are disabled."}, status_code=403)
     if not _bot_token_ok(request, settings):
         return JSONResponse({"error": "Invalid bot token."}, status_code=401)
-    rows = processing.get_submissions()
+    rows = processing.get_submissions(practice=False)
     if discord_id:
         rows = [s for s in rows if str(s.get("discord_id") or "") == str(discord_id)]
     if twitch_username:
@@ -986,7 +998,8 @@ def api_sounds():
     """Bot-ready index of approved sounds (live, same data as the index file)."""
     settings = get_all()
     with processing.get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM submissions ORDER BY id")]
+        rows = [dict(r) for r in conn.execute(
+            "SELECT * FROM submissions WHERE COALESCE(is_practice, 0) = 0 ORDER BY id")]
     # Unauthenticated feed: no server paths, no private-sound URLs.
     index = processing.indexing.build_index(rows, public_feed=True)
     return JSONResponse(index)
@@ -1116,6 +1129,67 @@ def admin_simple_guide(
     )
 
 
+@app.post("/admin/practice-mode")
+def admin_practice_mode(
+    request: Request,
+    enabled: str = Form("1"),
+    csrf: str = Form(...),
+    next_url: str = Form("", alias="next"),
+):
+    """Enter/leave practice mode for this login only.
+
+    Entering makes sure a practice import exists (creating the sample
+    sounds on first entry). practice-tagged sounds/imports never mix
+    into the real job: admin views are scoped by this flag and
+    cross-mode actions are refused server-side. The UI always asks
+    for confirmation before leaving.
+    """
+    session, redirect = require_admin(request)
+    if redirect is not None:
+        return redirect
+    account = auth.get_account_by_id(session["admin_id"])
+    fallback = "/admin/simple" if auth.ui_mode_of(account) == "simple" else "/admin"
+    nxt = str(next_url or "")
+    if nxt in ("/admin", "/admin/simple", "/admin/lite") or (
+        nxt.startswith("/admin/lite/") and nxt.endswith("/confirm") and "//" not in nxt
+    ):
+        target = nxt
+    else:
+        target = fallback
+    if not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url=f"{target}?err=Invalid+request.", status_code=303)
+    raw = (enabled or "").strip().lower()
+    if raw in ("1", "true", "on", "yes"):
+        value = True
+    elif raw in ("0", "false", "off", "no", ""):
+        value = False
+    else:
+        return RedirectResponse(
+            url=f"{target}?err={_quote('Invalid practice-mode setting.')}",
+            status_code=303,
+        )
+    try:
+        auth.set_practice_mode(session["admin_id"], value)
+    except ValueError as exc:
+        return RedirectResponse(
+            url=f"{target}?err={_quote(str(exc))}", status_code=303
+        )
+    if value:
+        msg = "Practice mode on — fake sounds only. Nothing here touches the real job."
+        if not lite_import.list_imports(practice=True):
+            new_id = lite_import.create_sample_import()
+            target = f"/admin/lite/{new_id}/confirm"
+    else:
+        msg = (
+            "You left practice mode — you're back on the real job. "
+            "Practice sounds stay in the practice area."
+        )
+        if not (str(next_url or "") in ("/admin", "/admin/simple", "/admin/lite")):
+            target = fallback
+    sep = "&" if "?" in target else "?"
+    return RedirectResponse(url=f"{target}{sep}msg={_quote(msg)}", status_code=303)
+
+
 @app.get("/admin/setup", response_class=HTMLResponse)
 def admin_setup_form(request: Request):
     if auth.get_admin() is not None:
@@ -1152,8 +1226,9 @@ def admin_dashboard(request: Request, session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
     settings = get_all()
+    _practice = _session_practice(session)
     backup_keys = {processing.user_key_for_row(r)
-                   for r in processing.get_submissions(status="backup")}
+                   for r in processing.get_submissions(status="backup", practice=_practice)}
 
     def _annotate(rows):
         for r in rows:
@@ -1163,16 +1238,16 @@ def admin_dashboard(request: Request, session=Depends(get_admin_session)):
     return render(
         request,
         "admin_dashboard.html",
-        pending=processing.get_submissions(status="pending"),
-        processing_rows=processing.get_submissions(status="processing"),
-        errored=_annotate(processing.get_submissions(status="error")),
-        history=processing.recent_processed(),
-        recent=_annotate(processing.get_submissions()),
-        stats=processing.stats(),
+        pending=processing.get_submissions(status="pending", practice=_practice),
+        processing_rows=processing.get_submissions(status="processing", practice=_practice),
+        errored=_annotate(processing.get_submissions(status="error", practice=_practice)),
+        history=processing.recent_processed(practice=_practice),
+        recent=_annotate(processing.get_submissions(practice=_practice)),
+        stats=processing.stats(practice=_practice),
         settings=settings,
         submissions_open=processing.submissions_open_now(settings),
-        lite_batches=lite_import.confirmed_batches_pending(),
-        simple_next=_simple_guidance(),
+        lite_batches=lite_import.confirmed_batches_pending(practice=_session_practice(session)),
+        simple_next=_simple_guidance(practice=_session_practice(session)),
         simple_banner_page="review",
         admin_view="all" if request.url.path.startswith("/admin/submissions") else "review",
         sync_errors=processing.last_sync_errors(),
@@ -1194,6 +1269,9 @@ async def admin_review(request: Request):
         gain_db = float(form.get("gain_db") or 0)
     except (TypeError, ValueError):
         return RedirectResponse(url="/admin?err=Invalid+review+values.", status_code=303)
+    _row = processing.get_submission(submission_id)
+    if _row is not None and bool(_row.get("is_practice")) != _session_practice(session):
+        return RedirectResponse(url=f"/admin?err={_quote(_mode_mismatch_message(bool(_row.get('is_practice'))))}", status_code=303)
     account_row = auth.get_account_by_id(session["admin_id"])
     admin_username = account_row["username"] if account_row else "admin"
     try:
@@ -1228,6 +1306,9 @@ def admin_delete(request: Request, submission_id: int = Form(...), csrf: str = F
         return redirect
     if not auth.csrf_valid(session, csrf):
         return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
+    _row = processing.get_submission(submission_id)
+    if _row is not None and bool(_row.get("is_practice")) != _session_practice(session):
+        return RedirectResponse(url=f"/admin?err={_quote(_mode_mismatch_message(bool(_row.get('is_practice'))))}", status_code=303)
     processing.delete_submission(submission_id, get_all())
     return RedirectResponse(url="/admin?msg=Submission+deleted.", status_code=303)
 
@@ -1244,6 +1325,9 @@ def admin_return_to_queue(request: Request, submission_id: int = Form(...), csrf
     if not auth.csrf_valid(session, csrf):
         return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
     target = next_url if next_url in ("/admin", "/admin/submissions") else "/admin/submissions"
+    _row = processing.get_submission(submission_id)
+    if _row is not None and bool(_row.get("is_practice")) != _session_practice(session):
+        return RedirectResponse(url=f"{target}?err={_quote(_mode_mismatch_message(bool(_row.get('is_practice'))))}", status_code=303)
     try:
         row = processing.return_to_pending(submission_id, get_all())
     except ValueError as exc:
@@ -1272,7 +1356,9 @@ async def admin_promote_backup(request: Request):
     row = processing.get_submission(submission_id)
     if row is None:
         return RedirectResponse(url="/admin?err=Unknown+submission.", status_code=303)
-    promoted = processing.promote_earliest_backup(processing.user_key_for_row(row))
+    if bool(row.get("is_practice")) != _session_practice(session):
+        return RedirectResponse(url=f"/admin?err={_quote(_mode_mismatch_message(bool(row.get('is_practice'))))}", status_code=303)
+    promoted = processing.promote_earliest_backup(processing.user_key_for_row(row), practice=bool(row.get("is_practice")))
     if promoted is None:
         return RedirectResponse(url="/admin?err=" + _quote("No backup sound is waiting for this submitter."), status_code=303)
     return RedirectResponse(url="/admin?msg=" + _quote(f"Backup '{promoted['name']}' promoted into the review queue."), status_code=303)
@@ -1289,6 +1375,9 @@ def admin_retry(request: Request, submission_id: int = Form(...), csrf: str = Fo
         return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
     if not auth.csrf_valid(session, csrf):
         return RedirectResponse(url="/admin?err=Invalid+request.", status_code=303)
+    _row = processing.get_submission(submission_id)
+    if _row is not None and bool(_row.get("is_practice")) != _session_practice(session):
+        return RedirectResponse(url=f"/admin?err={_quote(_mode_mismatch_message(bool(_row.get('is_practice'))))}", status_code=303)
     try:
         processing.retry_submission(submission_id, get_all())
     except ValueError as exc:
@@ -1306,6 +1395,8 @@ def admin_download_original(request: Request, submission_id: int):
         return redirect
     row = processing.get_submission(submission_id)
     if row is None:
+        return HTMLResponse("Not found", status_code=404)
+    if bool(row.get("is_practice")) != _session_practice(session):
         return HTMLResponse("Not found", status_code=404)
     settings = get_all()
     key = row.get("original_key") or row.get("file_key") or ""
@@ -1334,7 +1425,24 @@ def _lite_gate(request: Request):
     return session, None
 
 
-def _simple_guidance() -> dict:
+def _session_practice(session) -> bool:
+    """Practice-mode flag for the signed-in account (False if unknown)."""
+    if not session:
+        return False
+    try:
+        return auth.practice_mode_of(auth.get_account_by_id(session["admin_id"]))
+    except Exception:  # noqa: BLE001 - decorative state
+        return False
+
+
+def _mode_mismatch_message(row_is_practice: bool) -> str:
+    """Why a sound/import from the other world was refused."""
+    if row_is_practice:
+        return "That one is a practice sound — it's kept out of the real job. Enter practice mode to work with it."
+    return "That one belongs to the real job — leave practice mode to work with it."
+
+
+def _simple_guidance(practice=None) -> dict:
     """Job state behind the Simple-mode 'Do this next' guidance.
 
     Shared by the Simple page itself and the banner shown on the
@@ -1345,7 +1453,7 @@ def _simple_guidance() -> dict:
     download the finished DB.
     """
     imports = []
-    for rec in lite_import.list_imports():
+    for rec in lite_import.list_imports(practice=practice):
         item = dict(rec)
         total = int(item.get("total_rows") or 0)
         fetched = int(item.get("fetched_rows") or 0)
@@ -1355,10 +1463,10 @@ def _simple_guidance() -> dict:
 
     detected = [item for item in imports if item.get("status") != "confirmed"]
     confirmed = [item for item in imports if item.get("status") == "confirmed"]
-    stats = processing.stats()
+    stats = processing.stats(practice=practice)
     pending_count = int(stats.get("pending", 0) or 0)
     error_count = int(stats.get("error", 0) or 0)
-    batches = lite_import.confirmed_batches_pending()
+    batches = lite_import.confirmed_batches_pending(practice=practice)
     detected_import = detected[0] if detected else None
     confirmed_import = confirmed[0] if confirmed else None
 
@@ -1404,7 +1512,7 @@ def admin_simple_page(request: Request, session=Depends(get_admin_session)):
     if not effective_modules(get_all())["module_review"]:
         return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
 
-    guidance = _simple_guidance()
+    guidance = _simple_guidance(practice=_session_practice(session))
     imports = guidance["imports"]
     confirmed = [item for item in imports if item.get("status") == "confirmed"]
     resume_import = confirmed[0] if confirmed else (imports[0] if imports else None)
@@ -1460,9 +1568,9 @@ def admin_lite_page(request: Request, session=Depends(get_admin_session)):
         return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
     return render(
         request, "admin_lite.html",
-        imports=lite_import.list_imports(),
+        imports=lite_import.list_imports(practice=_session_practice(session)),
         settings=get_all(),
-        simple_next=_simple_guidance(),
+        simple_next=_simple_guidance(practice=_session_practice(session)),
         simple_banner_page="lite",
     )
 
@@ -1483,7 +1591,9 @@ async def admin_lite_import(request: Request):
         return RedirectResponse(url="/admin/lite?err=" + _quote("That DB file is too large (25 MB limit)."), status_code=303)
     try:
         fmt, headers, rows = lite_import.parse_db_bytes(data, file.filename or "import.db")
-        import_id = lite_import.create_import(file.filename or "import.db", fmt, headers, rows)
+        import_id = lite_import.create_import(
+            file.filename or "import.db", fmt, headers, rows,
+            practice=_session_practice(session))
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/lite?err={_quote(str(exc))}", status_code=303)
     return RedirectResponse(url=f"/admin/lite/{import_id}/confirm", status_code=303)
@@ -1496,6 +1606,8 @@ def admin_lite_confirm_page(import_id: int, request: Request, session=Depends(ge
     rec = lite_import.get_import(import_id)
     if rec is None:
         return RedirectResponse(url="/admin/lite?err=" + _quote("Import not found."), status_code=303)
+    if bool(rec.get("is_practice")) != _session_practice(session):
+        return RedirectResponse(url="/admin/lite?err=" + _quote(_mode_mismatch_message(bool(rec.get("is_practice")))), status_code=303)
     return render(
         request, "admin_lite_confirm.html",
         rec=rec,
@@ -1505,7 +1617,7 @@ def admin_lite_confirm_page(import_id: int, request: Request, session=Depends(ge
         field_labels={**exports.FIELD_LABELS, **dict(lite_import.IMPORT_FIELDS)},
         append_candidates=lite_import.APPEND_FIELDS,
         formats=exports.EXPORT_FORMATS,
-        simple_next=_simple_guidance(),
+        simple_next=_simple_guidance(practice=_session_practice(session)),
         simple_banner_page="confirm",
     )
 
@@ -1518,6 +1630,8 @@ async def admin_lite_confirm(import_id: int, request: Request):
     rec = lite_import.get_import(import_id)
     if rec is None:
         return RedirectResponse(url="/admin/lite?err=" + _quote("Import not found."), status_code=303)
+    if bool(rec.get("is_practice")) != _session_practice(session):
+        return RedirectResponse(url="/admin/lite?err=" + _quote(_mode_mismatch_message(bool(rec.get("is_practice")))), status_code=303)
     form = await request.form()
     if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url=f"/admin/lite/{import_id}/confirm?err=Invalid+request.", status_code=303)
@@ -1563,6 +1677,9 @@ async def admin_lite_fetch_next(request: Request):
         import_id = int(form.get("import_id", "0") or 0)
     except (TypeError, ValueError):
         return RedirectResponse(url="/admin/lite?err=Invalid+import.", status_code=303)
+    _rec = lite_import.get_import(import_id)
+    if _rec is not None and bool(_rec.get("is_practice")) != _session_practice(session):
+        return RedirectResponse(url="/admin/lite?err=" + _quote(_mode_mismatch_message(bool(_rec.get("is_practice")))), status_code=303)
     try:
         summary = lite_import.fetch_next_batch(import_id, lite_import.FETCH_BATCH)
     except ValueError as exc:
@@ -1608,8 +1725,9 @@ async def admin_lite_sample(request: Request):
     form = await request.form()
     if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url="/admin/lite?err=Invalid+request.", status_code=303)
+    auth.set_practice_mode(session["admin_id"], True)
     import_id = lite_import.create_sample_import()
-    return RedirectResponse(url=f"/admin/lite/{import_id}/confirm?msg=" + _quote("Sample test import created — check the layout, then fetch the first 5."), status_code=303)
+    return RedirectResponse(url=f"/admin/lite/{import_id}/confirm?msg=" + _quote("Practice mode on — sample test import created. Check the layout, then fetch the first 5. Practice sounds never touch the real job."), status_code=303)
 
 
 @app.get("/admin/lite/sample.zip")
@@ -1646,6 +1764,9 @@ async def admin_tutorial_dismiss(request: Request):
 def admin_lite_export(import_id: int, request: Request, format: str = "", session=Depends(get_admin_session)):
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
+    _rec = lite_import.get_import(import_id)
+    if _rec is not None and bool(_rec.get("is_practice")) != _session_practice(session):
+        return RedirectResponse(url="/admin/lite?err=" + _quote(_mode_mismatch_message(bool(_rec.get("is_practice")))), status_code=303)
     try:
         data, filename, fmt = lite_import.build_export(import_id, fmt_override=format)
     except ValueError as exc:
@@ -1685,6 +1806,8 @@ async def admin_settings_save(request: Request, session=Depends(get_admin_sessio
     _settings_url = f"/admin/settings?section={_section}"
     if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url=f"{_settings_url}&err=Invalid+request.", status_code=303)
+    if _session_practice(session):
+        return RedirectResponse(url=f"{_settings_url}&err=" + _quote("App settings are shared with the real job — leave practice mode to change them."), status_code=303)
     updates = {}
     for key in EDITABLE_KEYS:
         if key in form:
@@ -2067,7 +2190,7 @@ def admin_exports_page(request: Request, session=Depends(get_admin_session)):
     if not effective_modules(get_all())["module_exports"]:
         return RedirectResponse(url="/admin?err=" + _quote("The exports module is disabled in deployment settings."), status_code=303)
     _statuses = list(STATUSES)
-    for _row in processing.get_submissions():
+    for _row in processing.get_submissions(practice=False):
         _st = str(_row.get("status") or "").strip()
         if _st and _st not in _statuses:
             _statuses.append(_st)
@@ -2112,6 +2235,8 @@ async def admin_exports_generate(request: Request, session=Depends(get_admin_ses
     form = await request.form()
     if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
+    if _session_practice(session):
+        return RedirectResponse(url="/admin/exports?err=" + _quote("Practice mode makes no real exports — leave practice mode to generate a DB/ZIP. The practice import's own DB download is available from Lite import."), status_code=303)
     fmt = str(form.get("format", "csv")).strip().lower()
     if fmt not in exports.EXPORT_FORMATS:
         return RedirectResponse(url="/admin/exports?err=Unknown+export+format.", status_code=303)
@@ -2119,7 +2244,7 @@ async def admin_exports_generate(request: Request, session=Depends(get_admin_ses
     # No status field at all (e.g. an old bookmark) defaults to approved;
     # an explicit choice — including "All" — is always honored.
     submissions = exports.filter_submissions(
-        processing.get_submissions(),
+        processing.get_submissions(practice=False),
         status=_export_statuses(form),
         visibility=str(form.get("visibility", "")).strip(),
         query=str(form.get("q", "")).strip(),
@@ -2143,12 +2268,14 @@ async def admin_exports_zip(request: Request, session=Depends(get_admin_session)
     form = await request.form()
     if not auth.csrf_valid(session, form.get("csrf", "")):
         return RedirectResponse(url="/admin/exports?err=Invalid+request.", status_code=303)
+    if _session_practice(session):
+        return RedirectResponse(url="/admin/exports?err=" + _quote("Practice mode makes no real exports — leave practice mode to generate a DB/ZIP. The practice import's own DB download is available from Lite import."), status_code=303)
     fmt = str(form.get("format", "csv")).strip().lower()
     if fmt not in exports.EXPORT_FORMATS:
         return RedirectResponse(url="/admin/exports?err=Unknown+export+format.", status_code=303)
     layout, layout_name = _export_layout(form, fmt)
     submissions = exports.filter_submissions(
-        processing.get_submissions(),
+        processing.get_submissions(practice=False),
         status=_export_statuses(form),
         visibility=str(form.get("visibility", "")).strip(),
         query=str(form.get("q", "")).strip(),

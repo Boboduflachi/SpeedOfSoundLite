@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS submissions (
     command TEXT,                       -- admin-assigned trigger word (set on approve)
     citb INTEGER NOT NULL DEFAULT 0,    -- CITB checkbox on the submit form
     is_backup INTEGER NOT NULL DEFAULT 0, -- 1 = held backup sound (outside the review queue)
+    is_practice INTEGER NOT NULL DEFAULT 0, -- 1 = practice-mode sound (never in the real job)
     applied_gain_db REAL,               -- admin fine-tune gain applied on approve
     discord_id TEXT,                    -- Discord user ID when submitted via the bot
     source TEXT NOT NULL DEFAULT 'upload',  -- upload | url | remote
@@ -50,6 +51,7 @@ CREATE TABLE IF NOT EXISTS admins (
     role TEXT NOT NULL DEFAULT 'user',
     ui_mode TEXT NOT NULL DEFAULT 'advanced',
     show_simple_guide INTEGER NOT NULL DEFAULT 1,
+    practice_mode INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 
@@ -85,6 +87,7 @@ CREATE TABLE IF NOT EXISTS lite_imports (
     headers_json TEXT NOT NULL DEFAULT '[]',
     layout_json TEXT,                       -- confirmed export layout + append fields
     status TEXT NOT NULL DEFAULT 'detected', -- detected | confirmed
+    is_practice INTEGER NOT NULL DEFAULT 0, -- 1 = practice-mode import (sample sounds)
     source_base_path TEXT NOT NULL DEFAULT '',
     source_base_url TEXT NOT NULL DEFAULT '',
     output_format TEXT NOT NULL DEFAULT 'csv',
@@ -134,6 +137,7 @@ _SUBMISSION_COLUMNS = {
     "command": "TEXT",
     "citb": "INTEGER NOT NULL DEFAULT 0",
     "is_backup": "INTEGER NOT NULL DEFAULT 0",
+    "is_practice": "INTEGER NOT NULL DEFAULT 0",
     "applied_gain_db": "REAL",
     "discord_id": "TEXT",
     "source": "TEXT NOT NULL DEFAULT 'upload'",
@@ -233,6 +237,14 @@ def _ensure_admin_roles(conn) -> None:
         "UPDATE admins SET show_simple_guide=1 "
         "WHERE show_simple_guide IS NULL OR show_simple_guide NOT IN (0, 1)"
     )
+    if "practice_mode" not in cols:
+        conn.execute(
+            "ALTER TABLE admins ADD COLUMN practice_mode INTEGER NOT NULL DEFAULT 0"
+        )
+    conn.execute(
+        "UPDATE admins SET practice_mode=0 "
+        "WHERE practice_mode IS NULL OR practice_mode NOT IN (0, 1)"
+    )
     primary = conn.execute("SELECT MIN(id) AS pid FROM admins").fetchone()
     if primary is None or primary["pid"] is None:
         return
@@ -258,6 +270,26 @@ def init_db() -> None:
         for column, definition in _SUBMISSION_COLUMNS.items():
             if column not in existing:
                 conn.execute(f"ALTER TABLE submissions ADD COLUMN {column} {definition}")
+        # Practice-mode tagging (lite_imports column + backfill of the
+        # generated sample imports, whose submissions must come out of
+        # the real queue/log when practice mode ships).
+        lite_cols = {
+            r["name"] for r in conn.execute("PRAGMA table_info(lite_imports)").fetchall()
+        }
+        if "is_practice" not in lite_cols:
+            conn.execute(
+                "ALTER TABLE lite_imports ADD COLUMN is_practice INTEGER NOT NULL DEFAULT 0"
+            )
+        conn.execute(
+            "UPDATE lite_imports SET is_practice=1 "
+            "WHERE is_practice=0 AND filename='sample-submissions.csv'"
+        )
+        conn.execute(
+            "UPDATE submissions SET is_practice=1 WHERE COALESCE(is_practice, 0)=0 "
+            "AND id IN (SELECT submission_id FROM lite_rows r "
+            "JOIN lite_imports i ON i.id = r.import_id "
+            "WHERE COALESCE(i.is_practice, 0)=1 AND r.submission_id IS NOT NULL)"
+        )
         # Partial index for remote job ids — created after migration so
         # upgrading an older database works (the column may not exist yet
         # when the schema script above runs).

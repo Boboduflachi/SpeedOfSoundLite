@@ -1,0 +1,41 @@
+{% if current_practice_mode %}
+{# In-flow practice banner: sits at the top of the page content and pushes
+   it down — never fixed/sticky, so it covers nothing that needs seeing.
+   Leaving always goes through the confirmation dialog below. #}
+<section class="card practice-banner" role="note">
+  <h2 class="section-title"><span class="step-badge practice-badge">P</span> Practice mode — fake sounds only</h2>
+  <p class="section-sub">Everything you do here stays in the practice area: practice sounds never join the real review queue, the real log, upload-back, or the finished DB.</p>
+  <div class="simple-step-actions">
+    <button type="button" class="btn primary practice-leave-open">Leave practice mode</button>
+    <a class="btn" href="/admin/simple">Simple steps</a>
+  </div>
+</section>
+
+<dialog id="practice-leave-dialog" class="notice-dialog" aria-labelledby="practice-leave-title">
+  <h2 id="practice-leave-title">Leave practice mode?</h2>
+  <p>Your practice progress stays saved in the practice area. You'll go back to the real job, exactly as you left it.</p>
+  <div class="notice-actions">
+    <form method="dialog" class="inline">
+      <button class="btn" type="submit">Stay in practice</button>
+    </form>
+    <form method="post" action="/admin/practice-mode" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="enabled" value="0">
+      <input type="hidden" name="next" value="/admin/simple">
+      <button class="btn primary" type="submit">Leave practice mode</button>
+    </form>
+  </div>
+</dialog>
+<script>
+(function () {
+  var dlg = document.getElementById("practice-leave-dialog");
+  if (!dlg) return;
+  document.querySelectorAll(".practice-leave-open").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      if (!dlg.open && dlg.showModal) dlg.showModal();
+      else if (!dlg.open) dlg.setAttribute("open", "");
+    });
+  });
+})();
+</script>
+{% endif %}

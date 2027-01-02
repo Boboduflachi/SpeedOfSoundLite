@@ -111,7 +111,9 @@ def test_mode_switch_controls_login_landing_per_account(data_dir):
         assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/simple"
         simple = extra.get("/admin/simple")
         assert simple.status_code == 200
-        assert 'class="admin-shell simple-shell"' in simple.text
+        assert 'class="admin-shell"' in simple.text
+        assert 'class="admin-shell simple-shell"' not in simple.text
+        assert ">Start<" in simple.text  # Simple sidebar renders here too
         assert "Switch to Advanced" in simple.text
         assert "No job loaded yet. Load a DB file to get started" in simple.text
         # Advanced remains directly reachable (preference is a landing
@@ -169,6 +171,9 @@ def test_simple_page_walkthrough_resume_and_fetch_stays_simple(data_dir):
     auth.create_admin("admin", PRIMARY_PW)
     auth.create_account("helper", HELPER_PW, ui_mode="simple")
     import_id = lite_import.create_sample_import()
+    # The sample import is practice-tagged; the walkthrough runs with
+    # the helper's practice mode on.
+    auth.set_practice_mode(auth.get_account("helper")["id"], True)
 
     with TestClient(app, follow_redirects=False) as extra:
         assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/simple"
@@ -329,6 +334,7 @@ def test_simple_guide_banner_follows_through_step_screens(data_dir):
     # Practice sounds fetched -> waiting for review.
     sample_id = lite_import.create_sample_import()
     lite_import.fetch_next_batch(sample_id, lite_import.FETCH_BATCH)
+    auth.set_practice_mode(auth.get_account("helper")["id"], True)
 
     with TestClient(app, follow_redirects=False) as extra:
         _login(extra, "helper", HELPER_PW)
@@ -352,6 +358,7 @@ def test_simple_guide_banner_follows_through_step_screens(data_dir):
         "practice-subs.csv", "csv",
         ["Sound Title", "User", "Audio Link"],
         [{"Sound Title": "a", "User": "fan1", "Audio Link": "x.mp3"}],
+        practice=True,
     )
 
     with TestClient(app, follow_redirects=False) as extra:
@@ -389,3 +396,220 @@ def test_simple_guide_banner_follows_through_step_screens(data_dir):
         assert "simple-next-card" not in primary.get("/admin/lite").text
         assert "simple-next-card" not in primary.get(f"/admin/lite/{detected_id}/confirm").text
         assert "simple-next-card" not in primary.get("/admin").text
+
+
+def test_simple_sidebar_sections_order_and_trimmed_settings(data_dir):
+    """Simple-mode logins get the workflow sidebar (Start / Input /
+    Edit & Review / Output, in use order) on every admin page —
+    including the Simple home page — with Settings trimmed to the
+    sections a Simple-mode person still uses. Advanced logins keep
+    the full sidebar; switching modes brings the rest back."""
+    from fastapi.testclient import TestClient
+
+    from app import auth
+    from app.main import app
+
+    auth.create_admin("admin", PRIMARY_PW)
+    auth.create_account("helper", HELPER_PW, ui_mode="simple")
+
+    with TestClient(app, follow_redirects=False) as extra:
+        _login(extra, "helper", HELPER_PW)
+        for url in ("/admin/simple", "/admin", "/admin/lite"):
+            page = extra.get(url)
+            assert page.status_code == 200, url
+            for title in (">Start<", ">Input<", "Edit &amp; Review", ">Output<", ">Settings<"):
+                assert title in page.text, (url, title)
+            positions = [page.text.index(label) for label in (
+                "Load DB file", "Check columns", "Fetch next",
+                "Review &amp; edit", "Download finished DB",
+            )]
+            assert positions == sorted(positions), url
+            # Trimmed Settings still present for a Simple-mode person.
+            for kept in ("Audio pipeline", "Submissions &amp; limits",
+                         "Storage &amp; spreadsheet", "Exports / ZIP",
+                         "Security", "All submissions", "Generated files",
+                         "Real-Time Log"):
+                assert kept in page.text, (url, kept)
+            # Owner/setup sections are filtered out of Simple mode.
+            for hidden in ("General &amp; branding", "Discord bot",
+                           "Remote &amp; identity", "Bot index",
+                           "Real-Time Recording Sheet"):
+                assert hidden not in page.text, (url, hidden)
+
+    with TestClient(app, follow_redirects=False) as primary:
+        _login(primary)
+        page = primary.get("/admin")
+        assert ">Workflow<" in page.text
+        assert "General &amp; branding" in page.text
+        assert "Discord bot" in page.text
+        assert "Real-Time Log" in page.text
+        assert "Real-Time Recording Sheet" not in page.text
+
+
+def test_practice_mode_enter_creates_sample_per_login(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app import auth, lite_import
+    from app.main import app
+
+    auth.create_admin("admin", PRIMARY_PW)
+    helper_id = auth.create_account("helper", HELPER_PW, ui_mode="simple")
+
+    with TestClient(app, follow_redirects=False) as extra:
+        _login(extra, "helper", HELPER_PW)
+        page = extra.get("/admin/simple")
+
+        bad = extra.post("/admin/practice-mode", data={
+            "csrf": "nope", "enabled": "1", "next": "/admin/simple",
+        })
+        assert bad.status_code == 303
+        assert auth.practice_mode_of(helper_id) is False
+
+        resp = extra.post("/admin/practice-mode", data={
+            "csrf": _csrf_from(page.text), "enabled": "1", "next": "/admin/simple",
+        })
+        assert resp.status_code == 303
+        assert "/confirm" in resp.headers.get("location", "")
+        assert auth.practice_mode_of(helper_id) is True
+        # Only this login is practising.
+        assert auth.practice_mode_of(auth.get_primary_admin()) is False
+        practices = lite_import.list_imports(practice=True)
+        assert len(practices) == 1
+        assert practices[0]["filename"] == "sample-submissions.csv"
+
+
+def test_practice_mode_isolates_real_job(data_dir, tmp_path):
+    """Practice-tagged sounds/imports never surface in real-mode views
+    (queue, counts, log feed) and real sounds never surface in
+    practice views; cross-mode actions are refused server-side;
+    approving a practice sound uploads nothing back. Leaving practice
+    mode needs the confirmed exit and lands back on the real job."""
+    from fastapi.testclient import TestClient
+
+    from app import auth, lite_import, processing
+    from app.config import get_setting, set_settings
+    from app.main import app
+    from conftest import tone_bytes
+
+    auth.create_admin("admin", PRIMARY_PW)
+    auth.create_account("helper", HELPER_PW, ui_mode="simple")
+
+    # One real pending sound + the practice sample batch.
+    real = processing.process_submission(
+        name="realone", submitter="realfan", description="", visibility="public",
+        filename="realone.mp3", data=tone_bytes(seconds=2), background=False,
+    )
+    sample_id = lite_import.create_sample_import()
+    lite_import.fetch_next_batch(sample_id, lite_import.FETCH_BATCH)
+    practice_names = {r["name"] for r in processing.get_submissions(practice=True)}
+    assert "sample1" in practice_names and "realone" not in practice_names
+    assert processing.stats(practice=False).get("pending", 0) >= 1
+
+    with TestClient(app, follow_redirects=False) as extra:
+        _login(extra, "helper", HELPER_PW)
+        # Real mode: real queue only, no practice banner.
+        dash = extra.get("/admin")
+        assert "realone" in dash.text
+        assert "sample1" not in dash.text
+        assert "practice-leave-dialog" not in dash.text
+
+        # Enter practice (confirmed in the UI; server just records it).
+        resp = extra.post("/admin/practice-mode", data={
+            "csrf": _csrf_from(dash.text), "enabled": "1", "next": "/admin/simple",
+        })
+        assert resp.status_code == 303
+
+        dash = extra.get("/admin")
+        assert "sample1" in dash.text
+        assert "realone" not in dash.text
+        assert "Practice mode — fake sounds only" in dash.text
+        assert 'id="practice-leave-dialog"' in dash.text
+        assert dash.text.count("practice-leave-open") >= 2
+
+        # Cross-mode review is refused server-side, sound untouched.
+        resp = extra.post("/admin/review", data={
+            "csrf": _csrf_from(dash.text), "submission_id": str(real["id"]),
+            "action": "approve", "note": "", "command": "",
+            "command_visibility": "", "gain_db": "0",
+        })
+        assert resp.status_code == 303
+        assert "err=" in resp.headers.get("location", "")
+        assert processing.get_submission(real["id"])["status"] == "pending"
+
+        # Approving a practice sound works in practice, uploads nothing back.
+        outdir = tmp_path / "practice-out"
+        set_settings({
+            "lite_upload_mode": "local",
+            "lite_upload_local_path": str(outdir),
+            "lite_upload_http_url": "",
+            "lite_upload_http_token": "",
+        })
+        assert get_setting("lite_upload_mode") == "local"
+        prow = [r for r in processing.get_submissions(status="pending", practice=True)
+                if r["name"] == "sample1"][0]
+        resp = extra.post("/admin/review", data={
+            "csrf": _csrf_from(dash.text), "submission_id": str(prow["id"]),
+            "action": "approve", "note": "", "command": "",
+            "command_visibility": "", "gain_db": "0",
+        })
+        assert resp.status_code == 303, resp.text
+        assert processing.get_submission(prow["id"])["status"] == "approved"
+        assert lite_import.on_submission_reviewed(
+            processing.get_submission(prow["id"])) == ""
+        assert not outdir.exists() or not list(outdir.iterdir())
+
+        # Shared app settings cannot be changed from practice mode.
+        before = get_setting("loudness_lufs")
+        settings_page = extra.get("/admin/settings?section=audio")
+        resp = extra.post("/admin/settings", data={
+            "csrf": _csrf_from(settings_page.text),
+            "settings_section": "audio", "loudness_lufs": "-99",
+        })
+        assert resp.status_code == 303
+        assert "leave+practice+mode" in resp.headers.get("location", "")
+        assert get_setting("loudness_lufs") == before
+
+        # Confirmed exit lands back on the real job, practice gone.
+        resp = extra.post("/admin/practice-mode", data={
+            "csrf": _csrf_from(dash.text), "enabled": "0", "next": "/admin/simple",
+        })
+        assert resp.status_code == 303
+        assert "/admin/simple" in resp.headers.get("location", "")
+        assert "left+practice+mode" in resp.headers.get("location", "")
+
+        dash = extra.get("/admin")
+        assert "realone" in dash.text
+        assert "sample1" not in dash.text
+        assert "practice-leave-dialog" not in dash.text
+
+    # The primary's real view was never polluted meanwhile.
+    with TestClient(app, follow_redirects=False) as primary:
+        _login(primary)
+        dash = primary.get("/admin")
+        assert "realone" in dash.text
+        assert "sample1" not in dash.text
+
+
+def test_init_db_backfills_practice_tags(data_dir):
+    """Older databases (sample import already fetched, no practice
+    columns) get practice tags backfilled on init, and accounts gain
+    practice_mode=0."""
+    from app import auth, lite_import
+    from app.database import get_conn, init_db
+
+    auth.create_admin("admin", PRIMARY_PW)
+    import_id = lite_import.create_sample_import()
+    lite_import.fetch_next_batch(import_id, lite_import.FETCH_BATCH)
+
+    with get_conn() as conn:
+        conn.execute("ALTER TABLE admins DROP COLUMN practice_mode")
+        conn.execute("ALTER TABLE submissions DROP COLUMN is_practice")
+        conn.execute("ALTER TABLE lite_imports DROP COLUMN is_practice")
+
+    init_db()
+
+    assert lite_import.get_import(import_id)["is_practice"] == 1
+    from app import processing
+    rows = processing.get_submissions(practice=True)
+    assert rows and all(r["is_practice"] == 1 for r in rows)
+    assert auth.practice_mode_of(auth.get_primary_admin()) is False
