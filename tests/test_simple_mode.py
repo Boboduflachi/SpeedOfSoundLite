@@ -37,21 +37,31 @@ def _accounts():
 
 def test_ui_mode_defaults_and_per_account_switch(data_dir):
     from app import auth
+    from app.database import get_conn
 
     auth.create_admin("admin", PRIMARY_PW)
     helper_id = auth.create_account("helper", HELPER_PW)
     guided_id = auth.create_account("guided", HELPER_PW, ui_mode="simple")
 
-    assert auth.ui_mode_of(auth.get_primary_admin()) == "advanced"
-    assert auth.ui_mode_of(helper_id) == "advanced"
-    assert auth.ui_mode_of(guided_id) == "simple"
-
-    auth.set_ui_mode(helper_id, "simple")
+    # Simple is the default for everyone now.
+    assert auth.ui_mode_of(auth.get_primary_admin()) == "simple"
     assert auth.ui_mode_of(helper_id) == "simple"
-    assert auth.ui_mode_of(auth.get_primary_admin()) == "advanced"
+    assert auth.ui_mode_of(guided_id) == "simple"
 
     auth.set_ui_mode(helper_id, "advanced")
     assert auth.ui_mode_of(helper_id) == "advanced"
+    assert auth.ui_mode_of(auth.get_primary_admin()) == "simple"
+
+    auth.set_ui_mode(helper_id, "simple")
+    assert auth.ui_mode_of(helper_id) == "simple"
+
+    # The invalid-mode fallback is Simple too.
+    with get_conn() as conn:
+        hold = auth.get_account("helper")["password_hash"]
+        conn.execute("UPDATE admins SET ui_mode='banana' WHERE username='helper'")
+    assert auth.ui_mode_of(helper_id) == "simple"
+    with get_conn() as conn:
+        conn.execute("UPDATE admins SET ui_mode='simple', password_hash=? WHERE username='helper'", (hold,))
 
     with pytest.raises(ValueError):
         auth.set_ui_mode(helper_id, "banana")
@@ -78,63 +88,67 @@ def test_init_db_migrates_legacy_mode_columns(data_dir):
 
     rows = _accounts()
     assert [r["role"] for r in rows] == ["admin", "user"]
-    assert [r["ui_mode"] for r in rows] == ["advanced", "advanced"]
+    assert [r["ui_mode"] for r in rows] == ["simple", "simple"]
     assert [r["show_simple_guide"] for r in rows] == [1, 1]
 
 
 def test_mode_switch_controls_login_landing_per_account(data_dir):
+    """Both modes land on the normal dashboard; the selected mode
+    decides the sidebar shown there (Simple by default, ADV Settings
+    revealing the full sidebar)."""
     from fastapi.testclient import TestClient
 
     from app import auth
     from app.main import app
 
     auth.create_admin("admin", PRIMARY_PW)
-    auth.create_account("helper", HELPER_PW)
+    auth.create_account("helper", HELPER_PW)  # Simple by default
+
+    with TestClient(app, follow_redirects=False) as extra:
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        dashboard = extra.get("/admin")
+        assert dashboard.text.count("Switch to ADV Settings") == 1
+        assert "Switch to Simple" not in dashboard.text
+        assert "Switch to Advanced" not in dashboard.text
+
+        resp = extra.post("/admin/ui-mode", data={
+            "csrf": _csrf_from(dashboard.text), "mode": "advanced",
+        })
+        assert resp.status_code == 303
+        assert resp.headers.get("location", "").startswith("/admin?msg=")
+
+    # Fresh login after the switch above: lands on /admin with the
+    # full ADV sidebar until switched back to Simple.
+    with TestClient(app, follow_redirects=False) as extra:
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        dashboard = extra.get("/admin")
+        assert ">Workflow<" in dashboard.text
+        assert "Switch to Simple" in dashboard.text
 
     with TestClient(app, follow_redirects=False) as primary:
         assert _login(primary).headers.get("location") == "/admin"
         dashboard = primary.get("/admin")
-        assert 'href="/admin/simple"' in dashboard.text
-        assert "Switch to Simple" in dashboard.text
+        assert "Switch to ADV Settings" in dashboard.text
 
+    # The retired /admin/simple URL redirects to the dashboard.
     with TestClient(app, follow_redirects=False) as extra:
-        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        _login(extra, "helper", HELPER_PW)
+        page = extra.get("/admin/simple?msg=hello")
+        assert page.status_code == 303
+        assert page.headers.get("location") == "/admin?msg=hello"
+
+    # Switching back persists for that account only.
+    with TestClient(app, follow_redirects=False) as extra:
+        _login(extra, "helper", HELPER_PW)
         dashboard = extra.get("/admin")
         resp = extra.post("/admin/ui-mode", data={
             "csrf": _csrf_from(dashboard.text), "mode": "simple",
         })
         assert resp.status_code == 303
-        assert resp.headers.get("location", "").startswith("/admin/simple?msg=")
-
-    # Fresh logins: the extra lands in Simple, the primary still Advanced.
-    with TestClient(app, follow_redirects=False) as extra:
-        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/simple"
-        simple = extra.get("/admin/simple")
-        assert simple.status_code == 200
-        assert 'class="admin-shell"' in simple.text
-        assert 'class="admin-shell simple-shell"' not in simple.text
-        assert ">Start<" in simple.text  # Simple sidebar renders here too
-        assert "Switch to Advanced" in simple.text
-        assert "No job loaded yet. Load a DB file to get started" in simple.text
-        # Advanced remains directly reachable (preference is a landing
-        # choice, not a lock-in), with its switch button offering Advanced.
-        dashboard = extra.get("/admin")
-        assert dashboard.status_code == 200
-        assert "Switch to Advanced" in dashboard.text
-
-    with TestClient(app, follow_redirects=False) as primary:
-        assert _login(primary).headers.get("location") == "/admin"
-
-    # Switching back persists for that account only.
-    with TestClient(app, follow_redirects=False) as extra:
-        _login(extra, "helper", HELPER_PW)
-        simple = extra.get("/admin/simple")
-        resp = extra.post("/admin/ui-mode", data={
-            "csrf": _csrf_from(simple.text), "mode": "advanced",
-        })
         assert resp.headers.get("location", "").startswith("/admin?msg=")
     with TestClient(app, follow_redirects=False) as extra:
         assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        assert "Switch to ADV Settings" in extra.get("/admin").text
 
 
 def test_primary_can_create_login_starting_in_simple_mode(data_dir):
@@ -158,10 +172,15 @@ def test_primary_can_create_login_starting_in_simple_mode(data_dir):
     assert rows["guided"]["ui_mode"] == "simple"
 
     with TestClient(app, follow_redirects=False) as guided:
-        assert _login(guided, "guided", HELPER_PW).headers.get("location") == "/admin/simple"
+        assert _login(guided, "guided", HELPER_PW).headers.get("location") == "/admin"
+        dashboard = guided.get("/admin")
+        assert "Switch to ADV Settings" in dashboard.text  # Simple sidebar
 
 
-def test_simple_page_walkthrough_resume_and_fetch_stays_simple(data_dir):
+def test_simple_walkthrough_sidebar_jit_resume_and_fetch(data_dir):
+    """No dedicated Simple page any more: normal pages carry the Simple
+    sidebar, the just-in-time popup names the next sidebar item, and
+    fetching/resuming works exactly as before."""
     from fastapi.testclient import TestClient
 
     from app import auth, lite_import
@@ -176,70 +195,49 @@ def test_simple_page_walkthrough_resume_and_fetch_stays_simple(data_dir):
     auth.set_practice_mode(auth.get_account("helper")["id"], True)
 
     with TestClient(app, follow_redirects=False) as extra:
-        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/simple"
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
 
-        page = extra.get("/admin/simple")
+        # The Simple sidebar carries the steps + waiting/fetch box; the
+        # page layout itself gains no banner card.
+        page = extra.get("/admin")
+        assert page.text.count('action="/admin/lite/fetch-next"') == 1
         assert page.status_code == 200
-        for label in (
-            "Load your DB file",
-            "Check the columns",
-            "Fetch &amp; process the next sounds",
-            "Review &amp; edit",
-            "Download the finished DB",
-            "Pick up where you left off",
-            "0 of 7 sounds fetched",
-            "complete editor unchanged",
-            "Fetch next 5 sounds",
-        ):
+        for label in ("Load DB file", "Check columns", "Fetch next sounds",
+                      "Review &amp; edit", "Download finished DB"):
             assert label in page.text, label
-        assert f'href="/admin/lite/{import_id}/export"' in page.text
+        assert "simple-next-card" not in page.text
+        assert "Practice guide" in page.text  # JIT popup present
+        assert "Check columns" in page.text
+        assert "sample-submissions.csv" in page.text  # JIT names the file
 
         resp = extra.post("/admin/lite/fetch-next", data={
             "csrf": _csrf_from(page.text),
             "import_id": str(import_id),
-            "next": "/admin/simple",
         })
         assert resp.status_code == 303
-        assert resp.headers.get("location", "").startswith("/admin/simple?msg=")
+        assert resp.headers.get("location", "").startswith("/admin?msg=")
 
-        # Resume view: progress persisted, and the banner now points at
-        # reviewing the waiting batch before fetching more.
-        page = extra.get("/admin/simple")
-        assert "5 of 7 sounds fetched" in page.text
-        assert "sound(s) are waiting for you" in page.text
-        assert "Review the sounds already waiting in Step 4 first" in page.text
-        assert page.text.count("Do this next") >= 2
-
-        # Fetch the remaining practice sounds from Simple; it stays there.
-        resp = extra.post("/admin/lite/fetch-next", data={
-            "csrf": _csrf_from(page.text),
-            "import_id": str(import_id),
-            "next": "/admin/simple",
-        })
-        assert resp.status_code == 303
-        assert resp.headers.get("location", "").startswith("/admin/simple?msg=")
-        page = extra.get("/admin/simple")
-        assert "7 of 7 sounds fetched" in page.text
-        assert "7 sound(s) are waiting for you" in page.text
+        # Resume: five fetched, waiting for review; JIT says so.
+        page = extra.get("/admin")
+        assert "Review &amp; edit" in page.text
+        assert "waiting" in page.text.lower()
 
         # Full editing is one click away and unchanged on the dashboard
         # (checked while sounds are still pending, as the editor lives
         # on the pending review cards).
-        dashboard = extra.get("/admin")
-        assert dashboard.status_code == 200
-        assert "Filters" in dashboard.text
-        assert "Dynamics" in dashboard.text
-        assert "Recently processed" in dashboard.text
+        assert "Filters" in page.text
+        assert "Dynamics" in page.text
+        assert "Recently processed" in page.text
 
         # Simulate finishing the reviews (the review route itself is
-        # covered elsewhere): Simple must now point at the download.
+        # covered elsewhere): JIT now points at the download step.
         with get_conn() as conn:
             conn.execute(
                 "UPDATE submissions SET status='approved', reviewed_by='helper' WHERE status='pending'"
             )
-        page = extra.get("/admin/simple")
-        assert "has been fetched and reviewed. Download your finished DB file now" in page.text
-        assert page.text.count("Do this next") >= 2
+        page = extra.get("/admin")
+        assert "Download finished DB" in page.text
+        assert "simple-next-card" not in page.text
 
 
 def test_simple_guide_preference_is_per_account(data_dir):
@@ -269,10 +267,11 @@ def test_simple_guide_banner_can_be_disabled_from_banner(data_dir):
     auth.create_account("helper", HELPER_PW, ui_mode="simple")
 
     with TestClient(app, follow_redirects=False) as extra:
-        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/simple"
-        page = extra.get("/admin/simple")
-        assert "simple-next-card" in page.text
-        assert "Turn off “Do this next” for my login" in page.text
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        page = extra.get("/admin")
+        assert "simple-next-card" not in page.text  # no banners anywhere
+        assert 'id="simple-jit-dialog"' in page.text
+        assert "Turn off just-in-time guide" in page.text
 
         # Bad CSRF changes nothing.
         resp = extra.post("/admin/simple-guide", data={
@@ -280,40 +279,46 @@ def test_simple_guide_banner_can_be_disabled_from_banner(data_dir):
         })
         assert resp.status_code == 303
         assert "err=" in resp.headers.get("location", "")
-        assert "simple-next-card" in extra.get("/admin/simple").text
+        assert 'id="simple-jit-dialog"' in extra.get("/admin").text
 
-        # Turn it off from the banner itself.
-        page = extra.get("/admin/simple")
+        # Turn it off from the sidebar footer toggle.
+        page = extra.get("/admin")
         resp = extra.post("/admin/simple-guide", data={
             "csrf": _csrf_from(page.text), "enabled": "0",
         })
         assert resp.status_code == 303
-        assert resp.headers.get("location", "").startswith("/admin/simple?msg=")
+        assert resp.headers.get("location", "").startswith("/admin?msg=")
 
-        page = extra.get("/admin/simple")
-        assert "simple-next-card" not in page.text
-        assert "Show “Do this next”" in page.text
+        page = extra.get("/admin")
+        assert 'id="simple-jit-dialog"' not in page.text
+        assert "Turn on just-in-time guide" in page.text
 
-        # And back on, from the Simple header.
+        # And back on.
         resp = extra.post("/admin/simple-guide", data={
             "csrf": _csrf_from(page.text), "enabled": "1",
         })
         assert resp.status_code == 303
-        assert "simple-next-card" in extra.get("/admin/simple").text
+        assert 'id="simple-jit-dialog"' in extra.get("/admin").text
 
-    # The preference is this login's only: the primary still gets guidance.
-    auth.set_ui_mode(auth.get_account("admin")["id"], "simple")
+    # The preference is this login's only: the primary (Simple by
+    # default, guide on) still gets the popup; in ADV Settings the
+    # popup is never shown.
     with TestClient(app, follow_redirects=False) as primary:
         _login(primary)
-        page = primary.get("/admin/simple")
-        assert "simple-next-card" in page.text
+        page = primary.get("/admin")
+        assert 'id="simple-jit-dialog"' in page.text
+        primary.post("/admin/ui-mode", data={
+            "csrf": _csrf_from(page.text), "mode": "advanced",
+        })
+        page = primary.get("/admin")
+        assert 'id="simple-jit-dialog"' not in page.text
 
 
-def test_simple_guide_banner_follows_through_step_screens(data_dir):
-    """The banner appears on the load, column-check and review screens
-    for a Simple-mode login with the guide on — including a working
-    confirm button at the top of the (long) column-check form — and
-    nowhere for an Advanced login or with the guide turned off."""
+def test_simple_jit_follows_through_step_screens(data_dir):
+    """The just-in-time popup appears on the load, column-check and
+    review screens for a Simple-mode login with the guide on — naming
+    the sidebar item to click, adding nothing to the page layout —
+    and nowhere for an Advanced login or with the guide turned off."""
     from fastapi.testclient import TestClient
 
     from app import auth, lite_import
@@ -323,13 +328,13 @@ def test_simple_guide_banner_follows_through_step_screens(data_dir):
     auth.create_account("helper", HELPER_PW, ui_mode="simple")
 
     with TestClient(app, follow_redirects=False) as extra:
-        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/simple"
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
 
-        # Load screen with nothing loaded: Step 1 banner up top.
+        # Load screen with nothing loaded: Step 1 popup.
         page = extra.get("/admin/lite")
-        assert "simple-next-card" in page.text
-        assert "No job loaded yet. Load a DB file to get started" in page.text
-        assert 'href="#lite-import-file"' in page.text
+        assert "simple-next-card" not in page.text
+        assert 'id="simple-jit-dialog"' in page.text
+        assert "Load DB file" in page.text  # popup names the sidebar item
 
     # Practice sounds fetched -> waiting for review.
     sample_id = lite_import.create_sample_import()
@@ -339,19 +344,18 @@ def test_simple_guide_banner_follows_through_step_screens(data_dir):
     with TestClient(app, follow_redirects=False) as extra:
         _login(extra, "helper", HELPER_PW)
 
-        # Review screen: banner names Step 4 and jumps to the queue.
+        # Review screen: popup names Step 4; the full editor is
+        # still there, unchanged.
         page = extra.get("/admin")
-        assert "simple-next-card" in page.text
-        assert "sound(s) are waiting for you" in page.text
-        assert "Go to the waiting sounds" in page.text
-        assert 'href="#review-queue"' in page.text
-        # The full editor is still there, unchanged.
+        assert "simple-next-card" not in page.text
+        assert 'id="simple-jit-dialog"' in page.text
+        assert "Review &amp; edit" in page.text
         assert "Filters" in page.text
 
         # Load screen now points at reviewing what is waiting.
         page = extra.get("/admin/lite")
-        assert "simple-next-card" in page.text
-        assert "Review sounds (full editor)" in page.text
+        assert 'id="simple-jit-dialog"' in page.text
+        assert "Review &amp; edit" in page.text
 
     # An unconfirmed upload: load screen and column-check screen.
     detected_id = lite_import.create_import(
@@ -365,43 +369,43 @@ def test_simple_guide_banner_follows_through_step_screens(data_dir):
         _login(extra, "helper", HELPER_PW)
 
         page = extra.get("/admin/lite")
-        assert "simple-next-card" in page.text
-        assert "is loaded but not confirmed yet" in page.text
+        assert 'id="simple-jit-dialog"' in page.text
+        assert "practice-subs.csv" in page.text
         assert f'href="/admin/lite/{detected_id}/confirm"' in page.text
 
-        # Column-check screen: the confirm button lives in the top
-        # banner too (form= submits the mapping form below), so the
-        # journey does not depend on scrolling to the page bottom.
+        # Column-check screen: the popup names the confirm button;
+        # there is exactly one confirm button (the form's own, at the
+        # bottom), and the mapping form itself is untouched.
         page = extra.get(f"/admin/lite/{detected_id}/confirm")
-        assert "simple-next-card" in page.text
-        assert "scroll to the bottom of the page" in page.text
-        assert 'form="lite-confirm-form"' in page.text
+        assert "simple-next-card" not in page.text
+        assert 'id="simple-jit-dialog"' in page.text
         assert 'id="lite-confirm-form"' in page.text
-        assert "Confirm layout &amp; fetch first 5 files" in page.text
+        assert page.text.count('id="lite-confirm-form"') == 1
 
-        # Turning the guide off removes the banner from every screen,
-        # while the bottom confirm button remains for the page itself.
+        # Turning the guide off removes the popup from every screen.
         resp = extra.post("/admin/simple-guide", data={
             "csrf": _csrf_from(page.text), "enabled": "0",
         })
         assert resp.status_code == 303
-        assert "simple-next-card" not in extra.get("/admin/lite").text
-        assert "simple-next-card" not in extra.get(f"/admin/lite/{detected_id}/confirm").text
-        assert 'id="lite-confirm-form"' in extra.get(f"/admin/lite/{detected_id}/confirm").text
-        assert "simple-next-card" not in extra.get("/admin").text
+        assert 'id="simple-jit-dialog"' not in extra.get("/admin/lite").text
+        assert 'id="simple-jit-dialog"' not in extra.get(f"/admin/lite/{detected_id}/confirm").text
+        assert 'id="simple-jit-dialog"' not in extra.get("/admin").text
 
-    # Advanced logins never see the banner on the step screens.
+    # Advanced logins never see the popup on the step screens.
     with TestClient(app, follow_redirects=False) as primary:
         _login(primary)
-        assert "simple-next-card" not in primary.get("/admin/lite").text
-        assert "simple-next-card" not in primary.get(f"/admin/lite/{detected_id}/confirm").text
-        assert "simple-next-card" not in primary.get("/admin").text
+        primary.post("/admin/ui-mode", data={
+            "csrf": _csrf_from(primary.get("/admin").text), "mode": "advanced",
+        })
+        assert 'id="simple-jit-dialog"' not in primary.get("/admin/lite").text
+        assert 'id="simple-jit-dialog"' not in primary.get(f"/admin/lite/{detected_id}/confirm").text
+        assert 'id="simple-jit-dialog"' not in primary.get("/admin").text
 
 
 def test_simple_sidebar_sections_order_and_trimmed_settings(data_dir):
     """Simple-mode logins get the workflow sidebar (Start / Input /
     Edit & Review / Output, in use order) on every admin page —
-    including the Simple home page — with Settings trimmed to the
+    on the normal pages — with Settings trimmed to the
     sections a Simple-mode person still uses. Advanced logins keep
     the full sidebar; switching modes brings the rest back."""
     from fastapi.testclient import TestClient
@@ -414,7 +418,7 @@ def test_simple_sidebar_sections_order_and_trimmed_settings(data_dir):
 
     with TestClient(app, follow_redirects=False) as extra:
         _login(extra, "helper", HELPER_PW)
-        for url in ("/admin/simple", "/admin", "/admin/lite"):
+        for url in ("/admin", "/admin/lite"):
             page = extra.get(url)
             assert page.status_code == 200, url
             for title in (">Start<", ">Input<", "Edit &amp; Review", ">Output<", ">Settings<"):
@@ -436,14 +440,17 @@ def test_simple_sidebar_sections_order_and_trimmed_settings(data_dir):
                            "Real-Time Recording Sheet"):
                 assert hidden not in page.text, (url, hidden)
 
+    # Switch the helper to ADV Settings: full sidebar returns.
+    auth.set_ui_mode(auth.get_account("helper")["id"], "advanced")
     with TestClient(app, follow_redirects=False) as primary:
-        _login(primary)
+        _login(primary, "helper", HELPER_PW)
         page = primary.get("/admin")
         assert ">Workflow<" in page.text
         assert "General &amp; branding" in page.text
         assert "Discord bot" in page.text
         assert "Real-Time Log" in page.text
         assert "Real-Time Recording Sheet" not in page.text
+        assert "Switch to Simple" in page.text
 
 
 def test_practice_mode_enter_creates_sample_per_login(data_dir):
@@ -457,16 +464,16 @@ def test_practice_mode_enter_creates_sample_per_login(data_dir):
 
     with TestClient(app, follow_redirects=False) as extra:
         _login(extra, "helper", HELPER_PW)
-        page = extra.get("/admin/simple")
+        page = extra.get("/admin")
 
         bad = extra.post("/admin/practice-mode", data={
-            "csrf": "nope", "enabled": "1", "next": "/admin/simple",
+            "csrf": "nope", "enabled": "1", "next": "/admin",
         })
         assert bad.status_code == 303
         assert auth.practice_mode_of(helper_id) is False
 
         resp = extra.post("/admin/practice-mode", data={
-            "csrf": _csrf_from(page.text), "enabled": "1", "next": "/admin/simple",
+            "csrf": _csrf_from(page.text), "enabled": "1", "next": "/admin",
         })
         assert resp.status_code == 303
         assert "/confirm" in resp.headers.get("location", "")
@@ -507,7 +514,7 @@ def test_practice_mode_isolates_real_job(data_dir, tmp_path):
 
     with TestClient(app, follow_redirects=False) as extra:
         _login(extra, "helper", HELPER_PW)
-        # Real mode: real queue only, no practice banner.
+        # Real mode: real queue only.
         dash = extra.get("/admin")
         assert "realone" in dash.text
         assert "sample1" not in dash.text
@@ -515,16 +522,23 @@ def test_practice_mode_isolates_real_job(data_dir, tmp_path):
 
         # Enter practice (confirmed in the UI; server just records it).
         resp = extra.post("/admin/practice-mode", data={
-            "csrf": _csrf_from(dash.text), "enabled": "1", "next": "/admin/simple",
+            "csrf": _csrf_from(dash.text), "enabled": "1", "next": "/admin",
         })
         assert resp.status_code == 303
 
         dash = extra.get("/admin")
         assert "sample1" in dash.text
         assert "realone" not in dash.text
-        assert "Practice mode — fake sounds only" in dash.text
+        # No banner card: only the exit-confirmation dialog, and the
+        # sidebar itself is untouched by practice (Settings links
+        # stay; saves are refused server-side).
+        assert "practice-banner" not in dash.text
         assert 'id="practice-leave-dialog"' in dash.text
-        assert dash.text.count("practice-leave-open") >= 2
+        assert "Leave practice mode" in dash.text
+        assert "Audio pipeline" in dash.text
+        assert 'href="/admin/settings?section=audio"' in dash.text
+        assert "Practice mode — fake sounds only" not in dash.text or "practice-banner" not in dash.text
+        assert dash.text.count("practice-leave-open") >= 2  # button + wiring
 
         # Cross-mode review is refused server-side, sound untouched.
         resp = extra.post("/admin/review", data={
@@ -571,10 +585,10 @@ def test_practice_mode_isolates_real_job(data_dir, tmp_path):
 
         # Confirmed exit lands back on the real job, practice gone.
         resp = extra.post("/admin/practice-mode", data={
-            "csrf": _csrf_from(dash.text), "enabled": "0", "next": "/admin/simple",
+            "csrf": _csrf_from(dash.text), "enabled": "0", "next": "/admin",
         })
         assert resp.status_code == 303
-        assert "/admin/simple" in resp.headers.get("location", "")
+        assert resp.headers.get("location", "").startswith("/admin?msg=")
         assert "left+practice+mode" in resp.headers.get("location", "")
 
         dash = extra.get("/admin")

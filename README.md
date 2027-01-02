@@ -4,10 +4,13 @@
 
 Your site took the submissions and produced a database file (usually a
 spreadsheet) plus the sound files somewhere. SpeedOfSoundLite takes that
-DB file, pulls the sounds in batches of five into a review queue, and
-runs them through the full review desk — play, trim, EQ, dynamics,
-noise/gate, approve/reject — then hands you back **one updated DB file**
-with the results, and can upload approved finals straight to a
+DB file, pulls the next five entries from it into a review queue (then
+the next five when you fetch again, until every entry is pulled — five
+is the batch size, not a limit), runs them through the full review
+desk — play, trim, EQ, dynamics, noise/gate, approve/reject — then
+hands you back **one updated DB file containing every entry from the
+source file**, with results filled in for the ones already processed,
+and can upload approved finals straight to a
 destination you choose.
 
 > This is the Lite edition's standalone repo. The full version (with its
@@ -67,13 +70,16 @@ All of this lives under **Lite import** in the admin sidebar.
    TSV) and this import's **backup rule** (see below). Reopen this
    screen any time to change the layout — unfetched rows and exports
    pick up the new mapping.
-3. **Review in batches of five.** Confirming fetches the first 5
-   sounds from the locations recorded in your DB and runs them through
-   the normal processing pass (decode check, loudness measurement)
-   into the review queue. **Fetch next 5 sounds** (sidebar, and the
-   review page when a batch runs out) pulls the next batch. Broken
-   links become error rows you can see and retry — they never stop
-   the batch.
+3. **Review in batches of five — as many batches as it takes.**
+   Confirming fetches the first 5 sounds from the locations recorded
+   in your DB and runs them through the normal processing pass
+   (decode check, loudness measurement) into the review queue.
+   **Fetch next 5 sounds** (sidebar, and the review page when a batch
+   runs out) pulls the *next* five entries — fetch again for the next
+   five after that, and so on until every entry has been pulled.
+   Five is only the batch size, never a limit on how much of the DB
+   you can work through. Broken links become error rows you can see
+   and retry — they never stop the batch.
 4. **Approve / reject as usual.** The review desk is unchanged:
    - **Info card** — name, public/private, submitter + Twitch ID,
      file, date, duration, loudness, description, and the
@@ -105,10 +111,12 @@ All of this lives under **Lite import** in the admin sidebar.
    Upload-back failures are logged; the approval itself still stands.
 6. **Take the finished DB.** Each import keeps **one current DB file**
    that updates itself after every batch and every review — no new
-   file per batch. Download it from the Lite page (**Export DB**) or
-   from **Download DB & Files** (which can also bundle DB + sound
-   files in a ZIP). It uses your confirmed layout and format, with
-   review results filled in.
+   file per batch. It always contains **every entry from your source
+   DB file**: entries already processed carry their review results,
+   entries not yet fetched keep their original values. Download it
+   from the Lite page (**Export DB**) or from **Download DB & Files**
+   (which can also bundle DB + sound files in a ZIP). It uses your
+   confirmed layout and format.
 
 ## The backup rule (why some sounds wait)
 

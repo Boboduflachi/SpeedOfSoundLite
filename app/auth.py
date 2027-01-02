@@ -171,19 +171,19 @@ def create_admin(username: str, password: str) -> None:
         if conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone():
             raise ValueError("An account already exists.")
         conn.execute(
-            "INSERT INTO admins(username, password_hash, role, ui_mode, created_at) VALUES(?, ?, 'admin', 'advanced', ?)",
+            "INSERT INTO admins(username, password_hash, role, ui_mode, created_at) VALUES(?, ?, 'admin', 'simple', ?)",
             (username, hash_password(password), now_iso()),
         )
 
 
-def create_account(username: str, password: str, ui_mode: str = "advanced") -> int:
+def create_account(username: str, password: str, ui_mode: str = "simple") -> int:
     """Create an extra login (role `user`). Caller must be the primary.
 
     `ui_mode` is the account's landing mode after login: the guided
     Simple page or the full Advanced dashboard.
     """
     username = _clean_username(username)
-    ui_mode = (ui_mode or "advanced").strip().lower()
+    ui_mode = (ui_mode or "simple").strip().lower()
     if ui_mode not in UI_MODES:
         raise ValueError("Starting mode must be simple or advanced.")
     if not password_is_strong(password):
@@ -207,7 +207,7 @@ def ui_mode_of(row) -> str:
     if isinstance(row, int):
         row = get_account_by_id(row)
     mode = str(_row_values(row).get("ui_mode") or "").strip().lower()
-    return mode if mode in UI_MODES else "advanced"
+    return mode if mode in UI_MODES else "simple"
 
 
 def set_ui_mode(account_id: int, mode: str) -> None:

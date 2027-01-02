@@ -297,7 +297,9 @@ def test_sample_import_and_continuous_export_file(data_dir):
         assert "Create sample test import" in page
         assert "Real-Time Log" in page
         assert "Download DB &amp; Files" in page
-        assert "Twitch Bot Index setup" in page or "/admin/settings?section=bots" in page
+        # Admin is Simple by default now: the Lite page shows the Simple
+        # sidebar (no Bots settings section); ADV Settings reveals it.
+        assert "Load DB file" in page
         # Logout asks first (save-your-work reminder).
         assert "Make sure you have saved or exported" in page
         assert 'onsubmit="return confirm(' in page
@@ -311,10 +313,21 @@ def test_sample_import_and_continuous_export_file(data_dir):
         assert "Welcome — quick tour" in page2  # markup exists for the Tutorial button...
         assert 'data-auto-open="1"' not in page2  # ...but no longer pops up on its own
         assert 'id="tutorial-open-btn"' in page2
+        # Practice mode on + 2 of 7 sample rows still unfetched: the
+        # sidebar offers exactly one fetch button (one consolidated
+        # waiting box, never a box per import).
         dash = client.get("/admin").text
-        assert "Fetch next 5 sounds" in dash  # next batch offered in the sidebar
-        assert "side-next-item" in dash  # ...as a sidebar block, not a page banner
+        assert "practice-leave-open" in dash  # really in practice mode
+        assert lite_import.confirmed_batches_pending(practice=True)
+        assert dash.count('action="/admin/lite/fetch-next"') == 1
+        assert "Fetch next 5 sounds" in dash
+        assert "side-next-item" in dash
         assert "lite-next-bar" not in dash
+        # ...fetching the rest leaves no fetch button anywhere.
+        client.post("/admin/lite/fetch-next", data={
+            "csrf": _csrf_from(dash), "import_id": str(import_id)})
+        dash = client.get("/admin").text
+        assert 'action="/admin/lite/fetch-next"' not in dash
         settings_page = client.get("/admin/settings?section=submissions").text
         assert "Turning this off: every sound goes straight into the review queue" in settings_page
 

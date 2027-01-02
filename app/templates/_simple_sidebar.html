@@ -8,7 +8,6 @@
 {% set resume_imp = confirmed_imp or (scoped_imports[0] if scoped_imports else none) %}
 
 <p class="side-title">Start</p>
-<a class="side-link{% if path == '/admin/simple' %} active{% endif %}" href="/admin/simple"{% if path == '/admin/simple' %} aria-current="page"{% endif %}>Simple mode</a>
 <button type="button" class="side-link side-button-link" id="tutorial-open-btn" title="Show the quick tutorial again">Tutorial</button>
 {% if current_practice_mode %}
 <button type="button" class="side-link side-button-link practice-leave-open">Leave practice mode <span class="side-step-state next">Practice on</span></button>
@@ -16,7 +15,7 @@
 <form method="post" action="/admin/practice-mode" class="side-action-form" onsubmit="return confirm('Enter practice mode?\n\nYou will work only with fake practice sounds. Nothing you do there touches the real job.');">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="enabled" value="1">
-  <input type="hidden" name="next" value="/admin/simple">
+  <input type="hidden" name="next" value="/admin">
   <button class="btn btn-sm" type="submit">Practice mode</button>
 </form>
 {% endif %}
@@ -31,12 +30,7 @@
 <a class="side-link" href="/admin/lite#lite-imports"><span class="step-badge side-step-badge">2</span> Check columns<span class="side-step-state">Waiting</span></a>
 {% endif %}
 {% if batch and pending_n == 0 %}
-<form method="post" action="/admin/lite/fetch-next" class="side-action-form" title="{{ batch.filename }} — {{ batch.remaining }} still waiting">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="import_id" value="{{ batch.import_id }}">
-  <input type="hidden" name="next" value="/admin/simple">
-  <button class="btn primary btn-sm" type="submit"><span class="step-badge side-step-badge">3</span> Fetch next 5 sounds</button>
-</form>
+<span class="side-link side-disabled" title="{{ batch.filename }} — {{ batch.remaining }} still waiting"><span class="step-badge side-step-badge">3</span> Fetch next sounds<span class="side-step-state next">Next</span></span>
 {% elif batch %}
 <span class="side-link side-disabled"><span class="step-badge side-step-badge">3</span> Fetch next sounds<span class="side-step-state">After review</span></span>
 {% elif confirmed_imp %}
@@ -64,9 +58,6 @@
 {% endif %}
 
 <p class="side-title">Settings</p>
-{% if current_practice_mode %}
-<p class="side-note">Settings are shared with the real job — leave practice mode to change them.</p>
-{% else %}
 {% set _sec = request.query_params.get('section', 'general') %}
 <a class="side-link sub{% if path == '/admin/settings' and _sec == 'audio' %} active{% endif %}" href="/admin/settings?section=audio">Audio pipeline</a>
 <a class="side-link sub{% if path == '/admin/settings' and _sec == 'submissions' %} active{% endif %}" href="/admin/settings?section=submissions">Submissions &amp; limits</a>
@@ -76,7 +67,6 @@
 {% if admin_is_primary %}
 <a class="side-link sub{% if path == '/admin/users' %} active{% endif %}" href="/admin/users"{% if path == '/admin/users' %} aria-current="page"{% endif %}>Logins</a>
 {% endif %}
-{% endif %}
 
 <div class="side-foot">
   {% if resume_imp %}<p class="side-progress">{{ resume_imp.fetched_rows }} of {{ resume_imp.total_rows }} fetched · {{ pending_n }} waiting</p>{% endif %}
@@ -85,12 +75,7 @@
     <form method="post" action="/admin/simple-guide" class="side-logout-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="enabled" value="{{ '0' if show_simple_guide else '1' }}">
-      <button class="btn btn-sm" type="submit">{{ 'Hide “Do this next”' if show_simple_guide else 'Show “Do this next”' }}</button>
-    </form>
-    <form method="post" action="/admin/ui-mode" class="side-logout-form">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="mode" value="advanced">
-      <button class="btn btn-sm" type="submit">Switch to Advanced</button>
+      <button class="btn btn-sm" type="submit">{{ 'Turn off just-in-time guide' if show_simple_guide else 'Turn on just-in-time guide' }}</button>
     </form>
     <form method="post" action="/admin/logout" class="side-logout-form" onsubmit="return confirm('Log out now?\n\nMake sure you have saved or exported anything you need first — unsaved work on this screen will be lost.');">
       <input type="hidden" name="csrf" value="{{ csrf }}">

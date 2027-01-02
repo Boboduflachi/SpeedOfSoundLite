@@ -268,10 +268,16 @@ def test_queue_counts_live_in_sidebar(data_dir):
     _sync_row("sidebarstats")
     with TestClient(app, follow_redirects=False) as client:
         _admin_login(client)
+        # Simple is the default now: its sidebar carries the progress
+        # line instead of the stats grid; ADV Settings shows the grid.
+        page = client.get("/admin").text
+        assert "side-stats-grid" not in page
+        assert '<section class="stats"' not in page  # dashboard row removed
+        client.post("/admin/ui-mode", data={
+            "csrf": _csrf_from(page), "mode": "advanced"})
         page = client.get("/admin").text
         assert "side-stats-grid" in page
         assert "stat stat-pending side-stat" in page
-        assert '<section class="stats"' not in page  # dashboard row removed
         settings = client.get("/admin/settings").text
         assert "side-stats-grid" in settings  # permanent across admin pages
 

@@ -1,0 +1,59 @@
+{% if current_ui_mode == 'simple' and show_simple_guide and simple_next and simple_banner_page in ('review', 'lite', 'confirm') %}
+{# Just-in-time guide: a popup dialog only — nothing is added to the page
+   layout, functions stay where they usually are, and the sidebar is
+   untouched. Shown once per step per browser session (sessionStorage);
+   turn it off for this login in the sidebar footer. #}
+{% set sn = simple_next %}
+{% set _prefix = 'practice' if current_practice_mode else 'simple' %}
+{% set _title = 'Practice guide' if current_practice_mode else 'Simple guide' %}
+{% set _key = none %}
+{% set _body = none %}
+{% if simple_banner_page == 'confirm' and rec and rec.status != 'confirmed' %}
+  {% set _key = _prefix ~ '-jit-check-' ~ rec.id %}
+  {% set _body = '<strong>Next:</strong> check the columns on this page, then use the <strong>Confirm layout</strong> button at the bottom. In the sidebar this step is <strong>Input → Check columns</strong>.' %}
+{% elif sn.next_step == 1 %}
+  {% set _key = _prefix ~ '-jit-load' %}
+  {% set _body = '<strong>Next:</strong> in the sidebar under <strong>Input</strong>, click <strong>Load DB file</strong>.' %}
+{% elif sn.next_step == 2 and sn.detected_import %}
+  {% set _key = _prefix ~ '-jit-check-' ~ sn.detected_import.id %}
+  {% set _body = '<strong>Next:</strong> in the sidebar under <strong>Input</strong>, click <strong>Check columns</strong> for <strong>' ~ sn.detected_import.filename ~ '</strong>.' %}
+{% elif sn.next_step == 3 and sn.next_batch %}
+  {% set _key = _prefix ~ '-jit-fetch-' ~ sn.next_batch.import_id %}
+  {% set _body = '<strong>Next:</strong> in the sidebar under <strong>Input</strong>, click <strong>Fetch next sounds</strong>. It pulls the next five entries — fetch again for the next five, until every entry is pulled.' %}
+{% elif sn.next_step == 4 and sn.pending_count %}
+  {% set _key = _prefix ~ '-jit-review' %}
+  {% set _body = '<strong>Next:</strong> in the sidebar under <strong>Edit &amp; Review</strong>, click <strong>Review &amp; edit</strong>. ' ~ sn.pending_count ~ ' sound(s) are waiting.' %}
+{% elif sn.next_step == 4 %}
+  {% set _key = _prefix ~ '-jit-errors' %}
+  {% set _body = '<strong>Next:</strong> in the sidebar under <strong>Edit &amp; Review</strong>, click <strong>Review &amp; edit</strong> to check the processing errors.' %}
+{% elif sn.next_step == 5 and sn.confirmed_import %}
+  {% set _key = _prefix ~ '-jit-download-' ~ sn.confirmed_import.id %}
+  {% set _body = '<strong>Next:</strong> in the sidebar under <strong>Output</strong>, click <strong>Download finished DB</strong>. The file contains every entry from your source DB, with results filled in for the ones already processed.' %}
+{% endif %}
+{% if _body %}
+<dialog id="simple-jit-dialog" class="notice-dialog" data-jit-key="{{ _key }}" aria-labelledby="simple-jit-title">
+  <h2 id="simple-jit-title">{{ _title }}</h2>
+  <p>{{ _body | safe }}</p>
+  {% if current_practice_mode %}<p class="muted">Practice sounds are fake and stay in the practice area.</p>{% endif %}
+  <div class="notice-actions">
+    <button type="button" class="btn primary" id="simple-jit-ok">Got it</button>
+  </div>
+  <p class="muted">Just-in-time guide can be turned off in the sidebar footer.</p>
+</dialog>
+<script>
+(function () {
+  var dlg = document.getElementById("simple-jit-dialog");
+  if (!dlg) return;
+  var key = dlg.dataset.jitKey || "";
+  var seen = false;
+  try { seen = !!window.sessionStorage.getItem(key); } catch (e) { seen = false; }
+  if (seen) return;
+  try { window.sessionStorage.setItem(key, "1"); } catch (e) {}
+  function openDlg() { if (!dlg.open && dlg.showModal) dlg.showModal(); else if (!dlg.open) dlg.setAttribute("open", ""); }
+  var ok = document.getElementById("simple-jit-ok");
+  if (ok) ok.addEventListener("click", function () { if (dlg.close) dlg.close(); dlg.removeAttribute("open"); });
+  openDlg();
+})();
+</script>
+{% endif %}
+{% endif %}

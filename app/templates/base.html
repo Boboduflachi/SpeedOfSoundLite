@@ -32,8 +32,8 @@
 {% endif %}
 
 {% if admin_area %}
-<div class="admin-shell{% if simple_mode_page and current_ui_mode != 'simple' %} simple-shell{% endif %}">
-  {% if current_ui_mode == 'simple' or not simple_mode_page %}
+<div class="admin-shell">
+  {% if current_ui_mode == 'simple' or current_ui_mode == 'advanced' %}
   <aside class="admin-sidebar" aria-label="Admin workspace">
     <div class="side-brand">
       <a class="side-brand-link" href="/admin">Admin</a>
@@ -43,7 +43,6 @@
     {% else %}
     {% if modules.module_review %}
     <p class="side-title">Workflow</p>
-    <a class="side-link{% if path == '/admin/simple' %} active{% endif %}" href="/admin/simple"{% if path == '/admin/simple' %} aria-current="page"{% endif %}>Simple mode</a>
     <a class="side-link{% if path == '/admin' %} active{% endif %}" href="/admin"{% if path == '/admin' %} aria-current="page"{% endif %}>Review queue{% if admin_pending_count %} <span class="count-badge">{{ admin_pending_count }}</span>{% endif %}</a>
     <a class="side-link{% if path == '/admin/submissions' %} active{% endif %}" href="/admin/submissions"{% if path == '/admin/submissions' %} aria-current="page"{% endif %}>All submissions</a>
     <a class="side-link{% if path.startswith('/admin/lite') %} active{% endif %}" href="/admin/lite">Lite import</a>
@@ -84,18 +83,17 @@
       </div>
     </section>
     {% endif %}
+    {% endif %}
     {% if lite_batches %}
     <section class="side-next" aria-label="More sounds waiting in an import">
-      {% for b in lite_batches %}
       <div class="side-next-item">
-        <span class="side-next-text"><strong>{{ b.remaining }} more</strong> waiting<span class="fn">{{ b.filename }}</span></span>
+        <span class="side-next-text"><strong>{{ lite_batches | sum(attribute='remaining') }} more</strong> waiting{% for b in lite_batches %}<span class="fn">{{ b.filename }} ({{ b.remaining }})</span>{% endfor %}</span>
         <form method="post" action="/admin/lite/fetch-next" class="side-next-form">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <input type="hidden" name="import_id" value="{{ b.import_id }}">
+          <input type="hidden" name="import_id" value="{{ lite_batches[0].import_id }}">
           <button class="btn primary btn-sm" type="submit">Fetch next 5 sounds</button>
         </form>
       </div>
-      {% endfor %}
     </section>
     {% endif %}
     <div class="side-foot">
@@ -105,7 +103,7 @@
         <form method="post" action="/admin/ui-mode" class="side-logout-form">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="mode" value="advanced">
-          <button class="btn btn-sm" type="submit">Switch to Advanced</button>
+          <button class="btn btn-sm" type="submit">Switch to ADV Settings</button>
         </form>
         {% else %}
         <form method="post" action="/admin/ui-mode" class="side-logout-form">
@@ -121,7 +119,6 @@
         </form>
       </div>
     </div>
-    {% endif %}
   </aside>
   {% endif %}
 {% endif %}
@@ -129,7 +126,6 @@
   <main class="{{ 'admin-main' if admin_area else 'container' }}" id="main">
     {% if msg %}<div class="flash ok" role="status">{{ msg }}</div>{% endif %}
     {% if err %}<div class="flash bad" role="alert">{{ err }}</div>{% endif %}
-    {% if admin_area and current_practice_mode %}{% include "_practice_banner.html" %}{% endif %}
     {% block content %}{% endblock %}
   </main>
 
@@ -154,15 +150,17 @@
 
 
 {% if admin_area %}
+{% include "_practice_exit_dialog.html" %}
+{% include "_simple_jit_dialog.html" %}
 <dialog id="tutorial-dialog" class="notice-dialog tutorial-dialog" {% if show_tutorial %}data-auto-open="1"{% endif %} aria-labelledby="tutorial-title">
   <h2 id="tutorial-title">Welcome — quick tour</h2>
   <p class="muted">Here's the whole job in five steps. You only see this once.</p>
   <ol class="tutorial-steps">
     <li><strong>Feed in the DB file.</strong> Admin → <a href="/admin/lite">Lite import</a>: upload the database/spreadsheet the other site made from its submissions (CSV, TSV, XLSX, JSON, SQLite or ZIP). No file handy? <strong>Create sample test import</strong> generates seven practice sounds to learn on. <a href="/faq#lite-importing">Importing &amp; layout options</a></li>
     <li><strong>Check the layout.</strong> Lite reads the file and asks you to confirm which column is which, which columns your exported DB should include, and the <strong>backup rule</strong> for this import (whether a viewer's later sounds wait behind their first). Nothing downloads until you confirm. <a href="/faq#lite-backup-rule">How the backup rule works</a></li>
-    <li><strong>Review 5 at a time.</strong> Sounds are pulled in batches of five into the review queue, where you play, trim, EQ and approve or reject them as usual. When a batch runs out, the review page itself offers <strong>Fetch next 5 sounds</strong> — no hunting around. <a href="/faq#lite-review">Reviewing &amp; editing, step by step</a></li>
+    <li><strong>Pull the next five, review, repeat.</strong> The app pulls the next five entries from the DB file into the review queue, where you play, trim, EQ and approve or reject them as usual. When those are finished, fetch again and it pulls the next five — and so on until every entry has been pulled. Five is the batch size, not a limit. <a href="/faq#lite-review">Reviewing &amp; editing, step by step</a></li>
     <li><strong>Finals upload back.</strong> Approved sounds are sent to the destination you set under Lite import → Upload-back (or stay in this app's storage). <a href="/faq#lite-upload-back">Upload-back explained</a></li>
-    <li><strong>Download the finished DB.</strong> One DB file keeps updating as you work — grab it anytime from Lite import or Download DB &amp; Files, in CSV/XLSX/JSON/TSV with exactly the columns you chose. The Real-Time Log is this app's own live log; it's <em>not</em> the file you import. <a href="/faq#lite-db-download">Configuring your DB download</a> · <a href="/faq#lite-realtime-sheet">Real-Time Log vs the DB</a></li>
+    <li><strong>Download the finished DB.</strong> One DB file keeps updating as you work and always contains every entry from your source file — processed ones with results filled in, the rest still original. Grab it anytime from Lite import or Download DB &amp; Files, in CSV/XLSX/JSON/TSV with exactly the columns you chose. The Real-Time Log is this app's own live log; it's <em>not</em> the file you import. <a href="/faq#lite-db-download">Configuring your DB download</a> · <a href="/faq#lite-realtime-sheet">Real-Time Log vs the DB</a></li>
   </ol>
   <p class="muted">Stuck later? The <strong>Tutorial</strong> button in the sidebar brings this back — and the <a href="/faq#lite">full Lite guide</a> is always one click away.</p>
   <div class="notice-actions tutorial-actions">

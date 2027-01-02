@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS admins (
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user',
-    ui_mode TEXT NOT NULL DEFAULT 'advanced',
+    ui_mode TEXT NOT NULL DEFAULT 'simple',
     show_simple_guide INTEGER NOT NULL DEFAULT 1,
     practice_mode INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
@@ -223,10 +223,10 @@ def _ensure_admin_roles(conn) -> None:
         )
     if "ui_mode" not in cols:
         conn.execute(
-            "ALTER TABLE admins ADD COLUMN ui_mode TEXT NOT NULL DEFAULT 'advanced'"
+            "ALTER TABLE admins ADD COLUMN ui_mode TEXT NOT NULL DEFAULT 'simple'"
         )
     conn.execute(
-        "UPDATE admins SET ui_mode='advanced' "
+        "UPDATE admins SET ui_mode='simple' "
         "WHERE ui_mode IS NULL OR ui_mode NOT IN ('simple', 'advanced')"
     )
     if "show_simple_guide" not in cols:

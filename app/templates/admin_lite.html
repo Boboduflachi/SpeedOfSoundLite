@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Lite import</h1>
-    <p class="page-sub">Review submissions that were already collected elsewhere: import the DB file, confirm its layout, review batches of 5, then export the results DB. New here? <a href="/faq#lite">Read the Lite import guide</a>.</p>
+    <p class="page-sub">Review submissions that were already collected elsewhere: import the DB file, confirm its layout, pull and review the sounds five entries at a time (as many fetches as it takes to pull every entry), then export the results DB. New here? <a href="/faq#lite">Read the Lite import guide</a>.</p>
   </div>
   <div class="page-actions">
     <a class="btn" href="/admin">Review queue</a>
@@ -12,7 +12,6 @@
   </div>
 </div>
 
-{% include "_simple_next_banner.html" %}
 
 <section class="card" id="lite-import-file">
   <h2 class="section-title"><span class="step-badge">1</span> Import a DB file</h2>
@@ -71,7 +70,7 @@
 <section class="card" id="lite-imports">
   <h2 class="section-title"><span class="step-badge">3</span> Imports</h2>
   <p class="section-sub">Fetching runs the <strong>same automatic processing pass as the full version</strong> — file/decode checks, duration limit, and loudness normalization to your Settings target — before each sound reaches the queue. The one-primary-per-viewer <strong>backup rule</strong> applies too (later sounds from a viewer who already has one waiting are held as backups); turn it off per-import on the confirm screen, or app-wide under <a href="/admin/settings?section=submissions#backup-settings">Settings → Submissions &amp; limits</a>, and every sound goes straight to review.</p>
-  <p class="section-sub">Confirmed imports feed the review queue 5 files at a time. Each import keeps ONE current DB file (in Download DB &amp; Files → server copies) that updates itself after every batch and every review — it never makes a new file per batch.</p>
+  <p class="section-sub">Confirmed imports feed the review queue the next five entries at a time — fetch again for the next five, until every entry has been pulled; five is the batch size, not a limit. Each import keeps ONE current DB file (in Download DB &amp; Files → server copies) that updates itself after every batch and every review and always contains every entry from the source file — processed entries with results filled in, the rest still original. It never makes a new file per batch.</p>
   {% if imports %}
   <div class="table-wrap">
   <table class="table">

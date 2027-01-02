@@ -200,7 +200,7 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
             )
             context.setdefault(
                 "current_ui_mode",
-                auth.ui_mode_of(_account_row) if _account_row is not None else "advanced",
+                auth.ui_mode_of(_account_row) if _account_row is not None else "simple",
             )
             context.setdefault(
                 "show_simple_guide",
@@ -212,7 +212,7 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
             context.setdefault("current_account", None)
             context.setdefault("admin_username", "")
             context.setdefault("admin_is_primary", False)
-            context.setdefault("current_ui_mode", "advanced")
+            context.setdefault("current_ui_mode", "simple")
             context.setdefault("show_simple_guide", True)
             context.setdefault("current_practice_mode", False)
         try:
@@ -1037,7 +1037,8 @@ def admin_login(
         return RedirectResponse(url=f"/admin/login?err={_quote(error)}", status_code=303)
     auth.purge_expired_sessions()
     token, _csrf = auth.create_session(admin["id"], ttl_days=ttl)
-    landing = "/admin/simple" if auth.ui_mode_of(admin) == "simple" else "/admin"
+    # Both modes land on the normal dashboard; the sidebar carries the mode.
+    landing = "/admin"
     response = RedirectResponse(url=landing, status_code=303)
     response.set_cookie(
         auth.SESSION_COOKIE, token,
@@ -1071,7 +1072,7 @@ def admin_ui_mode(request: Request, mode: str = Form(...), csrf: str = Form(...)
         return redirect
     account = auth.get_account_by_id(session["admin_id"])
     current = auth.ui_mode_of(account)
-    fallback = "/admin/simple" if current == "simple" else "/admin"
+    fallback = "/admin"
     if not auth.csrf_valid(session, csrf):
         return RedirectResponse(url=f"{fallback}?err=Invalid+request.", status_code=303)
     try:
@@ -1081,10 +1082,9 @@ def admin_ui_mode(request: Request, mode: str = Form(...), csrf: str = Form(...)
             url=f"{fallback}?err={_quote(str(exc))}", status_code=303
         )
     normalized = (mode or "").strip().lower()
-    target = "/admin/simple" if normalized == "simple" else "/admin"
-    label = "Simple" if normalized == "simple" else "Advanced"
+    label = "Simple mode." if normalized == "simple" else "ADV Settings."
     return RedirectResponse(
-        url=f"{target}?msg={_quote('Switched to ' + label + ' mode.')}",
+        url=f"/admin?msg={_quote('Switched to ' + label)}",
         status_code=303,
     )
 
@@ -1100,7 +1100,7 @@ def admin_simple_guide(
     if redirect is not None:
         return redirect
     account = auth.get_account_by_id(session["admin_id"])
-    fallback = "/admin/simple" if auth.ui_mode_of(account) == "simple" else "/admin"
+    fallback = "/admin"
     if not auth.csrf_valid(session, csrf):
         return RedirectResponse(url=f"{fallback}?err=Invalid+request.", status_code=303)
     raw = (enabled or "").strip().lower()
@@ -1120,12 +1120,12 @@ def admin_simple_guide(
             url=f"{fallback}?err={_quote(str(exc))}", status_code=303
         )
     msg = (
-        "Do this next guidance turned on."
+        "Just-in-time guide turned on."
         if value
-        else "Do this next guidance turned off for your login."
+        else "Just-in-time guide turned off for your login."
     )
     return RedirectResponse(
-        url=f"/admin/simple?msg={_quote(msg)}", status_code=303
+        url=f"/admin?msg={_quote(msg)}", status_code=303
     )
 
 
@@ -1148,9 +1148,9 @@ def admin_practice_mode(
     if redirect is not None:
         return redirect
     account = auth.get_account_by_id(session["admin_id"])
-    fallback = "/admin/simple" if auth.ui_mode_of(account) == "simple" else "/admin"
+    fallback = "/admin"
     nxt = str(next_url or "")
-    if nxt in ("/admin", "/admin/simple", "/admin/lite") or (
+    if nxt in ("/admin", "/admin/lite") or (
         nxt.startswith("/admin/lite/") and nxt.endswith("/confirm") and "//" not in nxt
     ):
         target = nxt
@@ -1184,7 +1184,7 @@ def admin_practice_mode(
             "You left practice mode — you're back on the real job. "
             "Practice sounds stay in the practice area."
         )
-        if not (str(next_url or "") in ("/admin", "/admin/simple", "/admin/lite")):
+        if not (str(next_url or "") in ("/admin", "/admin/lite")):
             target = fallback
     sep = "&" if "?" in target else "?"
     return RedirectResponse(url=f"{target}{sep}msg={_quote(msg)}", status_code=303)
@@ -1500,64 +1500,13 @@ def _simple_guidance(practice=None) -> dict:
 
 @app.get("/admin/simple", response_class=HTMLResponse)
 def admin_simple_page(request: Request, session=Depends(get_admin_session)):
-    """Guided Simple-mode front door over the existing Lite/review flow.
-
-    Nothing here replaces the Advanced dashboard: loading, fetching,
-    exporting, and the full review editor remain the existing pages and
-    endpoints. This page just puts them in order, shows progress, and
-    makes the next action obvious.
-    """
+    """Retired guided page: Simple mode is the normal pages with the
+    Simple sidebar (plus just-in-time popups), so old links/bookmarks
+    simply land on the dashboard, preserving any msg/err."""
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
-    if not effective_modules(get_all())["module_review"]:
-        return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
-
-    guidance = _simple_guidance(practice=_session_practice(session))
-    imports = guidance["imports"]
-    confirmed = [item for item in imports if item.get("status") == "confirmed"]
-    resume_import = confirmed[0] if confirmed else (imports[0] if imports else None)
-    stats = guidance["stats"]
-    pending_count = guidance["pending_count"]
-    error_count = guidance["error_count"]
-    batches = guidance["batches"]
-    detected_import = guidance["detected_import"]
-    confirmed_import = guidance["confirmed_import"]
-    next_step = guidance["next_step"]
-
-    step_states = {step: "waiting" for step in range(1, 6)}
-    if imports:
-        step_states[1] = "done"
-    if confirmed_import is not None and detected_import is None:
-        step_states[2] = "done"
-    if confirmed_import is not None and not batches:
-        step_states[3] = "done"
-    if (
-        resume_import is not None
-        and int(resume_import.get("fetched_rows") or 0) > 0
-        and pending_count == 0
-        and error_count == 0
-    ):
-        step_states[4] = "done"
-    if confirmed_import is not None:
-        step_states[5] = "available"
-    step_states[next_step] = "next"
-
-    return render(
-        request,
-        "admin_simple.html",
-        simple_mode_page=True,
-        imports=imports[:5],
-        resume_import=resume_import,
-        detected_import=detected_import,
-        confirmed_import=confirmed_import,
-        batches=batches,
-        next_step=next_step,
-        next_batch=batches[0] if batches else None,
-        step_states=step_states,
-        pending_count=pending_count,
-        error_count=error_count,
-        stats=stats,
-    )
+    qs = request.url.query
+    return RedirectResponse(url=f"/admin?{qs}" if qs else "/admin", status_code=303)
 
 
 @app.get("/admin/lite", response_class=HTMLResponse)
@@ -1689,7 +1638,7 @@ async def admin_lite_fetch_next(request: Request):
            if summary["fetched"] else "Nothing left to fetch — every row is in the review queue.")
     # Simple mode's Fetch buttons ask to return to the guide; every other
     # caller keeps the historical landing on the review dashboard.
-    target = "/admin/simple" if str(form.get("next") or "") == "/admin/simple" else "/admin"
+    target = "/admin"
     return RedirectResponse(url=f"{target}?msg={_quote(msg)}", status_code=303)
 
 
@@ -1965,7 +1914,7 @@ def admin_user_create(
     request: Request,
     username: str = Form(...),
     password: str = Form(...),
-    ui_mode: str = Form("advanced"),
+    ui_mode: str = Form("simple"),
     csrf: str = Form(...),
 ):
     session, _account, redirect = require_primary(request)
