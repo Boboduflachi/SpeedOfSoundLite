@@ -68,18 +68,3 @@
 <a class="side-link sub{% if path == '/admin/users' %} active{% endif %}" href="/admin/users"{% if path == '/admin/users' %} aria-current="page"{% endif %}>Logins</a>
 {% endif %}
 
-<div class="side-foot">
-  {% if resume_imp %}<p class="side-progress">{{ resume_imp.fetched_rows }} of {{ resume_imp.total_rows }} fetched · {{ pending_n }} waiting</p>{% endif %}
-  {% if admin_username %}<p class="side-user">Signed in as <strong>{{ admin_username }}</strong></p>{% endif %}
-  <div class="side-actions">
-    <form method="post" action="/admin/simple-guide" class="side-logout-form">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="enabled" value="{{ '0' if show_simple_guide else '1' }}">
-      <button class="btn btn-sm" type="submit">{{ 'Turn off just-in-time guide' if show_simple_guide else 'Turn on just-in-time guide' }}</button>
-    </form>
-    <form method="post" action="/admin/logout" class="side-logout-form" onsubmit="return confirm('Log out now?\n\nMake sure you have saved or exported anything you need first — unsaved work on this screen will be lost.');">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="btn btn-sm" type="submit">Log out</button>
-    </form>
-  </div>
-</div>

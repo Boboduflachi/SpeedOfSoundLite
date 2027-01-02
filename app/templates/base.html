@@ -73,6 +73,7 @@
     {% if admin_is_primary %}
     <a class="side-link sub{% if path == '/admin/users' %} active{% endif %}" href="/admin/users"{% if path == '/admin/users' %} aria-current="page"{% endif %}>Logins</a>
     {% endif %}
+    {% endif %}
     {% if admin_stats %}
     <section class="side-stats" aria-label="Submission counts">
       <div class="side-stats-grid">
@@ -82,7 +83,6 @@
         <div class="stat stat-error side-stat"><span class="num">{{ admin_stats.get('error', 0) }}</span><span class="lbl">Errors</span></div>
       </div>
     </section>
-    {% endif %}
     {% endif %}
     {% if lite_batches %}
     <section class="side-next" aria-label="More sounds waiting in an import">
@@ -97,8 +97,19 @@
     </section>
     {% endif %}
     <div class="side-foot">
+      {% if current_ui_mode == 'simple' and simple_next %}
+      {% set _resume_imp = simple_next.confirmed_import or (simple_next.imports[0] if simple_next.imports else none) %}
+      {% if _resume_imp %}<p class="side-progress">{{ _resume_imp.fetched_rows }} of {{ _resume_imp.total_rows }} fetched · {{ simple_next.pending_count }} waiting</p>{% endif %}
+      {% endif %}
       {% if admin_username %}<p class="side-user">Signed in as <strong>{{ admin_username }}</strong></p>{% endif %}
       <div class="side-actions">
+        {% if current_ui_mode == 'simple' %}
+        <form method="post" action="/admin/simple-guide" class="side-logout-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="enabled" value="{{ '0' if show_simple_guide else '1' }}">
+          <button class="btn btn-sm" type="submit">{{ 'Turn off just-in-time guide' if show_simple_guide else 'Turn on just-in-time guide' }}</button>
+        </form>
+        {% endif %}
         {% if current_ui_mode == 'simple' %}
         <form method="post" action="/admin/ui-mode" class="side-logout-form">
           <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -112,7 +123,7 @@
           <button class="btn btn-sm" type="submit">Switch to Simple</button>
         </form>
         {% endif %}
-        <button type="button" class="btn btn-sm" id="tutorial-open-btn" title="Show the quick tutorial again">Tutorial</button>
+        {% if current_ui_mode != 'simple' %}<button type="button" class="btn btn-sm" id="tutorial-open-btn" title="Show the quick tutorial again">Tutorial</button>{% endif %}
         <form method="post" action="/admin/logout" class="side-logout-form" onsubmit="return confirm('Log out now?\n\nMake sure you have saved or exported anything you need first — unsaved work on this screen will be lost.');">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn btn-sm" type="submit">Log out</button>
