@@ -36,7 +36,7 @@
   {% if current_ui_mode == 'simple' or current_ui_mode == 'advanced' %}
   <aside class="admin-sidebar" aria-label="Admin workspace">
     <div class="side-brand">
-      <a class="side-brand-link" href="/admin">Admin</a>
+      <a class="side-brand-link" href="/admin">{{ admin_username or 'Admin' }}</a>
     </div>
     {% if current_ui_mode == 'simple' %}
     {% include "_simple_sidebar.html" %}
@@ -85,23 +85,15 @@
     </section>
     {% endif %}
     {% if lite_batches %}
-    <section class="side-next" aria-label="More sounds waiting in an import">
-      <div class="side-next-item">
-        <span class="side-next-text"><strong>{{ lite_batches | sum(attribute='remaining') }} more</strong> waiting{% for b in lite_batches %}<span class="fn">{{ b.filename }} ({{ b.remaining }})</span>{% endfor %}</span>
-        <form method="post" action="/admin/lite/fetch-next" class="side-next-form">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <input type="hidden" name="import_id" value="{{ lite_batches[0].import_id }}">
-          <button class="btn primary btn-sm" type="submit">Fetch next 5 sounds</button>
-        </form>
-      </div>
+    <section class="side-next" aria-label="Fetch the next batch of sounds">
+      <form method="post" action="/admin/lite/fetch-next" class="side-next-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="import_id" value="{{ lite_batches[0].import_id }}">
+        <button class="btn primary" type="submit">Fetch Next Batch</button>
+      </form>
     </section>
     {% endif %}
     <div class="side-foot">
-      {% if current_ui_mode == 'simple' and simple_next %}
-      {% set _resume_imp = simple_next.confirmed_import or (simple_next.imports[0] if simple_next.imports else none) %}
-      {% if _resume_imp %}<p class="side-progress">{{ _resume_imp.fetched_rows }} of {{ _resume_imp.total_rows }} fetched · {{ simple_next.pending_count }} waiting</p>{% endif %}
-      {% endif %}
-      {% if admin_username %}<p class="side-user">Signed in as <strong>{{ admin_username }}</strong></p>{% endif %}
       <div class="side-actions">
         {% if current_ui_mode == 'simple' %}
         <form method="post" action="/admin/simple-guide" class="side-logout-form">

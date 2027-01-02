@@ -19,7 +19,7 @@
   {% set _body = '<strong>Next:</strong> in the sidebar under <strong>Input</strong>, click <strong>Check columns</strong> for <strong>' ~ sn.detected_import.filename ~ '</strong>.' %}
 {% elif sn.next_step == 3 and sn.next_batch %}
   {% set _key = _prefix ~ '-jit-fetch-' ~ sn.next_batch.import_id %}
-  {% set _body = '<strong>Next:</strong> in the sidebar under <strong>Input</strong>, click <strong>Fetch next sounds</strong>. It pulls the next five entries — fetch again for the next five, until every entry is pulled.' %}
+  {% set _body = '<strong>Next:</strong> in the sidebar under <strong>Input</strong>, click <strong>Fetch Next Batch</strong>. It pulls the next five entries — fetch again for the next five, until every entry is pulled.' %}
 {% elif sn.next_step == 4 and sn.pending_count %}
   {% set _key = _prefix ~ '-jit-review' %}
   {% set _body = '<strong>Next:</strong> in the sidebar under <strong>Edit &amp; Review</strong>, click <strong>Review &amp; edit</strong>. ' ~ sn.pending_count ~ ' sound(s) are waiting.' %}

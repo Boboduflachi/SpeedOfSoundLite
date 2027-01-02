@@ -276,7 +276,10 @@ def test_queue_counts_live_in_sidebar(data_dir):
         assert '<section class="stats"' not in page  # dashboard row removed
         assert page.count('class="side-foot"') == 1  # one footer, not two
         assert page.count('id="tutorial-open-btn"') == 1
-        assert page.count("Signed in as") == 1
+        # No signed-in footer line any more: the login name sits in
+        # the sidebar brand at the top instead (admin here).
+        assert "Signed in as" not in page
+        assert 'class="side-brand-link" href="/admin">admin<' in page
         assert "Turn off just-in-time guide" in page  # Simple footer extra kept
         settings = client.get("/admin/settings").text
         assert "side-stats-grid" in settings  # permanent across admin pages
@@ -285,10 +288,11 @@ def test_queue_counts_live_in_sidebar(data_dir):
         page = client.get("/admin").text
         assert "side-stats-grid" in page
         assert "stat stat-pending side-stat" in page
-        # Exactly one footer block (one signed-in line, one logout,
-        # one tutorial button) whichever sidebar is showing.
+        # Exactly one footer block (one logout, one tutorial button)
+        # whichever sidebar is showing; brand still carries the name.
         assert page.count('id="tutorial-open-btn"') == 1
-        assert page.count("Signed in as") == 1
+        assert "Signed in as" not in page
+        assert 'class="side-brand-link" href="/admin">admin<' in page
 
 
 

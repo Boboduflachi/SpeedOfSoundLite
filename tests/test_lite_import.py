@@ -320,8 +320,8 @@ def test_sample_import_and_continuous_export_file(data_dir):
         assert "practice-leave-open" in dash  # really in practice mode
         assert lite_import.confirmed_batches_pending(practice=True)
         assert dash.count('action="/admin/lite/fetch-next"') == 1
-        assert "Fetch next 5 sounds" in dash
-        assert "side-next-item" in dash
+        assert dash.count("Fetch Next Batch") == 1  # button only, no side text
+        assert "side-next-text" not in dash
         assert "lite-next-bar" not in dash
         # ...fetching the rest leaves no fetch button anywhere.
         client.post("/admin/lite/fetch-next", data={

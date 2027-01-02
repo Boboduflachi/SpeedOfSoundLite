@@ -74,7 +74,7 @@ All of this lives under **Lite import** in the admin sidebar.
    Confirming fetches the first 5 sounds from the locations recorded
    in your DB and runs them through the normal processing pass
    (decode check, loudness measurement) into the review queue.
-   **Fetch next 5 sounds** (sidebar, and the review page when a batch
+   **Fetch Next Batch** (sidebar, and the review page when a batch
    runs out) pulls the *next* five entries — fetch again for the next
    five after that, and so on until every entry has been pulled.
    Five is only the batch size, never a limit on how much of the DB

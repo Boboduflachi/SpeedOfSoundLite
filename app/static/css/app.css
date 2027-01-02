@@ -139,7 +139,6 @@ code {
 .side-action-form .btn { width: 100%; }
 .side-disabled { opacity: 0.55; cursor: default; }
 .side-note { padding: 0 14px; color: var(--muted); font-size: 0.78rem; margin: 0 0 6px; }
-.side-progress { padding: 0 14px; color: var(--muted); font-size: 0.78rem; margin: 0 0 6px; }
 .admin-main { padding: 22px 28px 56px; min-width: 0; width: 100%; }
 
 .admin-sidebar {
@@ -1071,7 +1070,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
    rules throughout — same spec-sheet language as the rest.        */
 /* ------------------------------------------------------------------ */
 .side-brand { border-bottom: 1px solid var(--border); padding: 10px 14px; }
-.side-brand-link { color: var(--text); font-weight: 700; font-size: 1rem; }
+.side-brand-link { display: block; color: var(--text); font-weight: 700; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-brand-link:hover { text-decoration: none; }
 .brand-lockup {
   display: flex; align-items: center; gap: 12px;
@@ -1099,11 +1098,6 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   background: var(--bg);
   padding: 10px 12px 0;
 }
-.side-user {
-  margin: 0 0 6px;
-  font-family: var(--mono); font-size: 0.7rem; color: var(--muted);
-  letter-spacing: 0.04em;
-}
 .side-actions { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
 .side-actions .btn { width: 100%; min-width: 0; min-height: 27px; display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; font-size: 0.74rem; white-space: normal; text-align: center; line-height: 1.2; }
 .side-logout-form { width: 100%; min-width: 0; display: flex; margin: 0; }
@@ -1118,27 +1112,11 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
 .side-stat { border-radius: 0; padding: 6px 8px 4px 9px; display: flex; align-items: baseline; gap: 7px; }
 .side-stat .num { display: inline; font-size: 1.02rem; line-height: 1.2; }
 .side-stat .lbl { font-size: 0.6rem; letter-spacing: 0.07em; white-space: nowrap; }
-.side-next { flex: none; padding: 6px 12px 2px; display: flex; flex-direction: column; gap: 4px; }
-.side-next-item {
-  border: 1px solid var(--border);
-  border-radius: 0;
-  background: #1d1917;
-  padding: 6px 8px;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.side-next-text { font-size: 0.75rem; line-height: 1.3; min-width: 0; }
-.side-next-text .fn {
-  display: block;
-  color: var(--muted);
-  font-size: 0.7rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.side-next-form { margin: 0 0 0 auto; flex: none; }
-.side-next-form .btn { white-space: normal; text-align: center; line-height: 1.25; padding: 5px 9px; }
+.side-next { flex: none; padding: 8px 12px 4px; }
+.side-next-form { margin: 0; }
+.side-next-form .btn { width: 100%; padding: 8px 10px; font-size: 0.8rem; white-space: nowrap; text-align: center; }
+.layout-editor-panel { border: 1px solid var(--border); border-left: 4px solid var(--primary); background: var(--surface-2); padding: 16px 18px 6px; margin-top: 20px; }
+.layout-editor-panel h3 { margin-top: 0; }
 @media (max-height: 920px) {
   .side-title { margin: 10px 14px 3px; }
   .side-link { padding-top: 4px; padding-bottom: 4px; }
