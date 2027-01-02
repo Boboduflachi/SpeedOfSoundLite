@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS admins (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user',
     created_at TEXT NOT NULL
 );
 
@@ -198,10 +199,39 @@ def _ensure_status_check(conn) -> None:
     )
 
 
+def _ensure_admin_roles(conn) -> None:
+    """Add the accounts `role` column to older databases and normalize it.
+
+    The earliest account is the primary login (`admin`); every later
+    account is a regular `user` login. Existing rows/passwords/sessions
+    are preserved — this only adds/flags the column.
+    """
+    cols = {
+        r["name"] for r in conn.execute("PRAGMA table_info(admins)").fetchall()
+    }
+    if not cols:
+        return
+    if "role" not in cols:
+        conn.execute(
+            "ALTER TABLE admins ADD COLUMN role TEXT NOT NULL DEFAULT 'user'"
+        )
+    primary = conn.execute("SELECT MIN(id) AS pid FROM admins").fetchone()
+    if primary is None or primary["pid"] is None:
+        return
+    conn.execute(
+        "UPDATE admins SET role='admin' WHERE id=?", (primary["pid"],)
+    )
+    conn.execute(
+        "UPDATE admins SET role='user' WHERE id != ? AND role != 'user'",
+        (primary["pid"],),
+    )
+
+
 def init_db() -> None:
     os.makedirs(data_dir(), exist_ok=True)
     with get_conn() as conn:
         conn.executescript(SCHEMA)
+        _ensure_admin_roles(conn)
         _ensure_status_check(conn)
         # Migrate older databases that predate newer columns.
         existing = {

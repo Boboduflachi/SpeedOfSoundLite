@@ -55,6 +55,9 @@
     {% endif %}
     <p class="side-title">Configure</p>
     <a class="side-link{% if path == '/admin/settings' %} active{% endif %}" href="/admin/settings"{% if path == '/admin/settings' %} aria-current="page"{% endif %}>Settings</a>
+    {% if admin_is_primary %}
+    <a class="side-link{% if path == '/admin/users' %} active{% endif %}" href="/admin/users"{% if path == '/admin/users' %} aria-current="page"{% endif %}>Logins</a>
+    {% endif %}
     {% set _sec = request.query_params.get('section', 'general') %}
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'general' %} active{% endif %}" href="/admin/settings?section=general">General &amp; branding</a>
     <a class="side-link sub{% if path == '/admin/settings' and _sec == 'audio' %} active{% endif %}" href="/admin/settings?section=audio">Audio pipeline</a>

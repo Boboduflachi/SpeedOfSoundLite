@@ -187,10 +187,20 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
         context.setdefault("show_header_branding", True)
     if session:
         try:
-            _admin_row = auth.get_admin()
-            context.setdefault("admin_username", _admin_row["username"] if _admin_row else "")
+            _account_row = auth.get_account_by_id(session["admin_id"])
+            context.setdefault("current_account", _account_row)
+            context.setdefault(
+                "admin_username",
+                _account_row["username"] if _account_row else "",
+            )
+            context.setdefault(
+                "admin_is_primary",
+                bool(_account_row is not None and auth.is_primary(_account_row)),
+            )
         except Exception:  # noqa: BLE001 - sidebar label is decorative
+            context.setdefault("current_account", None)
             context.setdefault("admin_username", "")
+            context.setdefault("admin_is_primary", False)
         try:
             _stats = processing.stats()
             context.setdefault("admin_pending_count", _stats.get("pending", 0))
@@ -280,11 +290,29 @@ def _submit_context(request: Request) -> dict:
 
 
 def current_admin(request: Request):
-    return auth.get_session(request.cookies.get(auth.SESSION_COOKIE))
+    session = auth.get_session(request.cookies.get(auth.SESSION_COOKIE))
+    if session is None:
+        return None
+    # A session whose account was deleted out from under it is not a login.
+    if auth.get_account_by_id(session["admin_id"]) is None:
+        return None
+    return session
+
+
+def current_account(request: Request):
+    """The signed-in account row (primary or extra login), or None."""
+    session = current_admin(request)
+    if session is None:
+        return None
+    return auth.get_account_by_id(session["admin_id"])
 
 
 def get_admin_session(request: Request):
-    """FastAPI dependency: returns the admin session row, or None."""
+    """FastAPI dependency: returns the session row, or None.
+
+    Every login (primary or extra) gets the same admin workspace; only
+    the login-management page is restricted to the primary account.
+    """
     return current_admin(request)
 
 
@@ -294,6 +322,23 @@ def require_admin(request: Request):
     if session is None:
         return None, RedirectResponse(url="/admin/login", status_code=303)
     return session, None
+
+
+def require_primary(request: Request):
+    """Returns (session_row, account_row, redirect_response).
+
+    Only the primary login may manage other logins.
+    """
+    session, redirect = require_admin(request)
+    if redirect is not None:
+        return None, None, redirect
+    account = auth.get_account_by_id(session["admin_id"])
+    if account is None or not auth.is_primary(account):
+        return session, None, RedirectResponse(
+            url="/admin?err=" + _quote("Only the primary login can manage other logins."),
+            status_code=303,
+        )
+    return session, account, None
 
 
 def public_csrf_ok(request: Request, token: str) -> bool:
@@ -1065,8 +1110,8 @@ async def admin_review(request: Request):
         gain_db = float(form.get("gain_db") or 0)
     except (TypeError, ValueError):
         return RedirectResponse(url="/admin?err=Invalid+review+values.", status_code=303)
-    admin_row = auth.get_admin()
-    admin_username = admin_row["username"] if admin_row else "admin"
+    account_row = auth.get_account_by_id(session["admin_id"])
+    admin_username = account_row["username"] if account_row else "admin"
     try:
         edits = processing.edits_from_form(form) if _setting_on(get_all(), "edit_tools_enabled") else {}
         reviewed = processing.review(
@@ -1545,15 +1590,118 @@ def admin_password_change(request: Request, new_password: str = Form(...), csrf:
     if not auth.csrf_valid(session, csrf):
         return RedirectResponse(url="/admin/settings?err=Invalid+request.", status_code=303)
     try:
-        auth.set_admin_password(new_password)
+        # Each login changes only its own password.
+        auth.set_account_password(session["admin_id"], new_password)
     except ValueError as exc:
         return RedirectResponse(url=f"/admin/settings?err={_quote(str(exc))}", status_code=303)
-    # A password change kills every other session (a stolen cookie dies
-    # with the old password); the browser making the change stays signed in.
-    admin_row = auth.get_admin()
-    if admin_row is not None:
-        auth.destroy_other_sessions(admin_row["id"], request.cookies.get(auth.SESSION_COOKIE))
+    # A password change kills every other session for this account (a
+    # stolen cookie dies with the old password); the browser making the
+    # change stays signed in. Other accounts' sessions are unaffected.
+    auth.destroy_other_sessions(session["admin_id"], request.cookies.get(auth.SESSION_COOKIE))
     return RedirectResponse(url="/admin/settings?msg=Password+changed.+Other+sessions+were+signed+out.", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Admin: extra logins (primary account only)
+#
+# Extra logins get the same workspace as the primary — every admin page
+# checks only for a valid session — except this page: managing logins
+# (create / delete / reset password) is restricted to the primary.
+# ---------------------------------------------------------------------------
+@app.get("/admin/users", response_class=HTMLResponse)
+def admin_users_page(request: Request, session=Depends(get_admin_session)):
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    _session, account, redirect = require_primary(request)
+    if redirect is not None:
+        return redirect
+    accounts = []
+    for row in auth.list_accounts():
+        item = dict(row)
+        item["is_primary_account"] = auth.is_primary(row)
+        accounts.append(item)
+    return render(
+        request,
+        "admin_users.html",
+        accounts=accounts,
+        current_account=account,
+    )
+
+
+@app.post("/admin/users/create")
+def admin_user_create(
+    request: Request,
+    username: str = Form(...),
+    password: str = Form(...),
+    csrf: str = Form(...),
+):
+    session, _account, redirect = require_primary(request)
+    if redirect is not None:
+        return redirect
+    if not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url="/admin/users?err=Invalid+request.", status_code=303)
+    try:
+        auth.create_account(username, password)
+    except ValueError as exc:
+        return RedirectResponse(
+            url=f"/admin/users?err={_quote(str(exc))}", status_code=303
+        )
+    return RedirectResponse(
+        url=f"/admin/users?msg={_quote('Login created for ' + username.strip() + '.')}",
+        status_code=303,
+    )
+
+
+@app.post("/admin/users/{account_id}/reset-password")
+def admin_user_reset_password(
+    account_id: int,
+    request: Request,
+    new_password: str = Form(...),
+    csrf: str = Form(...),
+):
+    session, _account, redirect = require_primary(request)
+    if redirect is not None:
+        return redirect
+    if not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url="/admin/users?err=Invalid+request.", status_code=303)
+    try:
+        auth.set_account_password(account_id, new_password)
+    except ValueError as exc:
+        return RedirectResponse(
+            url=f"/admin/users?err={_quote(str(exc))}", status_code=303
+        )
+    # A reset signs that login out everywhere; it must sign in afresh
+    # with the new password. (Resetting the primary's own password here
+    # would also sign this browser out — use Settings → Security for that,
+    # which keeps the current browser signed in.)
+    auth.destroy_other_sessions(account_id)
+    return RedirectResponse(
+        url="/admin/users?msg=Password+reset.+That+login+was+signed+out+everywhere.",
+        status_code=303,
+    )
+
+
+@app.post("/admin/users/{account_id}/delete")
+def admin_user_delete(
+    account_id: int,
+    request: Request,
+    csrf: str = Form(...),
+):
+    session, _account, redirect = require_primary(request)
+    if redirect is not None:
+        return redirect
+    if not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url="/admin/users?err=Invalid+request.", status_code=303)
+    try:
+        auth.delete_account(account_id)
+    except ValueError as exc:
+        return RedirectResponse(
+            url=f"/admin/users?err={_quote(str(exc))}", status_code=303
+        )
+    return RedirectResponse(
+        url="/admin/users?msg=Login+deleted+and+signed+out+everywhere.",
+        status_code=303,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -566,7 +566,8 @@
 
 {% if settings_section == 'security' %}
   <fieldset class="card">
-  <legend>Change admin password</legend>
+  <legend>Change your password</legend>
+  <p class="section-sub">Signed in as <strong>{{ admin_username }}</strong> — this changes only this login's password and signs out its other sessions.</p>
   <form method="post" action="/admin/password" class="form narrow">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="field">

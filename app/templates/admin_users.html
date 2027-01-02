@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Logins — SpeedOfSound{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Logins</h1>
+    <p class="page-sub">Only the primary login can open this page. Extra logins see the same workspace as you — Review queue, Lite import, Download DB, Settings — except this page. Each login has its own password and changes only that password under Settings → Security.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin">Review queue</a>
+    <a class="btn" href="/admin/settings?section=security">Settings → Security</a>
+  </div>
+</div>
+
+<section class="card">
+  <h2 class="section-title">Add a login</h2>
+  <p class="section-sub">Create the username and a temporary password, then hand them to the person through your usual channel. They can change the password themselves under Settings → Security.</p>
+  <form method="post" action="/admin/users/create" class="form" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid-3">
+      <div class="field">
+        <label for="new_username">Username</label>
+        <input type="text" id="new_username" name="username" required minlength="3" maxlength="40" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="new_user_password">Temporary password</label>
+        <input type="password" id="new_user_password" name="password" required minlength="12" autocomplete="new-password">
+        <small>At least 12 characters with at least 3 of: lowercase, uppercase, digits, symbols.</small>
+      </div>
+    </div>
+    <button class="btn primary" type="submit">Create login</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2 class="section-title">Existing logins</h2>
+  {% if accounts %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Username</th><th>Kind</th><th>Created</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for account in accounts %}
+      <tr>
+        <td><strong>{{ account.username }}</strong>{% if current_account and account.id == current_account.id %} <span class="muted">(you)</span>{% endif %}</td>
+        <td>{% if account.is_primary_account %}Primary login{% else %}Extra login{% endif %}</td>
+        <td class="muted">{{ account.created_at[:19].replace('T', ' ') if account.created_at else '' }}</td>
+        <td>
+          {% if account.is_primary_account %}
+            <span class="muted">Primary login — cannot be deleted. Change its password under Settings → Security.</span>
+          {% else %}
+            <form method="post" action="/admin/users/{{ account.id }}/reset-password" class="inline">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="password" name="new_password" required minlength="12" autocomplete="new-password" placeholder="New temporary password" aria-label="New password for {{ account.username }}">
+              <button class="btn btn-sm" type="submit">Reset password</button>
+            </form>
+            <form method="post" action="/admin/users/{{ account.id }}/delete" class="inline" onsubmit="return confirm('Delete the login {{ account.username }} and sign it out everywhere?');">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn btn-sm danger" type="submit">Delete login</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">No logins yet.</p>
+  {% endif %}
+</section>
+{% endblock %}
