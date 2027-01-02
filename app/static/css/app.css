@@ -131,7 +131,7 @@ code {
 .practice-banner { border-color: var(--warn); border-left: 4px solid var(--warn); }
 .practice-badge { background: var(--warn); color: var(--ink-on-primary); }
 .side-step-badge { width: 19px; height: 19px; font-size: 0.66rem; }
-.side-step-state { margin-left: auto; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.side-step-state { margin-left: auto; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .side-step-state.next { color: var(--primary-soft); }
 .side-step-state.done { color: var(--ok); }
 .side-button-link { background: none; border: 0; font: inherit; text-align: left; width: 100%; cursor: pointer; }
@@ -151,7 +151,9 @@ code {
   border-right: 1px solid var(--border);
   background: var(--bg-soft);
   display: flex; flex-direction: column; gap: 0;
+  min-width: 0;
 }
+.admin-sidebar > * { min-width: 0; max-width: 100%; }
 .side-title {
   font-family: var(--mono);
   font-size: 0.7rem; font-weight: 700;
@@ -159,7 +161,7 @@ code {
   color: var(--muted); margin: 13px 14px 4px;
 }
 .side-link {
-  display: flex; align-items: center; gap: 6px;
+  display: flex; align-items: center; gap: 6px; min-width: 0;
   padding: 5px 14px; border-radius: 0;
   color: var(--muted); font-weight: 600; font-size: 0.88rem;
 }
@@ -1099,22 +1101,22 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   padding: 10px 12px 0;
 }
 .side-actions { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
-.side-actions .btn { width: 100%; min-width: 0; min-height: 27px; display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; font-size: 0.74rem; white-space: normal; text-align: center; line-height: 1.2; }
+.side-actions .btn { width: 100%; min-width: 0; max-width: 100%; min-height: 27px; display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; font-size: 0.74rem; white-space: normal; overflow-wrap: anywhere; text-align: center; line-height: 1.2; }
 .side-logout-form { width: 100%; min-width: 0; display: flex; margin: 0; }
-.side-logout-form .btn { flex: 1; }
+.side-logout-form .btn { flex: 1; min-width: 0; }
 
 /* Sidebar queue counts: permanent 2x2 block above the foot. Sharp
    corners and hairline rules match the frame. The sidebar itself
    never scrolls — at short viewport heights the block (and the nav)
    compress instead of overflowing. */
 .side-stats { flex: none; padding: 8px 12px 2px; }
-.side-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-.side-stat { border-radius: 0; padding: 6px 8px 4px 9px; display: flex; align-items: baseline; gap: 7px; }
+.side-stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.side-stat { border-radius: 0; padding: 6px 8px 4px 9px; display: flex; align-items: baseline; gap: 7px; min-width: 0; overflow: hidden; }
 .side-stat .num { display: inline; font-size: 1.02rem; line-height: 1.2; }
 .side-stat .lbl { font-size: 0.6rem; letter-spacing: 0.07em; white-space: nowrap; }
 .side-next { flex: none; padding: 8px 12px 4px; }
 .side-next-form { margin: 0; }
-.side-next-form .btn { width: 100%; padding: 8px 10px; font-size: 0.8rem; white-space: nowrap; text-align: center; }
+.side-next-form .btn { width: 100%; min-width: 0; max-width: 100%; padding: 8px 10px; font-size: 0.78rem; white-space: normal; overflow-wrap: anywhere; text-align: center; }
 .layout-editor-panel { border: 1px solid var(--border); border-left: 4px solid var(--primary); background: var(--surface-2); padding: 16px 18px 6px; margin-top: 20px; }
 .layout-editor-panel h3 { margin-top: 0; }
 @media (max-height: 920px) {
@@ -1201,7 +1203,7 @@ fieldset.card, section.card, legend[id], h2[id] { scroll-margin-top: 92px; }
   .side-link.sub { display: none; }
   .side-foot {
     margin: 0 0 0 auto; border-top: none; background: transparent;
-    padding: 8px 12px;
+    padding: 8px 12px; min-width: 0; max-width: 100%;
   }
   .side-user { display: none; }
 }
