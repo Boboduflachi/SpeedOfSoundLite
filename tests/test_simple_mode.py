@@ -111,6 +111,7 @@ def test_mode_switch_controls_login_landing_per_account(data_dir):
         assert simple.status_code == 200
         assert 'class="admin-shell simple-shell"' in simple.text
         assert "Switch to Advanced" in simple.text
+        assert "No job loaded yet. Load a DB file to get started" in simple.text
         # Advanced remains directly reachable (preference is a landing
         # choice, not a lock-in), with its switch button offering Advanced.
         dashboard = extra.get("/admin")
@@ -160,6 +161,7 @@ def test_simple_page_walkthrough_resume_and_fetch_stays_simple(data_dir):
     from fastapi.testclient import TestClient
 
     from app import auth, lite_import
+    from app.database import get_conn
     from app.main import app
 
     auth.create_admin("admin", PRIMARY_PW)
@@ -193,13 +195,41 @@ def test_simple_page_walkthrough_resume_and_fetch_stays_simple(data_dir):
         assert resp.status_code == 303
         assert resp.headers.get("location", "").startswith("/admin/simple?msg=")
 
-        # Resume view in a fresh login: progress persisted (5 of 7).
+        # Resume view: progress persisted, and the banner now points at
+        # reviewing the waiting batch before fetching more.
         page = extra.get("/admin/simple")
         assert "5 of 7 sounds fetched" in page.text
+        assert "sound(s) are waiting for you" in page.text
+        assert "Review the sounds already waiting in Step 4 first" in page.text
+        assert page.text.count("Do this next") >= 2
 
-        # Full editing is one click away and unchanged on the dashboard.
+        # Fetch the remaining practice sounds from Simple; it stays there.
+        resp = extra.post("/admin/lite/fetch-next", data={
+            "csrf": _csrf_from(page.text),
+            "import_id": str(import_id),
+            "next": "/admin/simple",
+        })
+        assert resp.status_code == 303
+        assert resp.headers.get("location", "").startswith("/admin/simple?msg=")
+        page = extra.get("/admin/simple")
+        assert "7 of 7 sounds fetched" in page.text
+        assert "7 sound(s) are waiting for you" in page.text
+
+        # Full editing is one click away and unchanged on the dashboard
+        # (checked while sounds are still pending, as the editor lives
+        # on the pending review cards).
         dashboard = extra.get("/admin")
         assert dashboard.status_code == 200
         assert "Filters" in dashboard.text
         assert "Dynamics" in dashboard.text
         assert "Recently processed" in dashboard.text
+
+        # Simulate finishing the reviews (the review route itself is
+        # covered elsewhere): Simple must now point at the download.
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE submissions SET status='approved', reviewed_by='helper' WHERE status='pending'"
+            )
+        page = extra.get("/admin/simple")
+        assert "has been fetched and reviewed. Download your finished DB file now" in page.text
+        assert page.text.count("Do this next") >= 2

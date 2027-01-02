@@ -1314,6 +1314,47 @@ def admin_simple_page(request: Request, session=Depends(get_admin_session)):
     confirmed = [item for item in imports if item.get("status") == "confirmed"]
     resume_import = confirmed[0] if confirmed else (imports[0] if imports else None)
     stats = processing.stats()
+    pending_count = int(stats.get("pending", 0) or 0)
+    error_count = int(stats.get("error", 0) or 0)
+    batches = lite_import.confirmed_batches_pending()
+    detected_import = detected[0] if detected else None
+    confirmed_import = confirmed[0] if confirmed else None
+
+    # One obvious next action, derived from the actual job state:
+    # check an unconfirmed layout, review what's already waiting,
+    # fetch more only once the queue is clear, otherwise download.
+    if detected_import is not None:
+        next_step = 2
+    elif pending_count > 0:
+        next_step = 4
+    elif batches:
+        next_step = 3
+    elif confirmed_import is not None and error_count > 0:
+        next_step = 4
+    elif confirmed_import is not None:
+        next_step = 5
+    elif imports:
+        next_step = 2
+    else:
+        next_step = 1
+
+    step_states = {step: "waiting" for step in range(1, 6)}
+    if imports:
+        step_states[1] = "done"
+    if confirmed_import is not None and detected_import is None:
+        step_states[2] = "done"
+    if confirmed_import is not None and not batches:
+        step_states[3] = "done"
+    if (
+        resume_import is not None
+        and int(resume_import.get("fetched_rows") or 0) > 0
+        and pending_count == 0
+        and error_count == 0
+    ):
+        step_states[4] = "done"
+    if confirmed_import is not None:
+        step_states[5] = "available"
+    step_states[next_step] = "next"
 
     return render(
         request,
@@ -1321,10 +1362,14 @@ def admin_simple_page(request: Request, session=Depends(get_admin_session)):
         simple_mode_page=True,
         imports=imports[:5],
         resume_import=resume_import,
-        detected_import=detected[0] if detected else None,
-        confirmed_import=confirmed[0] if confirmed else None,
-        batches=lite_import.confirmed_batches_pending(),
-        pending_count=int(stats.get("pending", 0) or 0),
+        detected_import=detected_import,
+        confirmed_import=confirmed_import,
+        batches=batches,
+        next_step=next_step,
+        next_batch=batches[0] if batches else None,
+        step_states=step_states,
+        pending_count=pending_count,
+        error_count=error_count,
         stats=stats,
     )
 

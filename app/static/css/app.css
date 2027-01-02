@@ -124,6 +124,10 @@ code {
 }
 .simple-progress-bar { height: 100%; background: var(--primary); }
 .simple-step-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.simple-next-card { border-left: 4px solid var(--primary); }
+.simple-state { float: right; margin-top: 4px; }
+.simple-state.done { color: var(--ok); }
+.simple-state.available, .simple-state.waiting { color: var(--muted); }
 .admin-main { padding: 22px 28px 56px; min-width: 0; width: 100%; }
 
 .admin-sidebar {

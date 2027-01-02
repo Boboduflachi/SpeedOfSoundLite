@@ -1,5 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Simple mode — SpeedOfSound{% endblock %}
+{% macro state_label(step) %}
+  {% set state = step_states.get(step, 'waiting') %}
+  {% if state == 'next' %}<span class="badge pending simple-state">Do this next</span>
+  {% elif state == 'done' %}<span class="badge approved simple-state done">Done</span>
+  {% elif state == 'available' %}<span class="badge simple-state available">Available</span>
+  {% else %}<span class="badge simple-state waiting">Waiting</span>{% endif %}
+{% endmacro %}
 {% block content %}
 <div class="page-head">
   <div>
@@ -19,6 +26,49 @@
   </div>
 </div>
 
+<section class="card simple-next-card">
+  <h2 class="section-title"><span class="step-badge">{{ next_step }}</span> Do this next</h2>
+  {% if next_step == 1 %}
+    <p class="section-sub">No job loaded yet. Load a DB file to get started — or try the practice sounds.</p>
+    <div class="simple-step-actions">
+      <a class="btn primary" href="/admin/lite#lite-import-file">Load a DB file</a>
+      <form method="post" action="/admin/lite/sample" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn" type="submit">Create practice sounds</button>
+      </form>
+    </div>
+  {% elif next_step == 2 %}
+    <p class="section-sub">Check the columns for <strong>{{ detected_import.filename if detected_import else 'your loaded file' }}</strong> and confirm the layout. Confirming also processes the first batch automatically.</p>
+    <div class="simple-step-actions">
+      <a class="btn primary" href="/admin/lite{% if detected_import %}/{{ detected_import.id }}/confirm{% endif %}">Check columns now</a>
+    </div>
+  {% elif next_step == 3 and next_batch %}
+    <p class="section-sub">Fetch the next batch from <strong>{{ next_batch.filename }}</strong> ({{ next_batch.remaining }} still waiting). They'll be processed automatically, then reviewed in Step 4.</p>
+    <div class="simple-step-actions">
+      <form method="post" action="/admin/lite/fetch-next" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="import_id" value="{{ next_batch.import_id }}">
+        <input type="hidden" name="next" value="/admin/simple">
+        <button class="btn primary" type="submit">Fetch next 5 sounds</button>
+      </form>
+    </div>
+  {% elif next_step == 4 %}
+    {% if pending_count %}
+    <p class="section-sub"><strong>{{ pending_count }} sound(s) are waiting for you.</strong> Open the review workspace and approve or reject each one — the full editor is unchanged. When the queue is empty, come back to Simple mode (sidebar) for the next step.</p>
+    {% else %}
+    <p class="section-sub"><strong>{{ error_count }} processing error(s)</strong> need checking in the review workspace before you download the finished DB.</p>
+    {% endif %}
+    <div class="simple-step-actions">
+      <a class="btn primary" href="/admin">Review sounds (full editor)</a>
+    </div>
+  {% elif next_step == 5 and confirmed_import %}
+    <p class="section-sub">Everything from <strong>{{ confirmed_import.filename }}</strong> has been fetched and reviewed. Download your finished DB file now.</p>
+    <div class="simple-step-actions">
+      <a class="btn primary" href="/admin/lite/{{ confirmed_import.id }}/export">Download DB file</a>
+    </div>
+  {% endif %}
+</section>
+
 {% if resume_import %}
 <section class="card">
   <h2 class="section-title">Pick up where you left off</h2>
@@ -36,7 +86,7 @@
 {% endif %}
 
 <section class="card">
-  <h2 class="section-title"><span class="step-badge">1</span> Load your DB file</h2>
+  <h2 class="section-title"><span class="step-badge">1</span> Load your DB file {{ state_label(1) }}</h2>
   <p class="section-sub">Open the DB loader and upload the CSV, TSV, XLSX, JSON, SQLite, or ZIP file you were given. Nothing is processed yet — you'll just read it in.</p>
   <div class="simple-step-actions">
     <a class="btn primary" href="/admin/lite#lite-import-file">Load a DB file</a>
@@ -48,7 +98,7 @@
 </section>
 
 <section class="card">
-  <h2 class="section-title"><span class="step-badge">2</span> Check the columns</h2>
+  <h2 class="section-title"><span class="step-badge">2</span> Check the columns {{ state_label(2) }}</h2>
   {% if detected_import %}
     <p class="section-sub"><strong>{{ detected_import.filename }}</strong> is loaded but not confirmed yet. Check which column is the sound name, the submitter, and the file location, include the columns your finished DB needs, then confirm.</p>
     <div class="simple-step-actions">
@@ -65,10 +115,10 @@
 </section>
 
 <section class="card">
-  <h2 class="section-title"><span class="step-badge">3</span> Fetch &amp; process the next sounds</h2>
+  <h2 class="section-title"><span class="step-badge">3</span> Fetch &amp; process the next sounds {{ state_label(3) }}</h2>
   {% if batches %}
     {% for batch in batches %}
-    <p class="section-sub"><strong>{{ batch.filename }}</strong> — {{ batch.remaining }} sound(s) still waiting to be fetched and processed automatically.</p>
+    <p class="section-sub"><strong>{{ batch.filename }}</strong> — {{ batch.remaining }} sound(s) still waiting to be fetched and processed automatically.{% if pending_count %} Review the sounds already waiting in Step 4 first; fetch more when the queue is empty.{% endif %}</p>
     <div class="simple-step-actions">
       <form method="post" action="/admin/lite/fetch-next" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -86,10 +136,10 @@
 </section>
 
 <section class="card">
-  <h2 class="section-title"><span class="step-badge">4</span> Review &amp; edit</h2>
+  <h2 class="section-title"><span class="step-badge">4</span> Review &amp; edit {{ state_label(4) }}</h2>
   <p class="section-sub">
-    {% if pending_count %}{{ pending_count }} sound(s) waiting for review.{% else %}No sounds are waiting right now.{% endif %}
-    This opens the full review workspace with the <strong>complete editor unchanged</strong> — play and zoom the waveform, trim, filters, compression/limiter, the five-band EQ with preview, fades, speed and noise reduction, then approve or reject. Simple mode does not simplify editing in any way.
+    {% if pending_count %}{{ pending_count }} sound(s) waiting for review.{% elif error_count %}{{ error_count }} processing error(s) to check first.{% else %}No sounds are waiting right now.{% endif %}
+    This opens the full review workspace with the <strong>complete editor unchanged</strong> — play and zoom the waveform, trim, filters, compression/limiter, the five-band EQ with preview, fades, speed and noise reduction, then approve or reject. Simple mode does not simplify editing in any way. When the queue is empty, return to Simple mode for the next step.
   </p>
   <div class="simple-step-actions">
     <a class="btn primary" href="/admin">Review sounds (full editor)</a>
@@ -97,7 +147,7 @@
 </section>
 
 <section class="card">
-  <h2 class="section-title"><span class="step-badge">5</span> Download the finished DB</h2>
+  <h2 class="section-title"><span class="step-badge">5</span> Download the finished DB {{ state_label(5) }}</h2>
   {% if confirmed_import %}
     <p class="section-sub">Your DB file for <strong>{{ confirmed_import.filename }}</strong> updates itself as you work — download it any time, finished or not. Current file: <strong>{{ confirmed_import.export_filename }}</strong>.</p>
     <div class="simple-step-actions">
