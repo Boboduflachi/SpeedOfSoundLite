@@ -32,13 +32,15 @@
 {% endif %}
 
 {% if admin_area %}
-<div class="admin-shell">
+<div class="admin-shell{% if simple_mode_page %} simple-shell{% endif %}">
+  {% if not simple_mode_page %}
   <aside class="admin-sidebar" aria-label="Admin workspace">
     <div class="side-brand">
       <a class="side-brand-link" href="/admin">Admin</a>
     </div>
     {% if modules.module_review %}
     <p class="side-title">Workflow</p>
+    <a class="side-link{% if path == '/admin/simple' %} active{% endif %}" href="/admin/simple"{% if path == '/admin/simple' %} aria-current="page"{% endif %}>Simple mode</a>
     <a class="side-link{% if path == '/admin' %} active{% endif %}" href="/admin"{% if path == '/admin' %} aria-current="page"{% endif %}>Review queue{% if admin_pending_count %} <span class="count-badge">{{ admin_pending_count }}</span>{% endif %}</a>
     <a class="side-link{% if path == '/admin/submissions' %} active{% endif %}" href="/admin/submissions"{% if path == '/admin/submissions' %} aria-current="page"{% endif %}>All submissions</a>
     <a class="side-link{% if path.startswith('/admin/lite') %} active{% endif %}" href="/admin/lite">Lite import</a>
@@ -96,6 +98,19 @@
     <div class="side-foot">
       {% if admin_username %}<p class="side-user">Signed in as <strong>{{ admin_username }}</strong></p>{% endif %}
       <div class="side-actions">
+        {% if current_ui_mode == 'simple' %}
+        <form method="post" action="/admin/ui-mode" class="side-logout-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="mode" value="advanced">
+          <button class="btn btn-sm" type="submit">Switch to Advanced</button>
+        </form>
+        {% else %}
+        <form method="post" action="/admin/ui-mode" class="side-logout-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="mode" value="simple">
+          <button class="btn btn-sm" type="submit">Switch to Simple</button>
+        </form>
+        {% endif %}
         <button type="button" class="btn btn-sm" id="tutorial-open-btn" title="Show the quick tutorial again">Tutorial</button>
         <a class="btn btn-sm" href="/submit">View site</a>
         <form method="post" action="/admin/logout" class="side-logout-form" onsubmit="return confirm('Log out now?\n\nMake sure you have saved or exported anything you need first — unsaved work on this screen will be lost.');">
@@ -105,6 +120,7 @@
       </div>
     </div>
   </aside>
+  {% endif %}
 {% endif %}
 
   <main class="{{ 'admin-main' if admin_area else 'container' }}" id="main">

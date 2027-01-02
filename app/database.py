@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS admins (
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user',
+    ui_mode TEXT NOT NULL DEFAULT 'advanced',
     created_at TEXT NOT NULL
 );
 
@@ -215,6 +216,14 @@ def _ensure_admin_roles(conn) -> None:
         conn.execute(
             "ALTER TABLE admins ADD COLUMN role TEXT NOT NULL DEFAULT 'user'"
         )
+    if "ui_mode" not in cols:
+        conn.execute(
+            "ALTER TABLE admins ADD COLUMN ui_mode TEXT NOT NULL DEFAULT 'advanced'"
+        )
+    conn.execute(
+        "UPDATE admins SET ui_mode='advanced' "
+        "WHERE ui_mode IS NULL OR ui_mode NOT IN ('simple', 'advanced')"
+    )
     primary = conn.execute("SELECT MIN(id) AS pid FROM admins").fetchone()
     if primary is None or primary["pid"] is None:
         return

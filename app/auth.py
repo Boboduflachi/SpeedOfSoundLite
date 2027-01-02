@@ -21,6 +21,7 @@ PBKDF2_ITERATIONS = 1_200_000
 PBKDF2_ALGO = "pbkdf2_sha256"
 SESSION_COOKIE = "soundtst_session"
 SESSION_TTL_DAYS = 7
+UI_MODES = ("simple", "advanced")
 
 
 def _hash_token(token: str) -> str:
@@ -170,14 +171,21 @@ def create_admin(username: str, password: str) -> None:
         if conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone():
             raise ValueError("An account already exists.")
         conn.execute(
-            "INSERT INTO admins(username, password_hash, role, created_at) VALUES(?, ?, 'admin', ?)",
+            "INSERT INTO admins(username, password_hash, role, ui_mode, created_at) VALUES(?, ?, 'admin', 'advanced', ?)",
             (username, hash_password(password), now_iso()),
         )
 
 
-def create_account(username: str, password: str) -> int:
-    """Create an extra login (role `user`). Caller must be the primary."""
+def create_account(username: str, password: str, ui_mode: str = "advanced") -> int:
+    """Create an extra login (role `user`). Caller must be the primary.
+
+    `ui_mode` is the account's landing mode after login: the guided
+    Simple page or the full Advanced dashboard.
+    """
     username = _clean_username(username)
+    ui_mode = (ui_mode or "advanced").strip().lower()
+    if ui_mode not in UI_MODES:
+        raise ValueError("Starting mode must be simple or advanced.")
     if not password_is_strong(password):
         raise ValueError("Password must be at least 12 characters with at least 3 of: lowercase, uppercase, digits, symbols.")
     with get_conn() as conn:
@@ -188,10 +196,34 @@ def create_account(username: str, password: str) -> int:
         if duplicate is not None:
             raise ValueError("That username is already taken.")
         cur = conn.execute(
-            "INSERT INTO admins(username, password_hash, role, created_at) VALUES(?, ?, 'user', ?)",
-            (username, hash_password(password), now_iso()),
+            "INSERT INTO admins(username, password_hash, role, ui_mode, created_at) VALUES(?, ?, 'user', ?, ?)",
+            (username, hash_password(password), ui_mode, now_iso()),
         )
         return int(cur.lastrowid)
+
+
+def ui_mode_of(row) -> str:
+    """An account's saved landing mode ('simple' or 'advanced')."""
+    if isinstance(row, int):
+        row = get_account_by_id(row)
+    mode = str(_row_values(row).get("ui_mode") or "").strip().lower()
+    return mode if mode in UI_MODES else "advanced"
+
+
+def set_ui_mode(account_id: int, mode: str) -> None:
+    """Save one account's landing mode. Other accounts are unaffected."""
+    normalized = (mode or "").strip().lower()
+    if normalized not in UI_MODES:
+        raise ValueError("Mode must be simple or advanced.")
+    with get_conn() as conn:
+        if conn.execute(
+            "SELECT 1 FROM admins WHERE id = ?", (account_id,)
+        ).fetchone() is None:
+            raise ValueError("No such account exists.")
+        conn.execute(
+            "UPDATE admins SET ui_mode = ? WHERE id = ?",
+            (normalized, account_id),
+        )
 
 
 def set_account_password(account_id: int, new_password: str) -> None:

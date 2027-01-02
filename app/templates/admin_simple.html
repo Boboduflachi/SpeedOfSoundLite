@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Simple mode — SpeedOfSound{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Simple mode</h1>
+    <p class="page-sub">Follow the five steps in order. Nothing here replaces the full workspace — when a step opens another page, that's the existing page doing its usual job.</p>
+  </div>
+  <div class="page-actions">
+    <form method="post" action="/admin/ui-mode" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="mode" value="advanced">
+      <button class="btn" type="submit">Switch to Advanced</button>
+    </form>
+    <form method="post" action="/admin/logout" class="inline" onsubmit="return confirm('Log out now?');">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn" type="submit">Log out</button>
+    </form>
+  </div>
+</div>
+
+{% if resume_import %}
+<section class="card">
+  <h2 class="section-title">Pick up where you left off</h2>
+  <p class="section-sub">
+    <strong>{{ resume_import.filename }}</strong> —
+    {{ resume_import.fetched_rows }} of {{ resume_import.total_rows }} sounds fetched,
+    {{ resume_import.remaining_rows }} still to fetch,
+    {{ pending_count }} waiting in the review queue.
+  </p>
+  <div class="simple-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ resume_import.progress_pct }}" aria-label="Import progress">
+    <div class="simple-progress-bar" style="width: {{ resume_import.progress_pct }}%"></div>
+  </div>
+  <p class="muted">{{ resume_import.progress_pct }}% fetched. Your work is saved in the database — you can close this and come back later.</p>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2 class="section-title"><span class="step-badge">1</span> Load your DB file</h2>
+  <p class="section-sub">Open the DB loader and upload the CSV, TSV, XLSX, JSON, SQLite, or ZIP file you were given. Nothing is processed yet — you'll just read it in.</p>
+  <div class="simple-step-actions">
+    <a class="btn primary" href="/admin/lite#lite-import-file">Load a DB file</a>
+    <form method="post" action="/admin/lite/sample" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn" type="submit">Try the practice sounds instead</button>
+    </form>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="section-title"><span class="step-badge">2</span> Check the columns</h2>
+  {% if detected_import %}
+    <p class="section-sub"><strong>{{ detected_import.filename }}</strong> is loaded but not confirmed yet. Check which column is the sound name, the submitter, and the file location, include the columns your finished DB needs, then confirm.</p>
+    <div class="simple-step-actions">
+      <a class="btn primary" href="/admin/lite/{{ detected_import.id }}/confirm">Check columns for {{ detected_import.filename }}</a>
+    </div>
+  {% elif confirmed_import %}
+    <p class="section-sub">Layout confirmed for <strong>{{ confirmed_import.filename }}</strong>. You can change it any time from the Lite import page.</p>
+    <div class="simple-step-actions">
+      <a class="btn" href="/admin/lite/{{ confirmed_import.id }}/confirm">View / change layout</a>
+    </div>
+  {% else %}
+    <p class="section-sub">Load a DB file in Step 1 first — then you'll check its columns here.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="section-title"><span class="step-badge">3</span> Fetch &amp; process the next sounds</h2>
+  {% if batches %}
+    {% for batch in batches %}
+    <p class="section-sub"><strong>{{ batch.filename }}</strong> — {{ batch.remaining }} sound(s) still waiting to be fetched and processed automatically.</p>
+    <div class="simple-step-actions">
+      <form method="post" action="/admin/lite/fetch-next" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="import_id" value="{{ batch.import_id }}">
+        <input type="hidden" name="next" value="/admin/simple">
+        <button class="btn primary" type="submit">Fetch next 5 sounds</button>
+      </form>
+    </div>
+    {% endfor %}
+  {% elif confirmed_import %}
+    <p class="section-sub">Every row of <strong>{{ confirmed_import.filename }}</strong> has been fetched. If sounds are still waiting, they're in Step 4.</p>
+  {% else %}
+    <p class="section-sub">Confirm your layout in Step 2 first — then fetching becomes available here.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="section-title"><span class="step-badge">4</span> Review &amp; edit</h2>
+  <p class="section-sub">
+    {% if pending_count %}{{ pending_count }} sound(s) waiting for review.{% else %}No sounds are waiting right now.{% endif %}
+    This opens the full review workspace with the <strong>complete editor unchanged</strong> — play and zoom the waveform, trim, filters, compression/limiter, the five-band EQ with preview, fades, speed and noise reduction, then approve or reject. Simple mode does not simplify editing in any way.
+  </p>
+  <div class="simple-step-actions">
+    <a class="btn primary" href="/admin">Review sounds (full editor)</a>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="section-title"><span class="step-badge">5</span> Download the finished DB</h2>
+  {% if confirmed_import %}
+    <p class="section-sub">Your DB file for <strong>{{ confirmed_import.filename }}</strong> updates itself as you work — download it any time, finished or not. Current file: <strong>{{ confirmed_import.export_filename }}</strong>.</p>
+    <div class="simple-step-actions">
+      <a class="btn primary" href="/admin/lite/{{ confirmed_import.id }}/export">Download DB file</a>
+      <a class="btn" href="/admin/exports">Download DB &amp; Files</a>
+    </div>
+  {% else %}
+    <p class="section-sub">Once a layout is confirmed in Step 2, your downloadable DB file will be available here.</p>
+  {% endif %}
+</section>
+
+{% if imports %}
+<section class="card">
+  <h2 class="section-title">Your imports</h2>
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>File</th><th>Status</th><th>Progress</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for imp in imports %}
+      <tr>
+        <td><strong>{{ imp.filename }}</strong></td>
+        <td><span class="badge {{ 'approved' if imp.status == 'confirmed' else 'pending' }}">{{ imp.status }}</span></td>
+        <td>{{ imp.fetched_rows }} / {{ imp.total_rows }} fetched</td>
+        <td>
+          <a class="btn btn-sm" href="/admin/lite/{{ imp.id }}/confirm">Layout</a>
+          {% if imp.status == 'confirmed' and imp.remaining_rows > 0 %}
+          <form method="post" action="/admin/lite/fetch-next" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="import_id" value="{{ imp.id }}">
+            <input type="hidden" name="next" value="/admin/simple">
+            <button class="btn btn-sm" type="submit">Fetch next 5</button>
+          </form>
+          {% endif %}
+          {% if imp.status == 'confirmed' %}
+          <a class="btn btn-sm" href="/admin/lite/{{ imp.id }}/export">Export DB</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

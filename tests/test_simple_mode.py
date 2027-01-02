@@ -1,0 +1,205 @@
+"""Simple/Advanced mode switch: per-account landing mode, guided Simple
+front door, and the Advanced dashboard/editor left exactly as they were."""
+import re
+
+import pytest
+
+PRIMARY_PW = "Str0ng!Passw0rd"
+HELPER_PW = "H3lper!Passw0rd"
+
+
+def _csrf_from(html: str) -> str:
+    m = re.search(r'name="csrf" value="([^"]+)"', html)
+    assert m, "csrf token not found in page"
+    return m.group(1)
+
+
+def _login(client, username="admin", password=PRIMARY_PW):
+    page = client.get("/admin/login")
+    assert page.status_code == 200
+    resp = client.post("/admin/login", data={
+        "csrf": _csrf_from(page.text),
+        "username": username,
+        "password": password,
+    })
+    assert resp.status_code == 303
+    return resp
+
+
+def _accounts():
+    from app.database import get_conn
+
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM admins ORDER BY id"
+        ).fetchall()]
+
+
+def test_ui_mode_defaults_and_per_account_switch(data_dir):
+    from app import auth
+
+    auth.create_admin("admin", PRIMARY_PW)
+    helper_id = auth.create_account("helper", HELPER_PW)
+    guided_id = auth.create_account("guided", HELPER_PW, ui_mode="simple")
+
+    assert auth.ui_mode_of(auth.get_primary_admin()) == "advanced"
+    assert auth.ui_mode_of(helper_id) == "advanced"
+    assert auth.ui_mode_of(guided_id) == "simple"
+
+    auth.set_ui_mode(helper_id, "simple")
+    assert auth.ui_mode_of(helper_id) == "simple"
+    assert auth.ui_mode_of(auth.get_primary_admin()) == "advanced"
+
+    auth.set_ui_mode(helper_id, "advanced")
+    assert auth.ui_mode_of(helper_id) == "advanced"
+
+    with pytest.raises(ValueError):
+        auth.set_ui_mode(helper_id, "banana")
+    with pytest.raises(ValueError):
+        auth.create_account("badmode", HELPER_PW, ui_mode="banana")
+
+
+def test_init_db_migrates_legacy_mode_columns(data_dir):
+    from app.database import get_conn, init_db
+
+    # Pre-multi-login, pre-mode database shape.
+    with get_conn() as conn:
+        conn.execute("ALTER TABLE admins DROP COLUMN ui_mode")
+        conn.execute("ALTER TABLE admins DROP COLUMN role")
+        conn.execute(
+            "INSERT INTO admins(username, password_hash, created_at) VALUES('legacy', 'x', 't')"
+        )
+        conn.execute(
+            "INSERT INTO admins(username, password_hash, created_at) VALUES('second', 'y', 't')"
+        )
+
+    init_db()
+
+    rows = _accounts()
+    assert [r["role"] for r in rows] == ["admin", "user"]
+    assert [r["ui_mode"] for r in rows] == ["advanced", "advanced"]
+
+
+def test_mode_switch_controls_login_landing_per_account(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app import auth
+    from app.main import app
+
+    auth.create_admin("admin", PRIMARY_PW)
+    auth.create_account("helper", HELPER_PW)
+
+    with TestClient(app, follow_redirects=False) as primary:
+        assert _login(primary).headers.get("location") == "/admin"
+        dashboard = primary.get("/admin")
+        assert 'href="/admin/simple"' in dashboard.text
+        assert "Switch to Simple" in dashboard.text
+
+    with TestClient(app, follow_redirects=False) as extra:
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        dashboard = extra.get("/admin")
+        resp = extra.post("/admin/ui-mode", data={
+            "csrf": _csrf_from(dashboard.text), "mode": "simple",
+        })
+        assert resp.status_code == 303
+        assert resp.headers.get("location", "").startswith("/admin/simple?msg=")
+
+    # Fresh logins: the extra lands in Simple, the primary still Advanced.
+    with TestClient(app, follow_redirects=False) as extra:
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/simple"
+        simple = extra.get("/admin/simple")
+        assert simple.status_code == 200
+        assert 'class="admin-shell simple-shell"' in simple.text
+        assert "Switch to Advanced" in simple.text
+        # Advanced remains directly reachable (preference is a landing
+        # choice, not a lock-in), with its switch button offering Advanced.
+        dashboard = extra.get("/admin")
+        assert dashboard.status_code == 200
+        assert "Switch to Advanced" in dashboard.text
+
+    with TestClient(app, follow_redirects=False) as primary:
+        assert _login(primary).headers.get("location") == "/admin"
+
+    # Switching back persists for that account only.
+    with TestClient(app, follow_redirects=False) as extra:
+        _login(extra, "helper", HELPER_PW)
+        simple = extra.get("/admin/simple")
+        resp = extra.post("/admin/ui-mode", data={
+            "csrf": _csrf_from(simple.text), "mode": "advanced",
+        })
+        assert resp.headers.get("location", "").startswith("/admin?msg=")
+    with TestClient(app, follow_redirects=False) as extra:
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+
+
+def test_primary_can_create_login_starting_in_simple_mode(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app, follow_redirects=False) as primary:
+        _login(primary)
+        page = primary.get("/admin/users")
+        assert 'name="ui_mode"' in page.text
+        resp = primary.post("/admin/users/create", data={
+            "csrf": _csrf_from(page.text),
+            "username": "guided",
+            "password": HELPER_PW,
+            "ui_mode": "simple",
+        })
+        assert resp.status_code == 303
+
+    rows = {r["username"]: r for r in _accounts()}
+    assert rows["guided"]["ui_mode"] == "simple"
+
+    with TestClient(app, follow_redirects=False) as guided:
+        assert _login(guided, "guided", HELPER_PW).headers.get("location") == "/admin/simple"
+
+
+def test_simple_page_walkthrough_resume_and_fetch_stays_simple(data_dir):
+    from fastapi.testclient import TestClient
+
+    from app import auth, lite_import
+    from app.main import app
+
+    auth.create_admin("admin", PRIMARY_PW)
+    auth.create_account("helper", HELPER_PW, ui_mode="simple")
+    import_id = lite_import.create_sample_import()
+
+    with TestClient(app, follow_redirects=False) as extra:
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/simple"
+
+        page = extra.get("/admin/simple")
+        assert page.status_code == 200
+        for label in (
+            "Load your DB file",
+            "Check the columns",
+            "Fetch &amp; process the next sounds",
+            "Review &amp; edit",
+            "Download the finished DB",
+            "Pick up where you left off",
+            "0 of 7 sounds fetched",
+            "complete editor unchanged",
+            "Fetch next 5 sounds",
+        ):
+            assert label in page.text, label
+        assert f'href="/admin/lite/{import_id}/export"' in page.text
+
+        resp = extra.post("/admin/lite/fetch-next", data={
+            "csrf": _csrf_from(page.text),
+            "import_id": str(import_id),
+            "next": "/admin/simple",
+        })
+        assert resp.status_code == 303
+        assert resp.headers.get("location", "").startswith("/admin/simple?msg=")
+
+        # Resume view in a fresh login: progress persisted (5 of 7).
+        page = extra.get("/admin/simple")
+        assert "5 of 7 sounds fetched" in page.text
+
+        # Full editing is one click away and unchanged on the dashboard.
+        dashboard = extra.get("/admin")
+        assert dashboard.status_code == 200
+        assert "Filters" in dashboard.text
+        assert "Dynamics" in dashboard.text
+        assert "Recently processed" in dashboard.text

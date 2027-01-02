@@ -27,6 +27,14 @@
         <input type="password" id="new_user_password" name="password" required minlength="12" autocomplete="new-password">
         <small>At least 12 characters with at least 3 of: lowercase, uppercase, digits, symbols.</small>
       </div>
+      <div class="field">
+        <label for="new_user_mode">Starts in</label>
+        <select id="new_user_mode" name="ui_mode">
+          <option value="advanced" selected>Advanced (full dashboard)</option>
+          <option value="simple">Simple (guided steps)</option>
+        </select>
+        <small>They can switch modes any time from the sidebar.</small>
+      </div>
     </div>
     <button class="btn primary" type="submit">Create login</button>
   </form>
@@ -42,7 +50,7 @@
       {% for account in accounts %}
       <tr>
         <td><strong>{{ account.username }}</strong>{% if current_account and account.id == current_account.id %} <span class="muted">(you)</span>{% endif %}</td>
-        <td>{% if account.is_primary_account %}Primary login{% else %}Extra login{% endif %}</td>
+        <td>{% if account.is_primary_account %}Primary login{% else %}Extra login{% endif %}<br><span class="muted">Starts in {{ account.ui_mode or 'advanced' }} mode</span></td>
         <td class="muted">{{ account.created_at[:19].replace('T', ' ') if account.created_at else '' }}</td>
         <td>
           {% if account.is_primary_account %}

@@ -197,10 +197,15 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
                 "admin_is_primary",
                 bool(_account_row is not None and auth.is_primary(_account_row)),
             )
+            context.setdefault(
+                "current_ui_mode",
+                auth.ui_mode_of(_account_row) if _account_row is not None else "advanced",
+            )
         except Exception:  # noqa: BLE001 - sidebar label is decorative
             context.setdefault("current_account", None)
             context.setdefault("admin_username", "")
             context.setdefault("admin_is_primary", False)
+            context.setdefault("current_ui_mode", "advanced")
         try:
             _stats = processing.stats()
             context.setdefault("admin_pending_count", _stats.get("pending", 0))
@@ -1014,7 +1019,8 @@ def admin_login(
         return RedirectResponse(url=f"/admin/login?err={_quote(error)}", status_code=303)
     auth.purge_expired_sessions()
     token, _csrf = auth.create_session(admin["id"], ttl_days=ttl)
-    response = RedirectResponse(url="/admin", status_code=303)
+    landing = "/admin/simple" if auth.ui_mode_of(admin) == "simple" else "/admin"
+    response = RedirectResponse(url=landing, status_code=303)
     response.set_cookie(
         auth.SESSION_COOKIE, token,
         httponly=True, samesite="lax", max_age=ttl * 24 * 3600,
@@ -1032,6 +1038,37 @@ def admin_logout(request: Request, csrf: str = Form("")):
     response = RedirectResponse(url="/admin/login", status_code=303)
     response.delete_cookie(auth.SESSION_COOKIE)
     return response
+
+
+@app.post("/admin/ui-mode")
+def admin_ui_mode(request: Request, mode: str = Form(...), csrf: str = Form(...)):
+    """Switch the signed-in account's landing mode (Simple/Advanced).
+
+    This changes only where this account lands after login and which
+    front door the switch buttons offer; both workspaces share the same
+    data and the Advanced dashboard/editor are unchanged.
+    """
+    session, redirect = require_admin(request)
+    if redirect is not None:
+        return redirect
+    account = auth.get_account_by_id(session["admin_id"])
+    current = auth.ui_mode_of(account)
+    fallback = "/admin/simple" if current == "simple" else "/admin"
+    if not auth.csrf_valid(session, csrf):
+        return RedirectResponse(url=f"{fallback}?err=Invalid+request.", status_code=303)
+    try:
+        auth.set_ui_mode(session["admin_id"], mode)
+    except ValueError as exc:
+        return RedirectResponse(
+            url=f"{fallback}?err={_quote(str(exc))}", status_code=303
+        )
+    normalized = (mode or "").strip().lower()
+    target = "/admin/simple" if normalized == "simple" else "/admin"
+    label = "Simple" if normalized == "simple" else "Advanced"
+    return RedirectResponse(
+        url=f"{target}?msg={_quote('Switched to ' + label + ' mode.')}",
+        status_code=303,
+    )
 
 
 @app.get("/admin/setup", response_class=HTMLResponse)
@@ -1250,6 +1287,48 @@ def _lite_gate(request: Request):
     return session, None
 
 
+@app.get("/admin/simple", response_class=HTMLResponse)
+def admin_simple_page(request: Request, session=Depends(get_admin_session)):
+    """Guided Simple-mode front door over the existing Lite/review flow.
+
+    Nothing here replaces the Advanced dashboard: loading, fetching,
+    exporting, and the full review editor remain the existing pages and
+    endpoints. This page just puts them in order, shows progress, and
+    makes the next action obvious.
+    """
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    if not effective_modules(get_all())["module_review"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
+
+    imports = []
+    for rec in lite_import.list_imports():
+        item = dict(rec)
+        total = int(item.get("total_rows") or 0)
+        fetched = int(item.get("fetched_rows") or 0)
+        item["remaining_rows"] = max(total - fetched, 0)
+        item["progress_pct"] = int((fetched * 100 / total) if total else 0)
+        imports.append(item)
+
+    detected = [item for item in imports if item.get("status") != "confirmed"]
+    confirmed = [item for item in imports if item.get("status") == "confirmed"]
+    resume_import = confirmed[0] if confirmed else (imports[0] if imports else None)
+    stats = processing.stats()
+
+    return render(
+        request,
+        "admin_simple.html",
+        simple_mode_page=True,
+        imports=imports[:5],
+        resume_import=resume_import,
+        detected_import=detected[0] if detected else None,
+        confirmed_import=confirmed[0] if confirmed else None,
+        batches=lite_import.confirmed_batches_pending(),
+        pending_count=int(stats.get("pending", 0) or 0),
+        stats=stats,
+    )
+
+
 @app.get("/admin/lite", response_class=HTMLResponse)
 def admin_lite_page(request: Request, session=Depends(get_admin_session)):
     if session is None:
@@ -1364,7 +1443,10 @@ async def admin_lite_fetch_next(request: Request):
     msg = (f"Fetched {summary['fetched']} file(s): {summary['ready']} ready, "
            f"{summary['errors']} with errors. {summary['remaining']} remain."
            if summary["fetched"] else "Nothing left to fetch — every row is in the review queue.")
-    return RedirectResponse(url=f"/admin?msg={_quote(msg)}", status_code=303)
+    # Simple mode's Fetch buttons ask to return to the guide; every other
+    # caller keeps the historical landing on the review dashboard.
+    target = "/admin/simple" if str(form.get("next") or "") == "/admin/simple" else "/admin"
+    return RedirectResponse(url=f"{target}?msg={_quote(msg)}", status_code=303)
 
 
 @app.post("/admin/lite/upload-options")
@@ -1633,6 +1715,7 @@ def admin_user_create(
     request: Request,
     username: str = Form(...),
     password: str = Form(...),
+    ui_mode: str = Form("advanced"),
     csrf: str = Form(...),
 ):
     session, _account, redirect = require_primary(request)
@@ -1641,7 +1724,7 @@ def admin_user_create(
     if not auth.csrf_valid(session, csrf):
         return RedirectResponse(url="/admin/users?err=Invalid+request.", status_code=303)
     try:
-        auth.create_account(username, password)
+        auth.create_account(username, password, ui_mode=ui_mode)
     except ValueError as exc:
         return RedirectResponse(
             url=f"/admin/users?err={_quote(str(exc))}", status_code=303
