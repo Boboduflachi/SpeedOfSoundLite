@@ -105,7 +105,7 @@ def test_mode_switch_controls_login_landing_per_account(data_dir):
     auth.create_account("helper", HELPER_PW)  # Simple by default
 
     with TestClient(app, follow_redirects=False) as extra:
-        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/start"
         dashboard = extra.get("/admin")
         assert dashboard.text.count("Switch to ADV Settings") == 1
         assert "Switch to Simple" not in dashboard.text
@@ -115,18 +115,18 @@ def test_mode_switch_controls_login_landing_per_account(data_dir):
             "csrf": _csrf_from(dashboard.text), "mode": "advanced",
         })
         assert resp.status_code == 303
-        assert resp.headers.get("location", "").startswith("/admin?msg=")
+        assert resp.headers.get("location", "").startswith("/admin/start?msg=")
 
-    # Fresh login after the switch above: lands on /admin with the
-    # full ADV sidebar until switched back to Simple.
+    # Fresh login after the switch above: lands on the start page
+    # with the full ADV sidebar until switched back to Simple.
     with TestClient(app, follow_redirects=False) as extra:
-        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/start"
         dashboard = extra.get("/admin")
         assert ">Workflow<" in dashboard.text
         assert "Switch to Simple" in dashboard.text
 
     with TestClient(app, follow_redirects=False) as primary:
-        assert _login(primary).headers.get("location") == "/admin"
+        assert _login(primary).headers.get("location") == "/admin/start"
         dashboard = primary.get("/admin")
         assert "Switch to ADV Settings" in dashboard.text
 
@@ -135,7 +135,7 @@ def test_mode_switch_controls_login_landing_per_account(data_dir):
         _login(extra, "helper", HELPER_PW)
         page = extra.get("/admin/simple?msg=hello")
         assert page.status_code == 303
-        assert page.headers.get("location") == "/admin?msg=hello"
+        assert page.headers.get("location") == "/admin/start?msg=hello"
 
     # Switching back persists for that account only.
     with TestClient(app, follow_redirects=False) as extra:
@@ -145,9 +145,9 @@ def test_mode_switch_controls_login_landing_per_account(data_dir):
             "csrf": _csrf_from(dashboard.text), "mode": "simple",
         })
         assert resp.status_code == 303
-        assert resp.headers.get("location", "").startswith("/admin?msg=")
+        assert resp.headers.get("location", "").startswith("/admin/start?msg=")
     with TestClient(app, follow_redirects=False) as extra:
-        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/start"
         assert "Switch to ADV Settings" in extra.get("/admin").text
 
 
@@ -172,7 +172,7 @@ def test_primary_can_create_login_starting_in_simple_mode(data_dir):
     assert rows["guided"]["ui_mode"] == "simple"
 
     with TestClient(app, follow_redirects=False) as guided:
-        assert _login(guided, "guided", HELPER_PW).headers.get("location") == "/admin"
+        assert _login(guided, "guided", HELPER_PW).headers.get("location") == "/admin/start"
         dashboard = guided.get("/admin")
         assert "Switch to ADV Settings" in dashboard.text  # Simple sidebar
 
@@ -195,7 +195,7 @@ def test_simple_walkthrough_sidebar_jit_resume_and_fetch(data_dir):
     auth.set_practice_mode(auth.get_account("helper")["id"], True)
 
     with TestClient(app, follow_redirects=False) as extra:
-        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/start"
 
         # The Simple sidebar carries the steps + waiting/fetch box; the
         # page layout itself gains no banner card.
@@ -267,7 +267,7 @@ def test_simple_guide_banner_can_be_disabled_from_banner(data_dir):
     auth.create_account("helper", HELPER_PW, ui_mode="simple")
 
     with TestClient(app, follow_redirects=False) as extra:
-        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/start"
         page = extra.get("/admin")
         assert "simple-next-card" not in page.text  # no banners anywhere
         assert 'id="simple-jit-dialog"' in page.text
@@ -328,7 +328,7 @@ def test_simple_jit_follows_through_step_screens(data_dir):
     auth.create_account("helper", HELPER_PW, ui_mode="simple")
 
     with TestClient(app, follow_redirects=False) as extra:
-        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin"
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/start"
 
         # Load screen with nothing loaded: Step 1 popup.
         page = extra.get("/admin/lite")
@@ -627,3 +627,53 @@ def test_init_db_backfills_practice_tags(data_dir):
     rows = processing.get_submissions(practice=True)
     assert rows and all(r["is_practice"] == 1 for r in rows)
     assert auth.practice_mode_of(auth.get_primary_admin()) is False
+
+
+def test_start_page_is_the_landing_and_not_a_blank_queue(data_dir):
+    """Login lands on the start page (job at a glance + the five
+    steps), not the pending queue; the queue itself stays on /admin
+    behind the sidebar, unchanged."""
+    from fastapi.testclient import TestClient
+
+    from app import auth, lite_import
+    from app.main import app
+
+    auth.create_admin("admin", PRIMARY_PW)
+    auth.create_account("helper", HELPER_PW, ui_mode="simple")
+
+    with TestClient(app, follow_redirects=False) as anon:
+        page = anon.get("/admin/start")
+        assert page.status_code == 303
+        assert page.headers.get("location") == "/admin/login"
+
+    with TestClient(app, follow_redirects=False) as extra:
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/start"
+        page = extra.get("/admin/start")
+        assert page.status_code == 200
+        assert "Start here" in page.text
+        assert "No job loaded yet. Load a DB file to get started" in page.text
+        for label in (
+            "Load DB file", "Check columns", "Fetch next batch",
+            "Review &amp; edit", "Download finished DB",
+        ):
+            assert label in page.text, label
+        assert "review-form-" not in page.text  # not the queue/editor page
+        assert 'id="simple-jit-dialog"' not in page.text  # start page IS the guidance
+
+    # A practice sample job: the start page shows its progress.
+    lite_import.create_sample_import()
+    auth.set_practice_mode(auth.get_account("helper")["id"], True)
+    with TestClient(app, follow_redirects=False) as extra:
+        _login(extra, "helper", HELPER_PW)
+        page = extra.get("/admin/start")
+        assert "sample-submissions.csv" in page.text
+        assert "0 of 7 fetched" in page.text
+        assert "Practice job" in page.text
+
+    # ADV Settings logins land there too, with the full sidebar.
+    auth.set_ui_mode(auth.get_account("helper")["id"], "advanced")
+    with TestClient(app, follow_redirects=False) as extra:
+        assert _login(extra, "helper", HELPER_PW).headers.get("location") == "/admin/start"
+        page = extra.get("/admin/start")
+        assert page.status_code == 200
+        assert ">Workflow<" in page.text

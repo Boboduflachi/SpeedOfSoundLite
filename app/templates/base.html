@@ -36,7 +36,7 @@
   {% if current_ui_mode == 'simple' or current_ui_mode == 'advanced' %}
   <aside class="admin-sidebar" aria-label="Admin workspace">
     <div class="side-brand">
-      <a class="side-brand-link" href="/admin">{{ admin_username or 'Admin' }}</a>
+      <a class="side-brand-link" href="/admin/start">{{ admin_username or 'Admin' }}</a>
     </div>
     {% if current_ui_mode == 'simple' %}
     {% include "_simple_sidebar.html" %}

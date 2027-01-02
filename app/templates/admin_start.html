@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Start — Admin{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Start here</h1>
+    <p class="page-sub">Where your job stands and the five steps, in order. Everything else is in the sidebar.</p>
+  </div>
+</div>
+
+<section class="card">
+  <h2 class="section-title">Your job right now</h2>
+  {% if current_practice_mode %}<p class="muted">Practice job — fake sounds only; nothing here touches the real job.</p>{% endif %}
+  {% if not imports %}
+  <p>No job loaded yet. Load a DB file to get started.</p>
+  <p><a class="btn primary" href="/admin/lite#lite-import-file">Load DB file</a></p>
+  {% else %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>File</th><th>Status</th><th>Fetched</th></tr></thead>
+      <tbody>
+        {% for imp in imports %}
+        <tr>
+          <td><strong>{{ imp.filename }}</strong></td>
+          <td>{{ imp.status }}</td>
+          <td>{{ imp.fetched_rows }} of {{ imp.total_rows }} fetched{% if imp.remaining_rows %} <span class="muted">· {{ imp.remaining_rows }} left</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">{{ pending_count }} sound(s) waiting for review{% if error_count %} · {{ error_count }} with errors{% endif %}.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="section-title">The five steps</h2>
+  {% set _state_label = {'done': 'Done', 'next': 'Next', 'available': 'Ready', 'waiting': 'Waiting'} %}
+  <ol class="start-steps">
+    <li class="start-step">
+      <span class="step-badge">1</span>
+      <a href="/admin/lite#lite-import-file"><strong>Load DB file</strong></a>
+      <span class="side-step-state{% if step_states[1] == 'done' %} done{% elif step_states[1] == 'next' %} next{% endif %}">{{ _state_label.get(step_states[1], 'Waiting') }}</span>
+    </li>
+    <li class="start-step">
+      <span class="step-badge">2</span>
+      {% if detected_import %}<a href="/admin/lite/{{ detected_import.id }}/confirm"><strong>Check columns</strong></a>
+      {% elif confirmed_import %}<a href="/admin/lite/{{ confirmed_import.id }}/confirm"><strong>Check columns</strong></a>
+      {% else %}<a href="/admin/lite#lite-imports"><strong>Check columns</strong></a>{% endif %}
+      <span class="side-step-state{% if step_states[2] == 'done' %} done{% elif step_states[2] == 'next' %} next{% endif %}">{{ _state_label.get(step_states[2], 'Waiting') }}</span>
+    </li>
+    <li class="start-step">
+      <span class="step-badge">3</span>
+      <a href="/admin/lite"><strong>Fetch next batch</strong></a>
+      {% if batches %}<span class="muted">{{ batches[0].remaining }} waiting in {{ batches[0].filename }} — use <strong>Fetch Next Batch</strong> in the sidebar.</span>{% endif %}
+      <span class="side-step-state{% if step_states[3] == 'done' %} done{% elif step_states[3] == 'next' %} next{% endif %}">{{ _state_label.get(step_states[3], 'Waiting') }}</span>
+    </li>
+    <li class="start-step">
+      <span class="step-badge">4</span>
+      <a href="/admin#review-queue"><strong>Review &amp; edit</strong></a>
+      {% if pending_count %}<span class="muted">{{ pending_count }} waiting — full editor, nothing held back.</span>{% endif %}
+      <span class="side-step-state{% if step_states[4] == 'done' %} done{% elif step_states[4] == 'next' %} next{% endif %}">{{ _state_label.get(step_states[4], 'Waiting') }}</span>
+    </li>
+    <li class="start-step">
+      <span class="step-badge">5</span>
+      {% if confirmed_import %}<a href="/admin/lite/{{ confirmed_import.id }}/export"><strong>Download finished DB</strong></a>
+      {% else %}<a href="/admin/exports"><strong>Download finished DB</strong></a>{% endif %}
+      <span class="side-step-state{% if step_states[5] == 'done' %} done{% elif step_states[5] == 'next' %} next{% endif %}">{{ _state_label.get(step_states[5], 'Waiting') }}</span>
+    </li>
+  </ol>
+</section>
+{% endblock %}

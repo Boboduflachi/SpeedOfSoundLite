@@ -279,7 +279,7 @@ def test_queue_counts_live_in_sidebar(data_dir):
         # No signed-in footer line any more: the login name sits in
         # the sidebar brand at the top instead (admin here).
         assert "Signed in as" not in page
-        assert 'class="side-brand-link" href="/admin">admin<' in page
+        assert 'class="side-brand-link" href="/admin/start">admin<' in page
         assert "Turn off just-in-time guide" in page  # Simple footer extra kept
         settings = client.get("/admin/settings").text
         assert "side-stats-grid" in settings  # permanent across admin pages
@@ -292,7 +292,7 @@ def test_queue_counts_live_in_sidebar(data_dir):
         # whichever sidebar is showing; brand still carries the name.
         assert page.count('id="tutorial-open-btn"') == 1
         assert "Signed in as" not in page
-        assert 'class="side-brand-link" href="/admin">admin<' in page
+        assert 'class="side-brand-link" href="/admin/start">admin<' in page
 
 
 

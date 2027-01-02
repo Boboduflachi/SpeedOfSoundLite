@@ -25,7 +25,7 @@ def _login(client, username="admin", password=PRIMARY_PW):
         "password": password,
     })
     assert resp.status_code == 303
-    assert resp.headers.get("location") == "/admin", resp.headers.get("location")
+    assert resp.headers.get("location") == "/admin/start", resp.headers.get("location")
     return resp
 
 

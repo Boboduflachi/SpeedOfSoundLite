@@ -77,7 +77,7 @@ def test_setup_post_cannot_take_over_existing_admin(data_dir):
     assert _admin_usernames() == ["admin"]
     with TestClient(app, follow_redirects=False) as client:
         assert _login(client, password="AttackerPass1!").headers.get("location", "").find("err=") >= 0
-        assert _login(client).headers.get("location") == "/admin"
+        assert _login(client).headers.get("location") == "/admin/start"
 
 
 def test_setup_post_works_when_no_admin_exists(data_dir):
@@ -96,7 +96,7 @@ def test_setup_post_works_when_no_admin_exists(data_dir):
             "csrf": tok, "username": "admin", "password": "Str0ng!Passw0rd"})
         assert r.status_code == 303
         assert _admin_usernames() == ["admin"]
-        assert _login(client).headers.get("location") == "/admin"
+        assert _login(client).headers.get("location") == "/admin/start"
 
 
 # ---------------------------------------------------------------------------

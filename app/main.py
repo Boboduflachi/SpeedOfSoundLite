@@ -1037,8 +1037,8 @@ def admin_login(
         return RedirectResponse(url=f"/admin/login?err={_quote(error)}", status_code=303)
     auth.purge_expired_sessions()
     token, _csrf = auth.create_session(admin["id"], ttl_days=ttl)
-    # Both modes land on the normal dashboard; the sidebar carries the mode.
-    landing = "/admin"
+    # Both modes land on the start page; the sidebar carries the mode.
+    landing = "/admin/start"
     response = RedirectResponse(url=landing, status_code=303)
     response.set_cookie(
         auth.SESSION_COOKIE, token,
@@ -1084,7 +1084,7 @@ def admin_ui_mode(request: Request, mode: str = Form(...), csrf: str = Form(...)
     normalized = (mode or "").strip().lower()
     label = "Simple mode." if normalized == "simple" else "ADV Settings."
     return RedirectResponse(
-        url=f"/admin?msg={_quote('Switched to ' + label)}",
+        url=f"/admin/start?msg={_quote('Switched to ' + label)}",
         status_code=303,
     )
 
@@ -1500,13 +1500,65 @@ def _simple_guidance(practice=None) -> dict:
 
 @app.get("/admin/simple", response_class=HTMLResponse)
 def admin_simple_page(request: Request, session=Depends(get_admin_session)):
-    """Retired guided page: Simple mode is the normal pages with the
-    Simple sidebar (plus just-in-time popups), so old links/bookmarks
-    simply land on the dashboard, preserving any msg/err."""
+    """Retired guided page: old links/bookmarks land on the start
+    page, preserving any msg/err."""
     if session is None:
         return RedirectResponse(url="/admin/login", status_code=303)
     qs = request.url.query
-    return RedirectResponse(url=f"/admin?{qs}" if qs else "/admin", status_code=303)
+    return RedirectResponse(url=f"/admin/start?{qs}" if qs else "/admin/start", status_code=303)
+
+
+@app.get("/admin/start", response_class=HTMLResponse)
+def admin_start_page(request: Request, session=Depends(get_admin_session)):
+    """Landing page after login: where the job stands and the five
+    steps in order, linking to the existing pages. The review queue
+    itself stays on /admin, reached from the sidebar."""
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    if not effective_modules(get_all())["module_review"]:
+        return RedirectResponse(url="/admin?err=" + _quote("The review module is disabled in deployment settings."), status_code=303)
+
+    guidance = _simple_guidance(practice=_session_practice(session))
+    imports = guidance["imports"]
+    confirmed = [item for item in imports if item.get("status") == "confirmed"]
+    resume_import = confirmed[0] if confirmed else (imports[0] if imports else None)
+    batches = guidance["batches"]
+    detected_import = guidance["detected_import"]
+    confirmed_import = guidance["confirmed_import"]
+    next_step = guidance["next_step"]
+
+    step_states = {step: "waiting" for step in range(1, 6)}
+    if imports:
+        step_states[1] = "done"
+    if confirmed_import is not None and detected_import is None:
+        step_states[2] = "done"
+    if confirmed_import is not None and not batches:
+        step_states[3] = "done"
+    if (
+        resume_import is not None
+        and int(resume_import.get("fetched_rows") or 0) > 0
+        and guidance["pending_count"] == 0
+        and guidance["error_count"] == 0
+    ):
+        step_states[4] = "done"
+    if confirmed_import is not None:
+        step_states[5] = "available"
+    step_states[next_step] = "next"
+
+    return render(
+        request,
+        "admin_start.html",
+        imports=imports,
+        detected_import=detected_import,
+        confirmed_import=confirmed_import,
+        batches=batches,
+        next_step=next_step,
+        step_states=step_states,
+        pending_count=guidance["pending_count"],
+        error_count=guidance["error_count"],
+        stats=guidance["stats"],
+        simple_next=guidance,
+    )
 
 
 @app.get("/admin/lite", response_class=HTMLResponse)
